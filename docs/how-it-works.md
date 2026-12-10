@@ -67,6 +67,24 @@ OpenCode. The difficulty then selects the model tier (`TIERS`).
 
 `router_eval.py` measures the accuracy of each label step on a fixed set of issues.
 
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#eef3f8','primaryBorderColor':'#4a7bb0','primaryTextColor':'#16202b','lineColor':'#5b7ea6','edgeLabelBackground':'#e3ecf5','tertiaryColor':'#f6f9fc'}}}%%
+flowchart LR
+    I[New issue] --> T{Tag?}
+    T -- yes --> TB[The builder<br/>from the tag]
+    T -- no --> L[Label: kind and difficulty<br/>decide, Haiku, local chat<br/>or keywords]
+    L --> K{Kind?}
+    K -- design --> C[Claude]
+    K -- sound --> A[Antigravity]
+    K -- writing, not hard --> O[OpenCode]
+    K -- all other --> BAL[balance: the least<br/>busy builder that is<br/>up and has quota]
+    TB --> TR[Difficulty selects<br/>the model tier]
+    C --> TR
+    A --> TR
+    O --> TR
+    BAL --> TR
+```
+
 ## 1. One pass (`review.py main()`)
 
 ```mermaid
