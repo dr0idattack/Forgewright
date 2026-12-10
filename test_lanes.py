@@ -1,0 +1,360 @@
+"""GitHub backend lanes (docs/backends-plan.md step 3): the factory starts builders itself, no Cyrus."""
+import importlib.util
+import os
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import review
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+os.environ["GRAYFACTORY_NO_POPUPS"] = "1"  # tests never put desktop popups on the owner's screen
+os.environ["GRAYFACTORY_NO_PHONE"] = "1"  # ... nor phone pushes, also under `python -m unittest`, which skips conftest.py
+
+
+def load_review(project):
+    """A fresh copy of review.py with FACTORY_PROJECT=project (module constants are read at import)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FACTORY_")}
+    env["FACTORY_PROJECT"] = project
+    import importlib
+    import projectcfg
+    try:
+        with mock.patch.dict(os.environ, env, clear=True):
+            importlib.reload(projectcfg)  # it reads FACTORY_PROJECT and the project file at import
+            spec = importlib.util.spec_from_file_location(f"review_{project}", os.path.join(HERE, "review.py"))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+    finally:
+        importlib.reload(projectcfg)  # back to this process's project for the other tests
+    # Never touch the live factory's files: start_agy saves state at once on GitHub projects
+    # (a test run once replaced ~/.grayfactory/demogame/state-demogame.json with a fake job).
+    scratch = tempfile.mkdtemp(prefix="gf-test-")
+    mod.HOME, mod.STATE, mod.LOCK = scratch, os.path.join(scratch, "state.json"), os.path.join(scratch, "review.lock")
+    mod.deliver = _no_mail  # an alarm in a test must not mail the owner or fill the live mail-queue.json
+    return mod
+
+
+def _no_mail(*a, **k):
+    raise AssertionError("unit tests must not mail")
+
+
+class Done:
+    def __init__(self, stdout="", returncode=0, stderr=""):
+        self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
+
+
+def gh_issue(n, labels, desc="Do the thing."):
+    return {"id": f"DR-{n}", "identifier": f"DR-{n}", "title": f"M0-0{n}: thing {n}", "description": desc,
+            "labels": labels, "state": {"type": "unstarted"}, "delegate": {"id": "factory"},
+            "inverseRelations": {"nodes": []}}
+
+
+class LinearLanesUnchanged(unittest.TestCase):
+    def test_linear_project_keeps_its_lanes_and_keys(self):
+        self.assertEqual(set(review.SIDE_LANES), {"antigravity", "grok"})
+        self.assertEqual(review.issue_key("cyrus/pla-42-fix"), "PLA-42")
+        self.assertEqual(review.lane_command("antigravity", "m", "t", effort="high"),
+                         review.agy_command("m", "t", effort="high"))
+        self.assertEqual(review.lane_command("grok", "grok-4.7", "t"), review.agy_command("grok-4.7", "t"))
+
+    def test_linear_builder_prompt_text_unchanged(self):
+        p = review.builder_prompt("PLA-1", "TEXT")
+        self.assertTrue(p.startswith("You work on Linear issue PLA-1 in this git worktree. Follow AGENTS.md (red/green TDD;"))
+        self.assertIn("never use the iPhone 17 simulator).\n\nTEXT\n\nCommit your work on this branch.", p)
+        self.assertIn(review.BUILDER_PR_RULE, p)
+
+
+class GitHubLanes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = load_review("demogame")
+
+    def test_config(self):
+        r = self.r
+        self.assertEqual((r.BACKEND, r.KEY_PREFIX, r.TRACKER_NAME), ("github", "DR", "GitHub"))
+        self.assertEqual(set(r.SIDE_LANES), {"opencode", "claude", "antigravity"})
+        self.assertEqual(r.GITHUB_LANES["opencode"]["model"], "linuxbox/qwen4-35b-a3b")
+        self.assertEqual(r.issue_key("opencode/dr-12"), "DR-12")
+        self.assertIsNone(r.issue_key("cyrus/pla-12"))
+
+    def test_lane_commands(self):
+        r = self.r
+        oc = r.lane_command("opencode", "linuxbox/qwen3.8-flash-next", "PROMPT")
+        self.assertEqual(oc, ["timeout", "90m", os.path.expanduser("~/.local/bin/opencode"), "run", "--auto",
+                              "-m", "linuxbox/qwen3.8-flash-next", "PROMPT"])
+        cl = r.lane_command("claude", "sonnet", "PROMPT")
+        self.assertEqual(cl[:6], ["timeout", "90m", r.CLAUDE, "-p", "PROMPT", "--model"])
+        self.assertEqual(cl[cl.index("--allowedTools") + 1], "Read,Edit,Write,Grep,Glob,Bash")
+
+    def test_github_prompt(self):
+        p = self.r.builder_prompt("DR-5", "TEXT")
+        self.assertIn(f"[{self.r.LANE_MARK}] You work on GitHub issue DR-5 (example-owner/demogame)", p)
+        self.assertIn("Do not push and do not open a PR", p)
+        self.assertNotIn("iPhone", p)
+
+    def test_queue_and_lane_choice(self):
+        r = self.r
+        issues = [gh_issue(3, ["fx:ready", "owner:claude"]), gh_issue(2, ["fx:ready", "owner:local"]),
+                  gh_issue(1, ["fx:backlog", "owner:local"]), gh_issue(4, ["fx:review", "owner:local"])]
+        self.assertEqual([i["identifier"] for i in r.github_queue(issues)], ["DR-2", "DR-3"])
+        self.assertEqual([r.github_lane(i) for i in issues], ["claude", "opencode", "opencode", "opencode"])
+
+    def test_priority_label_goes_first(self):
+        r = self.r
+        hot = dict(gh_issue(9, ["fx:ready", "owner:local", "priority:2"]), priority=2)
+        issues = [gh_issue(5, ["fx:ready", "owner:local"]), hot, gh_issue(3, ["fx:ready", "owner:local"])]
+        self.assertEqual([i["identifier"] for i in r.github_queue(issues)], ["DR-9", "DR-3", "DR-5"])
+
+    def test_start_runs_local_model_with_claude_plan(self):
+        r = self.r
+        tracker, st, started = mock.Mock(), {}, []
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.dict(r.GITHUB_LANES["opencode"], {"dir": d}), \
+             mock.patch.object(r, "sh", lambda *a, **k: Done()), \
+             mock.patch.object(r, "local_plan", lambda title, desc: "1. Edit `a.gd`. Check: `godot --quit`."), \
+             mock.patch.object(r, "review_plan", lambda t, d, p: {"verdict": "approve", "reason": "ok", "plan": "", "question": ""}), \
+             mock.patch.object(r.subprocess, "Popen", lambda cmd, **k: started.append(cmd) or mock.Mock(pid=4242)):
+            r.start_github_work("opencode", [gh_issue(7, ["fx:ready", "owner:local"]),
+                                             gh_issue(8, ["fx:ready", "owner:claude"])], st)
+        self.assertEqual(len(started), 1)
+        cmd = started[0]
+        self.assertEqual(cmd[3:7], ["run", "--auto", "-m", "linuxbox/qwen4-35b-a3b"])
+        self.assertIn("You work on GitHub issue DR-7", cmd[-1])
+        self.assertIn("1. Edit `a.gd`", cmd[-1])
+        desc = tracker.set_description.call_args[0][1]
+        self.assertTrue(desc.startswith("[agent=opencode]"))
+        self.assertIn(r.PLAN_MARK, desc)
+        self.assertIn(mock.call("DR-7", "fx:building"), tracker.set_state.call_args_list)
+        self.assertEqual((st["oc"]["key"], st["oc"]["pid"], st["oc"]["branch"]), ("DR-7", 4242, "opencode/dr-7"))
+        self.assertEqual(st["oc_done"], ["DR-7"])
+
+    def test_finish_opens_pr_and_moves_to_review(self):
+        r = self.r
+        tracker = mock.Mock()
+        tracker.issue.return_value = {"title": "M0-05: input map"}
+        calls = []
+
+        def sh(*a, **k):
+            calls.append(a)
+            if a[:3] == ("git", "rev-list", "--count"):
+                return Done("2\n")
+            if a[:2] == ("git", "log"):
+                return Done("DR-5: add input map actions\nDR-5: test\n")
+            if a[:3] == ("gh", "pr", "create"):
+                return Done("https://github.com/example-owner/demogame/pull/9\n")
+            return Done()
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "DR-5-oc.log")
+            open(log, "w").write("Changed project.godot input map. Tests pass.")
+            st = {"oc": {"pid": 999999, "tree": d, "key": "DR-5", "issue": "DR-5", "log": log, "base": "origin/main",
+                         "branch": "opencode/dr-5", "model": "linuxbox/qwen3.8-flash-next", "effort": ""}}
+            with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", sh), \
+                 mock.patch.object(r, "open_pr_for", lambda key: None), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)):
+                r.run_side("opencode", [], st, [])
+        self.assertIn(("git", "push", "origin", "HEAD:refs/heads/opencode/dr-5"), calls)
+        create = next(c for c in calls if c[:3] == ("gh", "pr", "create"))
+        self.assertIn("opencode/dr-5", create)
+        self.assertIn(mock.call("DR-5", "fx:review"), tracker.set_state.call_args_list)
+        self.assertIsNone(st["oc"])
+
+    def finish_without_commit(self, lane, job, log_text, attempts, issue_desc="[agent=opencode]\n\nDo it.\n\n## Local model plan\n\n1. step"):
+        r = self.r
+        tracker = mock.Mock()
+        tracker.issue.return_value = {"description": issue_desc, "title": "M0-05: input"}
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "DR-6.log")
+            open(log, "w").write(log_text)
+            st = {job: {"pid": 999999, "tree": d, "key": "DR-6", "issue": "DR-6", "log": log, "base": "origin/main",
+                        "branch": f"{lane}/dr-6", "model": "m", "effort": ""},
+                  f"{job}_done": ["DR-6"], "local_attempts": {"DR-6": attempts}}
+            with mock.patch.object(r, "TRACKER", tracker), \
+                 mock.patch.object(r, "sh", lambda *a, **k: Done("0\n" if a[:2] == ("git", "rev-list") else "")), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)):
+                r.run_side(lane, [], st, [])
+        return tracker, st
+
+    def test_local_failure_replans_in_smaller_steps(self):
+        t, st = self.finish_without_commit("opencode", "oc", "BLOCKED: step 3 names a function that does not exist", 1)
+        desc = t.set_description.call_args.args[1]
+        self.assertNotIn(self.r.PLAN_MARK, desc)  # the old plan is gone, so the plan stage plans again
+        self.assertIn("## Local attempt failed (1)", desc)
+        self.assertIn("step 3 names a function that does not exist", desc)
+        self.assertIn("one edit per step", desc)
+        self.assertEqual(t.set_state.call_args_list[-1], mock.call("DR-6", "fx:plan"))
+        self.assertNotIn("DR-6", st["oc_done"])  # it may start again after the new plan
+
+    def test_after_the_last_local_attempt_claude_builds_it(self):
+        with mock.patch.object(self.r, "ESCALATE_TO", "claude"):
+            t, _ = self.finish_without_commit("opencode", "oc", "gave up", self.r.LOCAL_ATTEMPTS)
+        t.swap_label.assert_called_once_with("DR-6", "owner:local", "owner:claude")
+        self.assertTrue(t.set_description.call_args.args[1].startswith("[agent=claude]"))
+        self.assertEqual(t.set_state.call_args_list[-1], mock.call("DR-6", "fx:ready"))
+
+    def test_after_the_last_local_attempt_antigravity_builds_it(self):
+        t, _ = self.finish_without_commit("opencode", "oc", "gave up", self.r.LOCAL_ATTEMPTS)
+        t.swap_label.assert_called_once_with("DR-6", "owner:local", "owner:agy")
+        self.assertEqual(t.set_state.call_args_list[-1], mock.call("DR-6", "fx:ready"))
+
+    def test_escalate_to_owner_setting(self):
+        with mock.patch.object(self.r, "ESCALATE_TO", "owner"):
+            t, _ = self.finish_without_commit("opencode", "oc", "gave up", self.r.LOCAL_ATTEMPTS)
+        t.swap_label.assert_not_called()
+        self.assertEqual(t.set_state.call_args_list[-1], mock.call("DR-6", "fx:needs-owner"))
+
+    def test_claude_lane_no_commit_goes_to_owner(self):
+        t, _ = self.finish_without_commit("claude", "cl", "BLOCKED: needs a decision", 0)
+        self.assertIn(mock.call("DR-6", "fx:needs-owner"), t.set_state.call_args_list)
+        self.assertIn("BLOCKED", t.comment.call_args[0][1])
+
+    def test_missing_log_does_not_crash(self):
+        r = self.r
+        tracker = mock.Mock()
+        tracker.issue.return_value = {"description": "d", "title": "t"}
+        with tempfile.TemporaryDirectory() as d:
+            st = {"oc": {"pid": 999999, "tree": d, "key": "DR-6", "issue": "DR-6", "log": os.path.join(d, "gone.log"),
+                         "base": "origin/main", "branch": "opencode/dr-6", "model": "m", "effort": ""}}
+            with mock.patch.object(r, "TRACKER", tracker), \
+                 mock.patch.object(r, "sh", lambda *a, **k: Done("0\n" if a[:2] == ("git", "rev-list") else "")), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)):
+                r.run_side("opencode", [], st, [])
+        self.assertIsNone(st["oc"])
+
+    def test_job_without_worktree_is_dropped(self):
+        r = self.r
+        st = {"cl": {"pid": 1, "tree": "/nonexistent/DR-12", "key": "DR-12", "issue": "DR-12", "log": "/nonexistent/x.log"}}
+        with mock.patch.object(r, "TRACKER", mock.Mock()), mock.patch.object(r, "sh", side_effect=AssertionError("no git")):
+            r.run_side("claude", [], st, [])
+        self.assertIsNone(st["cl"])
+
+    def test_finished_build_hands_on_to_the_next_issue_in_the_same_pass(self):
+        r = self.r
+        tracker = mock.Mock()
+        tracker.issue.return_value = {"title": "M0-05: input", "description": "d"}
+        started = []
+        def sh(*a, **k):
+            if a[:3] == ("git", "rev-list", "--count"):
+                return Done("1\n")
+            if a[:3] == ("gh", "pr", "create"):
+                return Done("https://github.com/o/r/pull/9\n")
+            return Done("DR-5: x\n")
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "DR-5-oc.log")
+            open(log, "w").write("done")
+            st = {"oc": {"pid": 999999, "tree": d, "key": "DR-5", "issue": "DR-5", "log": log, "base": "origin/main",
+                         "branch": "opencode/dr-5", "model": "m", "effort": ""}}
+            nxt = gh_issue(6, ["fx:ready", "owner:local"], "[agent=opencode]\n\nx\n\n## Local model plan\n\n1. y")
+            with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", sh), \
+                 mock.patch.object(r, "open_pr_for", lambda key: None), mock.patch.object(r, "lane_ok", lambda l, s: True), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)), \
+                 mock.patch.object(r, "start_agy", lambda key, *a, **k: started.append(key)):
+                r.run_side("opencode", [nxt], st, [])
+        self.assertEqual(started, ["DR-6"])
+
+    def test_doing_saves_what_the_factory_is_doing(self):
+        import json
+        r = self.r
+        st = {}
+        r.doing("reviewing PR #9 with claude", st)
+        self.assertEqual(json.load(open(r.STATE))["now"]["text"], "reviewing PR #9 with claude")
+
+    def test_tests_never_write_live_state(self):
+        self.assertTrue(self.r.STATE.startswith(tempfile.gettempdir()))
+
+    def test_state_is_saved_when_a_builder_starts(self):
+        r = self.r
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(r.GITHUB_LANES["opencode"], {"dir": d}), \
+             mock.patch.object(r, "sh", lambda *a, **k: Done()), \
+             mock.patch.object(r.subprocess, "Popen", lambda cmd, **k: mock.Mock(pid=77)):
+            r.start_agy("DR-9", "DR-9", "opencode/dr-9", "origin/main", "T", {"x": 1}, model="linuxbox/m", lane="opencode")
+        import json
+        self.assertEqual(json.load(open(r.STATE))["oc"]["pid"], 77)
+
+    def test_opencode_runs_in_its_worktree(self):
+        r = self.r
+        started = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(r.GITHUB_LANES["opencode"], {"dir": d}), \
+             mock.patch.object(r, "sh", lambda *a, **k: Done()), \
+             mock.patch.object(r.subprocess, "Popen", lambda cmd, **k: started.append((cmd, k)) or mock.Mock(pid=1)):
+            r.start_agy("DR-9", "DR-9", "opencode/dr-9", "origin/main", "T", {}, model="linuxbox/m", lane="opencode")
+            tree = os.path.join(d, "DR-9")
+        cmd, kw = started[0]
+        self.assertEqual(cmd[cmd.index("--dir") + 1], tree)
+        self.assertEqual((kw["cwd"], kw["env"]["PWD"]), (tree, tree))
+        self.assertIn("never cd out of it", cmd[-1])
+
+    def test_failed_fix_round_goes_to_claude_without_a_replan(self):
+        """Demo Game #345, Dec 8: the local model server crashed in a fix round and the card went to the owner."""
+        r = self.r
+        tracker = mock.Mock()
+        tracker.issue.return_value = {"id": "DR-6", "identifier": "DR-6", "title": "T", "description": "[agent=opencode]\n\nBody"}
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "x.log")
+            open(log, "w").write("vk::Queue::submit: ErrorDeviceLost")
+            st = {"oc": {"pid": 999999, "tree": d, "key": "DR-6", "issue": "DR-6", "log": log, "base": "origin/opencode/dr-6",
+                         "branch": "opencode/dr-6", "model": "m", "effort": ""}}
+            with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "local_failed", side_effect=AssertionError), \
+                 mock.patch.object(r, "sh", lambda *a, **k: Done("0\n" if a[:2] == ("git", "rev-list") else "")), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)):
+                r.run_side("opencode", [], st, [])
+        states = [c.args[1] for c in tracker.set_state.call_args_list]
+        self.assertEqual(states, ["fx:review"])
+        tracker.swap_label.assert_any_call("DR-6", "owner:local", "owner:claude")
+        self.assertEqual(r.builder_for(tracker.set_description.call_args.args[1]), "claude")
+        self.assertIn("made no commit, so Claude runs this fix round", tracker.comment.call_args.args[1])
+
+    def test_claude_builder_cannot_push(self):
+        cmd = self.r.lane_command("claude", "sonnet", "P")
+        self.assertIn("Bash(git push:*),Bash(gh:*)", cmd[cmd.index("--disallowedTools") + 1])
+
+    def test_claude_builder_cannot_wait_in_the_background(self):
+        # DR-420: a `claude -p` builder backgrounded a long paint run, ended its turn "waiting on that
+        # notification", and the job died with no commit, twice.
+        cmd = self.r.lane_command("claude", "sonnet", "P")
+        banned = cmd[cmd.index("--disallowedTools") + 1]
+        for tool in ("Monitor", "ScheduleWakeup"):
+            self.assertIn(tool, banned)
+        self.assertIn("foreground", self.r.builder_prompt("DR-9", "spec"))
+
+    def test_local_fix_round_gets_a_claude_plan(self):
+        r = self.r
+        with mock.patch.object(r, "local_plan", lambda t, d: "1. Edit x."):
+            out = r.local_fix_text("T", "Fix round for PR #3. FINDINGS", "linuxbox/qwen3.8-flash-next")
+        self.assertIn("FINDINGS", out)
+        self.assertIn(r.PLAN_MARK, out)
+        self.assertIn("1. Edit x.", out)
+
+    def test_planner_gets_more_steps_after_a_failure(self):
+        r = self.r
+        asks = []
+        with mock.patch.object(r, "sh", lambda *a, **k: asks.append(k.get("input")) or Done("1. x")):
+            r.local_plan("T", "plain issue")
+            r.local_plan("T", "issue\n\n## Local attempt failed (1)\n\nlog")
+        prompts = [a for a in asks if a]
+        self.assertIn("at most 8 steps", prompts[0])
+        self.assertIn("at most 15 steps", prompts[1])
+
+class LocalModelProbe(unittest.TestCase):
+    def test_llama_cpp_aliases_count(self):
+        listing = '{"data": [{"id": "caveling-2-mini", "aliases": ["caveling-2-mini", "qwen3.8-flash-next"]}]}'
+        self.assertTrue(review.lmstudio_has_model(listing, "qwen3.8-flash-next"))
+        self.assertTrue(review.lmstudio_has_model(listing, "caveling-2-mini"))
+        self.assertFalse(review.lmstudio_has_model(listing, "qwen3.8-27b"))
+        self.assertTrue(review.lmstudio_has_model('{"data": [{"id": "unsloth/qwen3.8-27b"}]}', "unsloth/qwen3.8-27b"))
+
+    def test_both_opencode_config_spellings(self):
+        mac = {"providers": {"linuxbox": {"options": {"baseURL": "http://mac/v1"},
+                                          "models": {"linuxbox-model": {"modelID": "atomicchat/qwen"}}}}}
+        linux = {"provider": {"linuxbox": {"options": {"baseURL": "http://localhost:1234/v1"},
+                                           "models": {"fast": {"id": "qwen3.8-flash-next"}}}}}
+        self.assertEqual(review.provider_base_url(mac, "linuxbox"), "http://mac/v1")
+        self.assertEqual(review.lmstudio_model_id("linuxbox/linuxbox-model", mac), "atomicchat/qwen")
+        self.assertEqual(review.provider_base_url(linux, "linuxbox"), "http://localhost:1234/v1")
+        self.assertEqual(review.lmstudio_model_id("linuxbox/fast", linux), "qwen3.8-flash-next")
+        self.assertEqual(review.lmstudio_model_id("linuxbox/other", linux), "other")
+
+
+if __name__ == "__main__":
+    unittest.main()

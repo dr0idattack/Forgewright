@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Cheap deterministic PR pre-check. Builders run it before they push; the factory runs it before the LLM review.
+
+    python3 pr_lint.py                      lint the current branch against origin/main (no PR body checks)
+    python3 pr_lint.py --pr N --repo R      also lint the PR body (read with `gh pr view`)
+
+Exit 1 when there are findings. Stdlib only; Pillow is optional (opaque-corner check)."""
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
+CLAIM = re.compile(r"\b(pending|todo|tbd)\b", re.I)
+SHA = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b", re.I)
+GATE = re.compile(r"gate\.sh|gradlew|gradle|swift test|xcodebuild|sim-test\.sh", re.I)
+ATTRIBUTION = re.compile(r"co-authored-by|generated with|\U0001F916", re.I)
+SCRATCH = re.compile(r"(^|/)(output_art|tmp|\.factory|DerivedData|pr-evidence)/|^/tmp/|\.log$", re.I)
+XCODEPROJ = re.compile(r"\.xcodeproj/")
+TRACKED_XCODEPROJ = "Appone.xcodeproj/"  # the one project the repos track
+CONTACT = re.compile(r"(contact|sheet)[^/]*\.(png|jpe?g|heic)$", re.I)
+EVIDENCE = re.compile(r"(^|/)(docs|screenshots|marketing|store)/", re.I)
+CREATURE_ART = re.compile(r"\.png$", re.I)
+CREATURE_PATH = re.compile(r"(pose|creature|idle|sprite)", re.I)
+MARKER = re.compile(r"^\+(<{7}|>{7})(\s|$)")
+TEST_CLASS = re.compile(r"^\s*(?:@\w+\s+)*(?:final\s+)?class\s+(\w+)")
+NEW_TEST = re.compile(r"^\+\s*func\s+(test\w*)\(")
+WHOLE_TARGET = re.compile(r"-only-testing:\w+(?![\w/])")
+SWIFT_TEST = re.compile(r"swift test[^`\n]*")
+
+
+def has_alpha(data):
+    """PNG color type 4 or 6, or a tRNS chunk."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 26:
+        return True  # not a PNG we can read: do not flag
+    if data[25] in (4, 6):
+        return True
+    pos = 8
+    while pos + 8 <= len(data):
+        n = int.from_bytes(data[pos:pos + 4], "big")
+        if data[pos + 4:pos + 8] == b"tRNS":
+            return True
+        pos += 12 + n
+    return False
+
+
+def corners_opaque(data):
+    """All four corner pixels fully opaque. Skipped (False) without Pillow."""
+    if Image is None:
+        return False
+    import io
+    try:
+        im = Image.open(io.BytesIO(data)).convert("RGBA")
+    except Exception:
+        return False
+    w, h = im.size
+    return all(im.getpixel(p)[3] == 255 for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)))
+
+
+def body_findings(body, head_sha, docs_only=False, site_only=False):
+    out = []
+    word = CLAIM.search(body)
+    if word:
+        out.append(f"PR body says '{word.group(0)}'. Replace it with the real result.")
+    if "file:///" in body:
+        out.append("PR body has a file:/// link. Upload the file with `gh pr comment <N> --attach <path>` and show it in the PR body.")
+    shas = [s.lower() for s in SHA.findall(body)]
+    shas += re.findall(rf"\b{head_sha[:7].lower()}[0-9a-f]{{0,33}}\b", body.lower())  # an all-digit short head SHA (no hex letter)
+    if not shas:
+        if not docs_only:
+            out.append("No head SHA in PR body. Write the test result as `scripts/sim-test.sh -only-testing:... at <head sha>`.")
+    elif not any(head_sha.lower().startswith(s) for s in shas):
+        out.append(f"Stale PR body: no SHA matches head {head_sha[:8]}. Update the checks to the current head.")
+    tested = GATE.search(body) or (site_only and "python3 scripts/test_site.py" in body)
+    if not tested and not docs_only:
+        out.append("No test result in PR body. Run the targeted tests (`scripts/sim-test.sh -only-testing:<Target>/<Class>`) and write the result.")
+    if ATTRIBUTION.search(body):
+        out.append("Agent attribution in PR body (Co-authored-by, Generated with, robot emoji). Remove it.")
+    return out
+
+
+def new_app_text_literal(diff_text):
+    """True when the diff adds a Text("...") literal to an app file (CatalogKeyTests needs a catalog key)."""
+    path = ""
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else ""
+        elif line.startswith("+") and path.startswith("Appone/") and 'Text("' in line:
+            return True
+    return False
+
+
+def new_test_classes(diff_text, sources):
+    """XCTest classes that get a new `func test...`. sources: {changed Swift test file path: its text at the head}.
+    The class comes from the file, not the diff: a hunk header often shows `import XCTest`, not the class."""
+    out, path = [], ""
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else ""
+        m = NEW_TEST.match(line)
+        if not m or path not in sources:
+            continue
+        cls = None
+        for src in sources[path].splitlines():
+            c = TEST_CLASS.search(src)
+            cls = c.group(1) if c else cls
+            if re.search(rf"\bfunc\s+{m.group(1)}\(", src):
+                break
+        else:
+            cls = None
+        if cls and cls not in out:
+            out.append(cls)
+    return out
+
+
+def read_sources(names, root="."):
+    """{path: text} for the changed Swift test files (for new_test_classes)."""
+    out = {}
+    for n in names:
+        p = os.path.join(root, n)
+        if n.endswith(".swift") and "Tests/" in n and os.path.isfile(p):
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                out[n] = fh.read()
+    return out
+
+
+def strict_swift_gate(root="."):
+    """True when the repo's scripts/gate.sh runs `swift test` with -warnings-as-errors."""
+    try:
+        with open(os.path.join(root, "scripts", "gate.sh"), encoding="utf-8", errors="replace") as fh:
+            return any("-warnings-as-errors" in m for m in SWIFT_TEST.findall(fh.read()))
+    except OSError:
+        return False
+
+
+def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, sources=None, strict_swift=False):
+    """Short finding strings. body None means no PR yet: body checks are skipped."""
+    docs_only = bool(changed_files) and all(f.lower().endswith(".md") for f in changed_files)  # no tests to run
+    site_only = bool(changed_files) and all(f.startswith("site/") or f == "scripts/test_site.py" for f in changed_files)
+    out = [] if body is None else body_findings(body, head_sha, docs_only, site_only)
+    for f in changed_files:
+        if SCRATCH.search(f) or (XCODEPROJ.search(f) and not f.startswith(TRACKED_XCODEPROJ)) \
+                or (CONTACT.search(f) and not EVIDENCE.search(f)):
+            out.append(f"Scratch file in diff: {f}. Remove it from the branch.")
+    if mergeable == "CONFLICTING" or any(MARKER.match(l) for l in diff_text.splitlines()):
+        out.append("Merge conflict with main (or conflict markers in the diff). Merge origin/main and fix it.")
+    if body is not None and "CatalogKeyTests" not in body and new_app_text_literal(diff_text):
+        out.append("New Text(\"...\") literal in Appone/. Add its key to Localizable.xcstrings, run "
+                   "`scripts/sim-test.sh -only-testing:ApponeTests/CatalogKeyTests` and write the result.")
+    if body is not None and not WHOLE_TARGET.search(body):
+        for cls in new_test_classes(diff_text, sources or {}):
+            if not re.search(rf"\b{cls}\b", body):
+                out.append(f"New test in class {cls}, but the PR body names no run of {cls}. A file name is not a class: "
+                           f"run `-only-testing:<Target>/{cls}` (GameCore: `--filter {cls}`) and write the result.")
+    if body is not None and strict_swift and any("-warnings-as-errors" not in m for m in SWIFT_TEST.findall(body)):
+        out.append("A `swift test` run in the PR body has no `-Xswiftc -warnings-as-errors`, but scripts/gate.sh uses it. "
+                   "Run the tests again with it (a warning fails main) and write that result.")
+    for path, data in (image_paths or {}).items():
+        if EVIDENCE.search(path) or not CREATURE_ART.search(path) or not CREATURE_PATH.search(path):
+            continue
+        if not has_alpha(data):
+            out.append(f"{path} has no alpha channel. Cut the background to transparent alpha.")
+        elif corners_opaque(data):
+            out.append(f"{path} has an opaque border (all 4 corners opaque). Cut the background to transparent alpha.")
+    return out
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True)
+
+
+def collect_local():
+    """(head sha, changed files, diff text, mergeable, {added png path: bytes}, test sources) for HEAD against origin/main."""
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    files = git("diff", "--name-only", "origin/main...HEAD").stdout.split()
+    diff = git("diff", "origin/main...HEAD").stdout
+    merge = git("merge-tree", "--write-tree", "origin/main", "HEAD")
+    mergeable = "CONFLICTING" if merge.returncode == 1 else "MERGEABLE"
+    images = {}
+    for f in files:
+        if f.lower().endswith(".png") and os.path.isfile(f):
+            with open(f, "rb") as fh:
+                images[f] = fh.read()
+    return sha, files, diff, mergeable, images, read_sources(files)
+
+
+def pr_body(number, repo):
+    r = subprocess.run(["gh", "pr", "view", str(number), "--repo", repo, "--json", "body", "-q", ".body"],
+                       capture_output=True, text=True)
+    return r.stdout
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pr")
+    ap.add_argument("--repo")
+    args = ap.parse_args(argv)
+    sha, files, diff, mergeable, images, sources = collect_local()
+    body = pr_body(args.pr, args.repo) if args.pr and args.repo else None
+    findings = lint(body, sha, files, diff, mergeable, images, sources, strict_swift_gate())
+    for f in findings:
+        print(f"- {f}")
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

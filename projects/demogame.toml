@@ -1,0 +1,50 @@
+# Demo Game: Godot game, GitHub Issues backend, runs on linuxbox (Linux).
+# Keys mirror the FACTORY_* env vars (env and factory.local.env still win). See projectcfg.py.
+repo = "example-owner/demogame"
+source = "~/.grayfactory/demogame/repo"  # the factory's own clone (main() clones it); never your working copy
+home = "~/.grayfactory/demogame"    # lock, state, worktrees (no ~/.cyrus on linuxbox)
+backend = "github"                     # "linear" (Cyrus) or "github" (custom launcher), plan step 2-3
+host = "linux"                         # "mac" or "linux", plan step 4
+targeted_tests = "Run the checks in the issue's Acceptance section and `timeout 120 ~/tools/godot --headless --path . -- --smoke`. Always wrap Godot in `timeout 120`: without a test mode Godot runs the game and never exits."
+key_prefix = "DR"                      # issue keys DR-<number>; branches task/DR-<n>-...
+owner_id = "example-owner"               # GitHub login: comments from it (without the factory mark) are the owner's
+owner_login = "example-owner"
+bot_id = "factory"                     # comments carrying <!-- factory --> count as the factory's
+# Builders (plan step 3): one job at a time per lane; owner:local -> opencode, owner:claude -> claude.
+opencode_bin = "~/.local/bin/opencode"
+opencode_model = "linuxbox/qwen4-35b-a3b"
+claude_model = "sonnet"
+lane_timeout = "90m"
+# PRD v2 routing (owner 2026-12-05): owner:agy issues build on Antigravity; a local build that fails twice
+# (with a finer Claude plan in between) goes to Antigravity, then Claude.
+agy_build_lane = true
+local_attempts = 2
+escalate_to = "antigravity"
+# Host (plan step 4)
+reviewers = ["claude", "antigravity"]   # cross-vendor: Antigravity reviews Claude builds, the least-used reviewer takes the rest
+gate_command = ""                      # no main gate until the Godot project exists (M0-03); then the Godot checks
+review_notes = """
+- PRD v2 (2026-12-05): third-person 3D in the world of Appone. Gameplay stays on the 2D simulation plane
+  (Vector2, pixel units); only scripts/view3d/ draws in 3D through SimSpace (16 px = 1 m). Gameplay logic in
+  the view layer is a blocker.
+- Godot 4.7 GDScript with static types; files under ~400 lines; content as .tres Resources under data/.
+- Hordes use the flow field and the MultiMesh HordeRenderer: no per-enemy A*, physics body or skeleton.
+- No new 2D sprite, tilemap or pixel-palette work: that pipeline is retired.
+- Every file under assets/ is in assets/manifest.json and made by a script in tools/, or is a Appone import
+  recording its example-owner/appone path and commit. Never read ~/appone-builds; never change appone.
+- A visible change needs a --shot PNG or a turntable in the PR.
+- Appone names are the owner's own; nothing from Tolkien, LOTRO or Gauntlet.
+"""
+# Acceptance checks the factory runs after each build and pastes into the PR body (grayfactory#2)
+acceptance_setup = "timeout 300 ~/tools/godot --headless --path . --import > /dev/null 2>&1"
+acceptance_aliases = { "check_assets" = "uv run tools/check_assets.py", "--" = "timeout 120 ~/tools/godot --headless --path . -- " }
+acceptance_default = [
+  "uv run pytest tools/tests",
+  "uv run tools/check_assets.py",
+  "timeout 120 ~/tools/godot --headless --path . --quit",
+  "timeout 120 ~/tools/godot --headless --path . -- --smoke",
+  { cmd = "timeout 300 ~/tools/godot --headless --fixed-fps 60 --path . -- --playthrough", needs = "scripts/core/playthrough_test.gd" },
+]
+playtest_record = { cmd = "bash tools/record_playthrough.sh \"$1\"", needs = "tools/record_playthrough.sh" }
+display_name = "Demo Game"            # owner popups and mail
+lessons_file = "docs/lessons.md"       # failed-review lessons: fed to the planner and plan checker; the daily retro updates it

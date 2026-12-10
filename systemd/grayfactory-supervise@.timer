@@ -1,0 +1,11 @@
+# The supervisor for project %i every 15 minutes (owner 2026-12-06: nothing may stay stuck).
+[Unit]
+Description=grayfactory supervisor timer for %i
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=15min
+Unit=grayfactory-supervise@%i.service
+
+[Install]
+WantedBy=timers.target

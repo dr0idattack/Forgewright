@@ -1,0 +1,89 @@
+"""Review and merge for GitHub projects (docs/backends-plan.md step 6)."""
+import unittest
+from unittest import mock
+
+import review
+from test_lanes import Done, load_review
+
+
+class LinearReviewUnchanged(unittest.TestCase):
+    def test_appone_prompt(self):
+        p = review.prompt("PLA-1", "spec", 5, "body", "title")
+        self.assertIn("for Linear issue PLA-1. Try to break it.", p)
+        self.assertIn("Appone creatures", p)
+
+    def test_pr_body_has_no_closes_line(self):
+        _, body = review.agy_pr_text("PLA-7", "Title", ["PLA-7: add thing here"], "summary", "m")
+        self.assertTrue(body.startswith("Issue: PLA-7 Title"))
+
+
+class GitHubReview(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = load_review("demogame")
+
+    def test_prompt_is_generic_with_project_notes(self):
+        p = self.r.prompt("DR-14", "SPEC", 9, "BODY", "M0-05: input")
+        self.assertIn("GitHub PR #9\nfor GitHub issue DR-14 (example-owner/demogame)", p)
+        self.assertIn("PRD v2", p)
+        for appone in ("iPhone", "ReactionTimingTests", "Linear"):  # "Appone" is in DR's own notes since PRD v2
+            self.assertNotIn(appone, p)
+        self.assertIn('"verdict": "pass" or "fail"', p)
+
+    def test_pr_body_closes_the_issue(self):
+        _, body = self.r.agy_pr_text("DR-14", "M0-05: input", ["DR-14: add actions"], "done", "m")
+        self.assertTrue(body.startswith("Closes #14\n\nIssue: DR-14"))
+
+    def test_pr_lint_skips_appone_body_rules(self):
+        r = self.r
+        with mock.patch.object(r, "sh", lambda *a, **k: Done("")), \
+             mock.patch.object(r.pr_lint, "lint", lambda body, *a, **k: [] if body is None else ["body rule"]):
+            self.assertEqual(r.pre_check({"headRefOid": "abc"}, "/t", "TODO later"), [])
+
+    def test_commands_in_a_folder_get_its_pwd(self):
+        r = self.r
+        with mock.patch.object(r.subprocess, "run") as run:
+            r.sh("agy", "-p", "x", cwd="/tmp")
+        self.assertEqual(run.call_args.kwargs["env"]["PWD"], "/tmp")
+
+    def test_antigravity_reviews_claude_builds(self):
+        r = self.r
+        self.assertIn("antigravity", r.REVIEWER_POOL)
+        self.assertEqual(r.reviewer_for("claude", {"claude", "antigravity"}), "antigravity")
+        self.assertEqual(r.reviewer_for("opencode", {"claude", "antigravity"}, {"antigravity": 3}), "claude")
+
+    def test_merge_closes_the_issue(self):
+        r = self.r
+        tracker = mock.Mock()
+        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", lambda *a, **k: Done("[]")):
+            self.assertTrue(r.merge(9, "DR-14", "merged it", branch="opencode/dr-14"))
+        tracker.close_issue.assert_called_once_with("DR-14", "merged it")
+
+    def test_failed_merge_only_comments(self):
+        r = self.r
+        tracker = mock.Mock()
+        def sh(*a, **k):
+            return Done(returncode=1, stderr="not mergeable") if a[:3] == ("gh", "pr", "merge") else Done("[]")
+        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", sh):
+            self.assertFalse(r.merge(9, "DR-14", "merged it"))
+        tracker.close_issue.assert_not_called()
+        self.assertIn("Merge of PR #9 failed", tracker.comment.call_args.args[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class FollowupDedupe(unittest.TestCase):
+    def test_same_failure_is_not_filed_twice(self):
+        from test_lanes import load_review
+        r = load_review("demogame")
+        made = []
+        open_titles = ["view3dtest 'sparks idle before hit' fails after merging main"]
+        with mock.patch.object(r, "open_issue_titles", return_value=open_titles), \
+             mock.patch.object(r, "create_issue", lambda t, d, priority=None: made.append(t)):
+            r.file_followups([{"title": "`--view3dtest` fails with 'sparks idle before hit'", "text": "x"},
+                              {"title": "Finish the arbiter's fix", "text": "y"},
+                              {"title": "Finish the arbiter's fix", "text": "y"},
+                              {"title": "Ravager model: clean up back texture", "text": "z"}], 286)
+        self.assertEqual(made, ["Finish the arbiter's fix for PR #286", "Ravager model: clean up back texture"])

@@ -1,0 +1,194 @@
+[
+ {
+  "title": "The defeat of heroes is jenk",
+  "description": "they fall over backwards, need to take a knee like they are very tired",
+  "kind": "art",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-129: Ash Sprite down pose matches idle",
+  "description": "Repaints ash-sprite-pose-down.png. The down pose does not match the idle art; repaint it from the idle with img2img.",
+  "kind": "art",
+  "difficulty": "easy"
+ },
+ {
+  "title": "PLA-136: Repaint Rivet Raptor as a pterodactyl",
+  "description": "The Rivet Raptor art should read as a pterodactyl. Repaint all poses and the card art.",
+  "kind": "art",
+  "difficulty": "hard"
+ },
+ {
+  "title": "PLA-140: Rivet Raptor down pose in profile",
+  "description": "Down pose should be a side view: long beak on the ground, backswept crest, folded wings.",
+  "kind": "art",
+  "difficulty": "easy"
+ },
+ {
+  "title": "PLA-179: Iron Razorback poses with more movement",
+  "description": "Repaint the five poses: windup crouches, strike charges at a gallop, hurt recoils. Bronze armor.",
+  "kind": "art",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-164: Repair creature pose art",
+  "description": "Several creature poses are broken or off-model. Redraw all affected poses.",
+  "kind": "art",
+  "difficulty": "hard"
+ },
+ {
+  "title": "PLA-155: Repaint Steam Sentry and Vapor Mole Rat in the house style",
+  "description": "Both look off next to the other creatures. Make them glossy like the house style.",
+  "kind": "art",
+  "difficulty": "medium"
+ },
+ {
+  "title": "Paint bucket catch return tube",
+  "description": "Replace the plain return tube with a painted steampunk glass tube.",
+  "kind": "art",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-182: Arc Wraith signature sounds like electricity",
+  "description": "The old Arc Wraith signature sounded like something falling. Make a ghostly electric zap with a rising arc hum.",
+  "kind": "sound",
+  "difficulty": "easy"
+ },
+ {
+  "title": "PLA-149: Ghostly sounds for the Static Shade",
+  "description": "The Static Shade shares sounds with the Volt Phantasm. Give it its own ghostly sounds.",
+  "kind": "sound",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-169: Iron Razorback, listen to the boar sounds",
+  "description": "The boar sounds are too long. Shorten the hit and signature clips.",
+  "kind": "sound",
+  "difficulty": "easy"
+ },
+ {
+  "title": "Fix Guild Regulator sound takes",
+  "description": "Some Guild Regulator voice takes sound bad. Remove the bad takes.",
+  "kind": "sound",
+  "difficulty": "easy"
+ },
+ {
+  "title": "PLA-145: Fit three stories to the new hero lore",
+  "description": "Rewrite three creature stories so they match the new hero lore. Text only.",
+  "kind": "writing",
+  "difficulty": "medium"
+ },
+ {
+  "title": "Rewrite 28 creature card stories",
+  "description": "The owner reviewed all creature card stories and flagged 28 as unclear English. Rewrite them.",
+  "kind": "writing",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-156: Tell the player when a surprise relic drop is skipped",
+  "description": "Show a message on the reward screen: skipped, you already hold it.",
+  "kind": "code",
+  "difficulty": "easy"
+ },
+ {
+  "title": "needs to be a benefit or bonus to fighting an elite",
+  "description": "Elites are just harder right now. Not sure what the reward should be.",
+  "kind": "design",
+  "difficulty": "medium"
+ },
+ {
+  "title": "not sure the point of the Hall of Schematics",
+  "description": "It has no gameplay effect. Should we keep it, change it or remove it?",
+  "kind": "design",
+  "difficulty": "easy"
+ },
+ {
+  "title": "PLA-112: Ravager balance in lower levels",
+  "description": "Is the Ravager balance fine in the lower levels? Review and tell me what you think.",
+  "kind": "design",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-185: Remove the Hall of Schematics",
+  "description": "Remove the Hall of Schematics screen, its saved data and its tests. It had no gameplay effect.",
+  "kind": "code",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-198: Fix freeze: Time Warp plus two nearby bomb rivets",
+  "description": "The game freezes when Time Warp is active and two bomb rivets explode together. Find the cause and fix it.",
+  "kind": "code",
+  "difficulty": "hard"
+ },
+ {
+  "title": "PLA-199: Fix board freeze after a story that paused the board",
+  "description": "On the owner's phone the board froze at the start of the Guild Regulator gauntlet. Nothing responds.",
+  "kind": "code",
+  "difficulty": "hard"
+ },
+ {
+  "title": "PLA-206: Raise cursed deal payout to 120 orbs",
+  "description": "Cursed deal pays 40 orbs but a fight gives 120. Raise the payout.",
+  "kind": "code",
+  "difficulty": "easy"
+ },
+ {
+  "title": "PLA-205: Update PRD reroll cost to 160 orbs",
+  "description": "PRD.md line 82 says the old reroll cost. Fix the number.",
+  "kind": "code",
+  "difficulty": "easy"
+ },
+ {
+  "title": "PLA-191: Add reduced haptics setting",
+  "description": "Add a Reduced Haptics toggle to the Settings screen. When on, buzz less.",
+  "kind": "code",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-188: Game Center daily run leaderboard",
+  "description": "Add the appone.daily leaderboard. Score is fights won times 1000 plus health. Submit at run end.",
+  "kind": "code",
+  "difficulty": "hard"
+ },
+ {
+  "title": "PLA-161: Make each act 50% longer",
+  "description": "15 map rows instead of 10. Update the map, shop window and tests.",
+  "kind": "code",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-189: Fix flaky step-up hurt cue test",
+  "description": "The strike cue test fails sometimes. It waits with a plain main-queue hop.",
+  "kind": "code",
+  "difficulty": "easy"
+ },
+ {
+  "title": "PLA-138: Static Shade roots of light",
+  "description": "Add roots of light to all 5 Static Shade poses.",
+  "kind": "art",
+  "difficulty": "medium"
+ },
+ {
+  "title": "The bucket return tube is too fast",
+  "description": "Slow the ride down and give the tube a steampunk look and sound.",
+  "kind": "art",
+  "difficulty": "medium"
+ },
+ {
+  "title": "PLA-162: Add Bronze Bison, a rare Brasspire elite",
+  "description": "Add a new rare elite creature to Brasspire with art, moves and sounds, and test it in the elite gauntlet.",
+  "kind": "code",
+  "difficulty": "hard"
+ },
+ {
+  "title": "PLA-150: Show only the next two cores in the feed",
+  "description": "The feed tube and the Next status show three cores. Show two.",
+  "kind": "code",
+  "difficulty": "easy"
+ },
+ {
+  "title": "some of the hero quips are obvious slop",
+  "description": "Rewrite the weakest hero quips so they sound like the character.",
+  "kind": "writing",
+  "difficulty": "easy"
+ }
+]

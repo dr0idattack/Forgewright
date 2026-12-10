@@ -1,0 +1,199 @@
+"""supervise_gh.py: find stuck cards and owner holdups on GitHub projects (owner 2026-12-06)."""
+import os
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import supervise_gh as s
+
+NOW = time.time()
+
+
+def iss(n, labels, mins_ago, body="", title="card"):
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - mins_ago * 60))
+    return {"number": n, "title": title, "labels": [{"name": x} for x in labels], "updatedAt": stamp, "body": body}
+
+
+class FindProblems(unittest.TestCase):
+    def test_ready_card_with_idle_lane_is_stuck(self):
+        p, o = s.find_problems([iss(211, ["fx:ready", "owner:claude"], 300)], {"cl": None}, set(), 0, NOW)
+        self.assertTrue(any("#211" in x and "idle" in x for x in p))
+
+    def test_ready_card_waits_while_lane_busy_or_blocked(self):
+        p, _ = s.find_problems([iss(211, ["fx:ready", "owner:claude"], 300)], {"cl": {"pid": os.getpid()}}, set(), 0, NOW)
+        self.assertEqual(p, [])
+        cards = [iss(5, ["fx:ready", "owner:local"], 300, body="Depends on: #6"), iss(6, ["fx:building", "owner:local"], 1)]
+        p, _ = s.find_problems(cards, {}, set(), 0, NOW)
+        self.assertEqual(p, [])
+
+    def test_ready_card_queued_behind_work_in_its_lane_is_not_stuck(self):
+        # demogame #346/#347: st["oc"] is empty between jobs (planning, fix plan), but the lane was working on #344/#345
+        cards = [iss(346, ["fx:ready", "owner:local"], 578), iss(344, ["fx:building", "owner:local"], 2)]
+        self.assertEqual(s.find_problems(cards, {"oc": None}, set(), 0, NOW)[0], [])
+        cards = [iss(346, ["fx:ready", "owner:local"], 578), iss(345, ["fx:plan", "owner:local"], 3)]
+        self.assertEqual(s.find_problems(cards, {"oc": None}, set(), 0, NOW)[0], [])
+        # another lane's work, or work that went quiet, does not excuse it
+        cards = [iss(346, ["fx:ready", "owner:local"], 578), iss(336, ["fx:building", "owner:claude"], 2)]
+        self.assertTrue(s.find_problems(cards, {"oc": None}, set(), 0, NOW)[0])
+        cards = [iss(346, ["fx:ready", "owner:local"], 578), iss(344, ["fx:building", "owner:local"], 60)]
+        self.assertTrue(any("#346" in x for x in s.find_problems(cards, {"oc": None}, set(), 0, NOW)[0]))
+
+    def test_ready_card_counts_from_when_its_last_dependency_closed(self):
+        # demogame Dec 8: #375/#380/#383 sat ready since 15:03, blocked by #371; #371 merged at 21:31 and the
+        # check two minutes later called them untouched 390 min, though the lane started #375 on that very pass
+        card = iss(380, ["fx:ready", "owner:claude"], 390, body="Depends on: #371")
+        self.assertEqual(s.find_problems([card], {"cl": None}, set(), 0, NOW, closed={371: NOW - 120})[0], [])
+        p = s.find_problems([card], {"cl": None}, set(), 0, NOW, closed={371: NOW - 3600})[0]
+        self.assertTrue(any("#380" in x and "60 min" in x for x in p))
+        self.assertTrue(s.find_problems([card], {"cl": None}, set(), 0, NOW)[0])  # no closed list: as before
+
+    def test_stage_untouched_without_builder(self):
+        p, _ = s.find_problems([iss(222, ["fx:plan", "owner:local"], 400)], {}, set(), 0, NOW)
+        self.assertTrue(any("fx:plan" in x for x in p))
+        p, _ = s.find_problems([iss(222, ["fx:plan", "owner:local"], 400)], {}, {"DR-222"}, 0, NOW)
+        self.assertEqual(p, [])
+
+    def test_needs_owner_goes_to_claude_first_then_the_owner(self):
+        p, o = s.find_problems([iss(220, ["fx:needs-owner", "owner:local"], 10)], {}, set(), 0, NOW)
+        self.assertTrue(p and not o)
+        p, o = s.find_problems([iss(220, ["fx:needs-owner", "owner:local"], 120)], {}, set(), 0, NOW)
+        self.assertTrue(o and not p)
+
+    def test_ready_cards_wait_while_their_lane_just_finished_a_job_or_a_plan(self):
+        # demogame Dec 8: the local lane pushed #398 to review and its plan check sent #399 to needs-owner minutes
+        # before; ten ready cards woke Claude although the lane was only between jobs
+        for stage in ("fx:review", "fx:needs-owner", "fx:backlog"):
+            cards = [iss(372, ["fx:ready", "owner:local"], 207), iss(398, [stage, "owner:local"], 5)]
+            self.assertFalse(any("#372" in x for x in s.find_problems(cards, {"oc": None}, set(), 0, NOW)[0]), stage)
+        cards = [iss(372, ["fx:ready", "owner:local"], 207), iss(398, ["fx:review", "owner:local"], 60)]
+        self.assertTrue(any("#372" in x for x in s.find_problems(cards, {"oc": None}, set(), 0, NOW)[0]))
+        cards = [iss(372, ["fx:ready", "owner:local"], 207), iss(373, ["fx:ready", "owner:local"], 5)]
+        self.assertTrue(any("#372" in x for x in s.find_problems(cards, {"oc": None}, set(), 0, NOW)[0]))
+
+    def test_needs_owner_card_already_handed_to_the_owner_does_not_wake_claude_again(self):
+        # the supervisor marks a card that is truly the owner's with owner:human (#254 woke Claude twice in 20 min)
+        p, o = s.find_problems([iss(254, ["fx:needs-owner", "owner:human"], 10)], {}, set(), 0, NOW)
+        self.assertEqual(p, [])
+        self.assertTrue(any("#254" in x for x in o))
+        self.assertIn("owner:human", s.PROMPT)
+
+    def test_gate_is_the_owners_once_its_deps_close(self):
+        gate = iss(209, ["fx:backlog", "gate:owner", "owner:human"], 5, body="Depends on: #207")
+        _, o = s.find_problems([gate, iss(207, ["fx:review", "owner:local"], 1)], {}, set(), 0, NOW)
+        self.assertEqual(o, [])
+        _, o = s.find_problems([gate], {}, set(), 0, NOW)
+        self.assertTrue(any("#209" in x for x in o))
+
+    def test_gate_waits_for_work_carried_over_from_a_dependency(self):
+        gate = iss(278, ["fx:backlog", "gate:owner", "owner:human"], 5, body="Depends on: #335")
+        _, o = s.find_problems([gate, iss(360, ["fx:ready", "owner:claude"], 1, title="Rebuild, carried over from DR-335")],
+                               {}, set(), 0, NOW)
+        self.assertEqual(o, [])
+
+    def test_dead_lane_process_and_dead_loop(self):
+        p, _ = s.find_problems([], {"oc": {"pid": 999999999, "key": "DR-9"}}, set(), 3600, NOW)
+        self.assertTrue(any("DR-9" in x for x in p))
+        self.assertTrue(any("loop may be dead" in x for x in p))
+
+    def test_dead_lane_process_waits_for_a_running_pass(self):
+        # DR-272/DR-267, Dec 7: both builders ended while a review.py pass was reviewing; that pass collects them
+        p, _ = s.find_problems([], {"oc": {"pid": 999999999, "key": "DR-9"}}, set(), 0, NOW, pass_running=True)
+        self.assertEqual(p, [])
+        p, _ = s.find_problems([], {"oc": {"pid": 999999999, "key": "DR-9"}}, set(), 3600, NOW, pass_running=True)
+        self.assertEqual(len(p), 1)  # a pass that hangs is still caught: the loop is dead
+        self.assertIn("loop may be dead", p[0])
+
+    def test_dead_lane_process_waits_for_the_next_pass(self):
+        # DR-296, Dec 7: the builder ended at 15:23 between two passes and the 15:25 check woke Claude for nothing
+        with tempfile.TemporaryDirectory() as home:
+            log = os.path.join(home, "DR-9-cl.log")
+            open(log, "w").close()
+            st = {"cl": {"pid": 999999999, "key": "DR-9", "log": log}}
+            os.utime(log, (NOW - 120, NOW - 120))
+            self.assertEqual(s.find_problems([], st, set(), 0, NOW)[0], [])
+            os.utime(log, (NOW - s.DEAD_GRACE - 1, NOW - s.DEAD_GRACE - 1))
+            self.assertTrue(any("DR-9" in x for x in s.find_problems([], st, set(), 0, NOW)[0]))
+
+    def test_pass_running_reads_the_review_lock(self):
+        import fcntl, subprocess, sys, tempfile
+        with tempfile.TemporaryDirectory() as home:
+            self.assertFalse(s.pass_running(home, "proj"))  # no lock file yet
+            path = os.path.join(home, "review-proj.lock")
+            open(path, "w").close()
+            self.assertFalse(s.pass_running(home, "proj"))
+            holder = subprocess.Popen([sys.executable, "-c",
+                                       "import fcntl,sys;f=open(sys.argv[1],'w');fcntl.lockf(f,fcntl.LOCK_EX);print('ok',flush=True);sys.stdin.read()",
+                                       path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            try:
+                holder.stdout.readline()
+                self.assertTrue(s.pass_running(home, "proj"))
+            finally:
+                holder.communicate("")
+            self.assertFalse(s.pass_running(home, "proj"))
+
+
+class OwnerPush(unittest.TestCase):
+    def test_push_once_then_on_change(self):
+        seen = {}
+        with mock.patch.object(s.phone_push, "push", return_value=True) as push:
+            self.assertTrue(s.owner_push(["#209 gate"], seen, NOW, "DR", "o/r"))
+            self.assertFalse(s.owner_push(["#209 gate"], seen, NOW + 60, "DR", "o/r"))
+            self.assertTrue(s.owner_push(["#209 gate", "#220 x"], seen, NOW + 120, "DR", "o/r"))
+            self.assertTrue(s.owner_push(["#209 gate", "#220 x"], seen, NOW + 120 + s.OWNER_REPUSH, "DR", "o/r"))
+        self.assertEqual(push.call_count, 3)
+        self.assertIn("holdup (2)", push.call_args.args[0])
+
+
+class Retro(unittest.TestCase):
+    def test_retro_once_a_day(self):
+        seen = {}
+        self.assertTrue(s.retro_due(seen, NOW))
+        self.assertFalse(s.retro_due(seen, NOW + 3600))
+        self.assertTrue(s.retro_due(seen, NOW + s.RETRO_EVERY))
+
+
+class Lessons(unittest.TestCase):
+    def test_planner_and_checker_get_the_lessons(self):
+        from test_lanes import load_review
+        r = load_review("demogame")
+        out = mock.Mock(returncode=0, stdout="- Do not shrink spec numbers; write BLOCKED.")
+        with mock.patch.object(r, "LESSONS_FILE", "docs/lessons.md"), mock.patch.object(r, "sh", return_value=out):
+            self.assertIn("Do not shrink spec numbers", r.lessons_text())
+            self.assertIn("Do not shrink spec numbers", r.plan_review_prompt("t", "d", "1. step"))
+        with mock.patch.object(r, "LESSONS_FILE", ""):
+            self.assertEqual(r.lessons_text(), "")
+
+
+class TokenLean(unittest.TestCase):
+    def test_agents_md_stays_small(self):
+        here = os.path.dirname(os.path.abspath(s.__file__))
+        self.assertLess(len(open(os.path.join(here, "AGENTS.md")).read()), 1500)
+
+    def test_planner_gets_only_its_sections(self):
+        from test_lanes import load_review
+        r = load_review("demogame")
+        text = "# L\n\n## For card writers (Claude)\n- a\n\n## For planners\n- b\n\n## For builders\n- c\n\n## For reviewers\n- d\n"
+        got = r.planner_lessons(text)
+        self.assertIn("- b", got)
+        self.assertIn("- c", got)
+        self.assertNotIn("- a", got)
+        self.assertNotIn("- d", got)
+        self.assertEqual(r.planner_lessons("- plain"), "- plain")
+
+
+class ReadyAgain(unittest.TestCase):
+    def test_ready_card_in_done_list_runs_again(self):
+        from test_lanes import load_review
+        r = load_review("demogame")
+        st = {"cl_done": ["DR-211"], "cl": None}
+        i = {"identifier": "DR-211", "id": "x", "title": "t", "description": "d", "labels": ["fx:ready", "owner:claude"]}
+        with mock.patch.object(r, "github_work_text", return_value="d"), mock.patch.object(r, "set_state"), \
+             mock.patch.object(r, "start_agy") as start, mock.patch.object(r, "comment"), mock.patch.object(r, "doing"), \
+             mock.patch.object(r, "is_blocked", return_value=False):
+            r.start_github_work("claude", [i], st)
+        start.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

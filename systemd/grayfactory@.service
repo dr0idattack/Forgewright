@@ -1,0 +1,20 @@
+# One factory pass for project %i (projects/%i.toml). Linux counterpart of the Mac launchd job.
+# Install: systemd/install.sh   Start: systemctl --user enable --now grayfactory@<project>.timer
+[Unit]
+Description=grayfactory pass for %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.grayfactory/factory
+Environment=FACTORY_PROJECT=%i
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/.grayfactory/factory/review.py
+# Builders (opencode, claude) run detached and outlive the pass: kill only review.py itself when it ends,
+# not the whole cgroup (the default, which killed the first DR-12 build the moment the pass finished).
+KillMode=process
+# review.py holds a file lock, so a long pass is never doubled; give a pass up to 2 hours (reviews, arbiter).
+TimeoutStartSec=2h
+Nice=5
+StandardOutput=append:%h/.grayfactory/%i/review.log
+StandardError=append:%h/.grayfactory/%i/review.log

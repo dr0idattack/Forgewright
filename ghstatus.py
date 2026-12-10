@@ -1,0 +1,415 @@
+#!/usr/bin/env python3
+"""Status of a GitHub-backend factory on a Linux host (linuxbox), as JSON.
+
+  python3 ghstatus.py demogame        print the snapshot
+  snapshot("demogame")                 the same dict, for the :1234/dash Factory tab (~/llm/dashboard)
+
+The Mac's status.py stays the page for Linear/Cyrus projects. This one reads only what the GitHub backend
+writes: the project's state file and log, its systemd timer, and the repo's issues and PRs (cached 60 s).
+Stdlib only; never writes anything.
+"""
+import calendar
+import http.client
+import json
+import os
+import sqlite3
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STAGES = ["fx:plan", "fx:plan-review", "fx:ready", "fx:building", "fx:review", "fx:approved", "fx:merging",
+          "fx:needs-owner", "fx:blocked", "fx:paused", "fx:backlog", "fx:merged"]
+ACTIVE = STAGES[:9]
+LANES = {"oc": "OpenCode (local)", "cl": "Claude", "agy": "Antigravity"}  # agy: projects with agy_build_lane
+_cache = {}
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\[[0-9;]*m")  # terminal colors in builder logs
+REVIEWED = re.compile(r"review PR #(\d+) \(([A-Z]+-\d+)\): (pass|fail) by (\w[\w-]*)")
+GH = shutil.which("gh") or os.path.expanduser("~/.local/bin/gh")  # the dashboard service has no ~/.local/bin on PATH
+
+
+def project_file(project):
+    with open(os.path.join(HERE, "projects", f"{project}.toml"), "rb") as f:
+        return tomllib.load(f)
+
+
+def run(*args, timeout=20):
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return r.stdout if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def gh_json(*args, ttl=60):
+    """Cached `gh ... --json` call; the dashboard polls, GitHub rate-limits."""
+    key, now = args, time.time()
+    hit = _cache.get(key)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    out = run(GH, *args)
+    try:
+        val = json.loads(out) if out else None
+    except ValueError:
+        val = None
+    if val is None and hit:
+        return hit[1]  # keep the last good answer through a GitHub hiccup
+    _cache[key] = (now, val)
+    return val
+
+
+def unit_props(unit, *props):
+    out = run("systemctl", "--user", "show", unit, "-p", ",".join(props))
+    return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+
+def usec(v):
+    """systemd microsecond timestamps -> epoch seconds (0 when unset)."""
+    try:
+        return int(v) / 1e6
+    except (TypeError, ValueError):
+        return 0
+
+
+def timer(project):
+    t = unit_props(f"grayfactory@{project}.timer", "ActiveState", "UnitFileState", "LastTriggerUSec")
+    s = unit_props(f"grayfactory@{project}.service", "ActiveState", "ExecMainStatus", "ExecMainExitTimestamp")
+    return {"timer": t.get("ActiveState", "unknown"), "enabled": t.get("UnitFileState", ""),
+            "pass_running": s.get("ActiveState") == "activating",
+            "last_exit": s.get("ExecMainStatus", ""),
+            "last_pass": t.get("LastTriggerUSec", ""), "every": "2 min"}
+
+
+def alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def tail(path, n=40, size=200_000):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - size))
+            lines = f.read().decode("utf8", "replace").splitlines()
+    except OSError:
+        return []
+    return [ANSI.sub("", l) for l in lines if ANSI.sub("", l).strip()][-n:]
+
+
+def live_builders(project):
+    """Builders running now, from /proc: the factory saves its state only at the end of a pass, so a builder it
+    just started is not in the state file yet. {job: {"pid", "issue", "tree"}} by the lane mark in the command."""
+    found, mark = {}, f"grayfactory-lane:{project}"
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                cmd = f.read().replace(b"\0", b" ").decode("utf8", "replace")
+            if mark not in cmd or cmd.startswith(("timeout ", "/bin/bash", "bash ")):
+                continue
+            tree = os.readlink(f"/proc/{pid}/cwd")
+        except OSError:
+            continue
+        first = cmd.split(" ", 1)[0]
+        job = "agy" if os.path.basename(first) == "agy" else \
+            "oc" if "opencode" in first or " run " in cmd and "opencode" in cmd else "cl" if "claude" in cmd else None
+        if job and job not in found:
+            found[job] = {"pid": int(pid), "issue": os.path.basename(tree), "tree": tree}
+    return found
+
+
+def lanes(st, now, project=""):
+    rows = []
+    live = live_builders(project) if project else {}
+    for job, name in LANES.items():
+        if job == "agy" and "agy" not in st and job not in live:
+            continue  # this project has no Antigravity build lane
+        j = st.get(job)
+        if not j and job in live:  # started this pass; the state file catches up when the pass ends
+            lv = live[job]
+            j = {"pid": lv["pid"], "key": lv["issue"], "tree": lv["tree"], "model": "", "branch": "",
+                 "log": os.path.join(os.path.dirname(lv["tree"]), f"{lv['issue']}-{job}.log")}
+        if not j:
+            rows.append({"lane": name, "busy": False})
+            continue
+        started = os.path.getmtime(j["log"]) if os.path.exists(j.get("log", "")) else None
+        try:
+            started = os.stat(j["tree"]).st_ctime
+        except (OSError, KeyError):
+            pass
+        rows.append({"lane": name, "busy": True, "issue": j.get("key"), "model": j.get("model"), "branch": j.get("branch"),
+                     "running": alive(j.get("pid")), "minutes": round((now - started) / 60) if started else None,
+                     "log": tail(j.get("log", ""), 12)})
+    return rows
+
+
+def issues(repo):
+    raw = gh_json("issue", "list", "--repo", repo, "--state", "open", "--limit", "300",
+                  "--json", "number,title,labels,updatedAt") or []
+    by = {s: [] for s in STAGES}
+    for i in raw:
+        names = [lb["name"] for lb in i["labels"]]
+        st = next((s for s in STAGES if s in names), "fx:backlog")
+        owner = next((n.split(":", 1)[1] for n in names if n.startswith("owner:")), "")
+        by[st].append({"number": i["number"], "title": i["title"], "owner": owner, "updated": i["updatedAt"],
+                       "gate": "gate:owner" in names})
+    done = gh_json("issue", "list", "--repo", repo, "--state", "closed", "--limit", "8",
+                   "--json", "number,title,closedAt", ttl=120) or []
+    return {"counts": {s: len(v) for s, v in by.items()}, "active": {s: by[s] for s in ACTIVE if by[s]},
+            "closed": done}
+
+
+def prs(repo):
+    rows = gh_json("pr", "list", "--repo", repo, "--state", "open", "--json",
+                   "number,title,headRefName,headRefOid,isDraft,labels,url") or []
+    out = []
+    for p in rows:
+        sts = gh_json("api", f"repos/{repo}/commits/{p['headRefOid']}/statuses", ttl=45) or []
+        review = next((s for s in sts if s.get("context") == "factory/review"), None)
+        out.append({"number": p["number"], "title": p["title"], "branch": p["headRefName"], "draft": p["isDraft"],
+                    "url": p["url"], "needs_owner": any(l["name"] == "needs-owner" for l in p["labels"]),
+                    "review": (review or {}).get("state"), "review_text": (review or {}).get("description", "")})
+    return out
+
+
+def roles(cfg):
+    """Which model does which job, from the project file (defaults as in review.py)."""
+    return [
+        {"role": "Builder (default)", "who": "OpenCode", "model": cfg.get("opencode_model", "")},
+        {"role": "Step plan for the local model", "who": "Claude", "model": "sonnet"},
+        {"role": "Plan review", "who": "Claude", "model": cfg.get("plan_review_model", "opus")},
+        {"role": "PR review (cross-vendor)", "who": " / ".join(cfg.get("reviewers", ["claude"])), "model": ""},
+        {"role": "Arbiter (stuck PRs)", "who": "Claude", "model": "opus"},
+        {"role": f"Builder after {cfg.get('local_attempts', 3)} failed local tries", "who": cfg.get("escalate_to", "claude"),
+         "model": cfg.get("claude_model", "") if cfg.get("escalate_to", "claude") == "claude" else ""},
+    ]
+
+
+def reviews_from_log(lines):
+    """{issue key: "pass by antigravity"} for the latest review of each issue in the log."""
+    out = {}
+    for l in lines:
+        m = REVIEWED.search(l)
+        if m:
+            out[m.group(2)] = f"{m.group(3)} by {m.group(4)}"
+    return out
+
+
+LLM_HOST, LLM_PORT = "127.0.0.1", 1235  # llama-server behind the :1234 dashboard proxy
+DASH_DB = os.path.expanduser("~/llm/dashboard/data.db")  # the dashboard's request log (read-only here)
+
+
+def llm(configured):
+    """What llama-server really serves for the factory's local model, and the model requests of the last 15 min."""
+    now = time.time()
+    hit = _cache.get("llm-models")
+    if not hit or now - hit[0] > 30:
+        try:
+            conn = http.client.HTTPConnection(LLM_HOST, LLM_PORT, timeout=5)
+            conn.request("GET", "/v1/models")
+            models = json.loads(conn.getresponse().read()).get("data", [])
+        except Exception:
+            models = []
+        _cache["llm-models"] = hit = (now, models)
+    models = hit[1]
+    want = (configured or "").split("/", 1)[-1]
+    served = next((m for m in models if want and (m.get("id") == want or want in (m.get("aliases") or []))), None)
+    recent = []
+    try:
+        db = sqlite3.connect(f"file:{DASH_DB}?mode=ro", uri=True, timeout=2)
+        db.row_factory = sqlite3.Row
+        recent = [{"model": r["model"] or "(none)", "requests": r["n"], "last": r["last"], "tokens": r["tok"] or 0,
+                   "tps": round(r["tps"] or 0, 1)}
+                  for r in db.execute("SELECT model, COUNT(*) n, MAX(ts_start) last, SUM(predicted_n) tok, "
+                                      "AVG(predicted_per_s) tps FROM requests WHERE ts_start >= ? GROUP BY model "
+                                      "ORDER BY n DESC", (now - 900,))]
+        db.close()
+    except sqlite3.Error:
+        pass
+    return {"configured": configured, "requested_as": want, "loaded": [m.get("id") for m in models],
+            "served_by": served.get("id") if served else None, "via_alias": bool(served and served.get("id") != want),
+            "recent": recent}
+
+
+OWNER_STATES = ("fx:needs-owner", "fx:blocked")
+
+
+def last_factory_note(comments):
+    """The newest factory comment: the reason the issue or PR waits (plan review question, BLOCKED output...)."""
+    for c in reversed(comments or []):
+        body = c.get("body") or ""
+        if "<!-- factory -->" in body:
+            return body.replace("<!-- factory -->", "").strip()
+    return ""
+
+
+def inbox(repo):
+    """Everything that waits for the owner, with what the factory said and the play command for sound PRs."""
+    items = []
+    for p in gh_json("pr", "list", "--repo", repo, "--state", "open", "--label", "needs-owner", "--json",
+                     "number,title,url,headRefName,comments", ttl=30) or []:
+        notes = [c.get("body") or "" for c in p.get("comments") or []]
+        play = next((re.search(r"```bash\n(.*?)\n```", n, re.S).group(1) for n in reversed(notes)
+                     if "waits for the owner to listen" in n and "```bash" in n), "")
+        sounds = re.findall(r"origin/\S+?:(assets/\S+\.(?:wav|ogg|mp3))", play)
+        m = re.search(r"(?:dr|[a-z]+)-(\d+)", p["headRefName"], re.I)
+        items.append({"kind": "pr", "number": p["number"], "issue": int(m.group(1)) if m else None, "title": p["title"],
+                      "url": p["url"], "why": "Waits for your approval" + (" (it adds sound: listen first)" if play else "."),
+                      "play": play, "branch": p["headRefName"], "sounds": sounds})
+    for st in OWNER_STATES:
+        for i in gh_json("issue", "list", "--repo", repo, "--state", "open", "--label", st, "--json",
+                         "number,title,url,comments,labels,body", ttl=30) or []:
+            gate = any(lb.get("name") == "gate:owner" for lb in i.get("labels") or [])
+            if gate:  # an owner gate: the issue body says what to check, and may name review images on main
+                body = i.get("body") or ""
+                why = re.sub(r"^\*\*M\d+-\d+\*\*.*\n+|^Depends on:.*$|^_Seeded from.*$", "", body, flags=re.M).strip()
+                images = sorted(set(re.findall(r"`?((?:docs|assets)/[\w./-]+\.png)`?", body)))
+            else:
+                note = last_factory_note(i.get("comments"))
+                q = re.search(r"\*\*Question:\*\*\s*(.+)", note, re.S)
+                why, images = (q.group(1) if q else note), []
+            items.append({"kind": "issue", "state": st, "number": i["number"], "title": i["title"], "url": i["url"],
+                          "why": why[:2500], "gate": gate, "images": images})
+    return items
+
+
+def pr_file(project, branch, path):
+    """(bytes, content type) of a sound file on a PR branch, or a review image on main, from the factory's clone."""
+    sound = re.fullmatch(r"assets/[\w./-]+\.(wav|ogg|mp3)", path or "")
+    image = branch == "main" and re.fullmatch(r"(docs|assets)/[\w./-]+\.png", path or "")  # owner-gate review images
+    if not re.fullmatch(r"[\w./-]+", branch or "") or not (sound or image) or ".." in path or ".." in branch:
+        return None, None
+    cfg = project_file(project)
+    src = os.path.expanduser(cfg.get("source", f"~/.grayfactory/{project}/repo"))
+    subprocess.run(["git", "-C", src, "fetch", "-q", "origin", branch], capture_output=True, timeout=60)
+    r = subprocess.run(["git", "-C", src, "show", f"origin/{branch}:{path}"], capture_output=True, timeout=30)
+    if r.returncode:
+        return None, None
+    return r.stdout, {"wav": "audio/wav", "ogg": "audio/ogg", "mp3": "audio/mpeg", "png": "image/png"}[path.rsplit(".", 1)[1]]
+
+
+def act(project, action, number, text=""):
+    """Owner actions from the dashboard (local machine only). Returns {"ok": bool, "message": str}.
+    approve <issue>: comment `approved` on the issue; the factory merges its PR once the review passed.
+    reject <pr>: close the PR; its issue goes back to fx:plan with the reason in the body.
+    answer <issue>: add the answer to the issue body as an owner decision and send it back to fx:plan."""
+    cfg = project_file(project)
+    repo = cfg["repo"]
+    n, text = str(int(number)), (text or "").strip()
+    stamp = time.strftime("%Y-%m-%d")
+
+    def gh(*args, input=None):
+        r = subprocess.run([GH, *args], capture_output=True, text=True, input=input, timeout=60)
+        if r.returncode:
+            raise RuntimeError(r.stderr.strip()[-300:])
+        return r.stdout
+
+    def to_plan(issue_no, section):
+        body = json.loads(gh("issue", "view", issue_no, "--repo", repo, "--json", "body"))["body"] or ""
+        gh("issue", "edit", issue_no, "--repo", repo, "--body-file", "-", input=f"{body.rstrip()}\n\n{section}\n")
+        labels = [l["name"] for l in json.loads(gh("issue", "view", issue_no, "--repo", repo, "--json", "labels"))["labels"]]
+        old = [l for l in labels if l.startswith("fx:")]
+        args = ["issue", "edit", issue_no, "--repo", repo, "--add-label", "fx:plan"]
+        for l in old:
+            if l != "fx:plan":
+                args += ["--remove-label", l]
+        gh(*args)
+
+    try:
+        if action == "approve":
+            recent = json.loads(gh("issue", "view", n, "--repo", repo, "--json", "comments"))["comments"][-5:]
+            if any((c.get("body") or "").lower().startswith("approved") and
+                   time.time() - calendar.timegm(time.strptime(c["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) < 600
+                   for c in recent):
+                return {"ok": True, "message": f"#{n} is already approved; the factory merges it on the next pass."}
+            gh("issue", "comment", n, "--repo", repo, "--body", "approved" + (f": {text}" if text else ""))
+            msg = f"Approved #{n}; the factory merges its PR on the next pass (within about 2 min)."
+        elif action == "reject":
+            pr = json.loads(gh("pr", "view", n, "--repo", repo, "--json", "headRefName"))
+            m = re.search(r"-(\d+)$", pr["headRefName"])
+            gh("pr", "close", n, "--repo", repo, "--comment", "Rejected by the owner" + (f": {text}" if text else "."))
+            if m:
+                to_plan(m.group(1), f"## Owner rejected PR #{n} ({stamp})\n\n{text or 'No reason given.'}\n\n"
+                                    "Planner: plan again and address this.")
+            msg = f"Closed PR #{n}" + (f"; issue #{m.group(1)} goes back to planning with your reason." if m else ".")
+        elif action == "answer":
+            if not text:
+                return {"ok": False, "message": "Write an answer first."}
+            info = json.loads(gh("issue", "view", n, "--repo", repo, "--json", "labels,title,body"))
+            labels = [l["name"] for l in info["labels"]]
+            if "gate:owner" in labels:  # change notes on an owner gate: a fix for the local model, then the gate again
+                ms = [l for l in labels if re.fullmatch(r"m\d+", l)]
+                args = ["issue", "create", "--repo", repo, "--title", f"Owner notes on #{n}: {info['title'][:60]}",
+                        "--label", "fx:plan", "--label", "owner:local"] + sum((["--label", m] for m in ms), [])
+                body = (f"## Task\nApply the owner's change notes from the gate #{n} ({info['title']}).\n\n"
+                        f"## Owner notes ({stamp}), binding\n\n{text}\n")
+                url = gh(*args, "--body-file", "-", input=body).strip()
+                fix = url.rsplit("/", 1)[-1]
+                gate = re.sub(r"^Depends on: (.*)$", lambda m: f"Depends on: {m.group(1)}, #{fix}", info["body"] or "",
+                              count=1, flags=re.M)
+                if gate == (info["body"] or ""):
+                    gate = f"{gate.rstrip()}\n\nDepends on: #{fix}\n"
+                gh("issue", "edit", n, "--repo", repo, "--body-file", "-", input=gate)
+                old = [l for l in labels if l.startswith("fx:")]
+                gh("issue", "edit", n, "--repo", repo, "--add-label", "fx:backlog", *sum((["--remove-label", l] for l in old if l != "fx:backlog"), []))
+                gh("issue", "comment", n, "--repo", repo, "--body",
+                   f"Owner sent change notes from the dashboard; the local model builds them in #{fix}. "
+                   "This gate comes back to the owner when that is merged.")
+                _cache.clear()
+                return {"ok": True, "message": f"Filed #{fix} with your notes; #{n} comes back to you when it is merged."}
+            to_plan(n, f"## Owner answer ({stamp}), binding for this issue\n\n{text}")
+            gh("issue", "comment", n, "--repo", repo, "--body",
+               "Owner answered on the dashboard; the answer is in the issue body. Back to planning.")
+            msg = f"Answer saved on #{n}; it goes back to planning on the next pass."
+        else:
+            return {"ok": False, "message": f"unknown action {action}"}
+    except Exception as e:  # report to the page, never raise into the dashboard
+        return {"ok": False, "message": str(e)}
+    _cache.clear()
+    return {"ok": True, "message": msg}
+
+
+def snapshot(project):
+    now = time.time()
+    cfg = project_file(project)
+    repo = cfg["repo"]
+    home = os.path.expanduser(cfg.get("home", f"~/.grayfactory/{project}"))
+    try:
+        st = json.load(open(os.path.join(home, f"state-{project}.json")))
+    except (OSError, ValueError):
+        st = {}
+    log = tail(os.path.join(home, "review.log"), 60)
+    reviewed = reviews_from_log(tail(os.path.join(home, "review.log"), 2000))
+    iss = issues(repo)
+    for i in iss["closed"]:
+        i["review"] = reviewed.get(f"{cfg.get('key_prefix', project.upper()[:3])}-{i['number']}", "")
+    return {
+        "project": project, "repo": repo, "at": now,
+        "host": {**timer(project), "paused": os.path.exists(os.path.join(home, "PAUSE"))},
+        "builders": {"local_model": cfg.get("opencode_model"), "claude_model": cfg.get("claude_model"),
+                     "claude_up": st.get("claude_ok"), "model_down": st.get("model_down", {})},
+        "now": st.get("now"),
+        "inbox": inbox(repo),
+        "llm": llm(cfg.get("opencode_model", "")),
+        "roles": roles(cfg),
+        "lanes": lanes(st, now, project),
+        "issues": iss,
+        "prs": prs(repo),
+        "alarms": [{"key": k, "at": v} for k, v in sorted((st.get("alarmed") or {}).items(), key=lambda kv: -kv[1])][:10],
+        "log": [l for l in log if not re.match(r"^\s*$", l)],
+    }
+
+
+def projects():
+    folder = os.path.join(HERE, "projects")
+    names = sorted(f[:-5] for f in os.listdir(folder) if f.endswith(".toml")) if os.path.isdir(folder) else []
+    return [n for n in names if project_file(n).get("backend") == "github"]
+
+
+if __name__ == "__main__":
+    print(json.dumps(snapshot(sys.argv[1] if len(sys.argv) > 1 else projects()[0]), indent=1, default=str))

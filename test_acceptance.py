@@ -1,0 +1,205 @@
+"""The factory runs a card's Acceptance commands and puts the output in the PR body (grayfactory#2)."""
+import subprocess
+import unittest
+from unittest import mock
+
+import review
+from test_lanes import load_review
+
+CARD = """## Task
+Do it.
+
+## Acceptance (seed)
+`uv run pytest tools/tests`; `check_assets`; `--smoke` and `--skilltest captain` pass; prints `TEST_RESULT PASS`.
+
+## Local model plan
+1. Check: `uv run tools/other.py`
+"""
+
+
+class Commands(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = load_review("demogame")
+
+    def test_aliases_modes_and_plain_commands(self):
+        self.assertEqual(self.r.acceptance_commands(CARD), [
+            "uv run pytest tools/tests", "uv run tools/check_assets.py",
+            "timeout 120 ~/tools/godot --headless --path . -- --smoke",
+            "timeout 120 ~/tools/godot --headless --path . -- --skilltest captain"])
+
+    def test_fenced_block_and_bare_command_lines(self):
+        """Cards #266, #267, #272 listed their checks in a ```bash block: the factory ran none of them, so
+        --view3dtest, --combattest and --kit reached review as "author-reported only" (DR PRs #282, #283, #284)."""
+        card = ("## Acceptance\n```bash\nuv run pytest tools/tests\n# parse check\n"
+                "~/tools/godot --headless --path . --quit\n```\n"
+                "~/tools/godot --headless --path . -- --view3dtest\n"
+                "- `--kit sparkwright` prints `TEST_RESULT PASS`\n"
+                "tests must pass before the PR; test the drone by eye.\n\n## Notes\n```\nuv run tools/never.py\n```\n")
+        self.assertEqual(self.r.acceptance_commands(card), [
+            "uv run pytest tools/tests", "~/tools/godot --headless --path . --quit",
+            "~/tools/godot --headless --path . -- --view3dtest",
+            "timeout 120 ~/tools/godot --headless --path . -- --kit sparkwright"])
+
+    def test_a_default_is_not_run_twice_when_the_card_lists_it_without_timeout(self):
+        r = self.r
+        ran = []
+        card = "## Acceptance\n```bash\n~/tools/godot --headless --path . --quit\n~/tools/godot --headless --path . -- --smoke\n```\n"
+        with mock.patch.object(r, "doing", lambda *a, **k: None), \
+             mock.patch.object(r, "sh", lambda *a, **k: mock.Mock(stdout="abc\n")):
+            r.run_acceptance("/t", card, runner=lambda c: ran.append(c) or mock.Mock(returncode=0, stdout="", stderr=""))
+        self.assertEqual(len([c for c in ran if c.endswith("--path . --quit")]), 1)
+        self.assertEqual(len([c for c in ran if c.endswith("-- --smoke")]), 1)
+        self.assertIn("uv run pytest tools/tests", ran)
+
+    def test_a_blocked_build_does_not_close_its_card(self):
+        """DR PR #284 ended in BLOCKED: with the model missing, and its body still said Closes #267 (also #256)."""
+        _, body = self.r.agy_pr_text("DR-267", "Sparkwright", ["DR-267: build entry"],
+                                     "Made the build entry.\n\nBLOCKED: the image server refused the 3D job", "m")
+        self.assertTrue(body.startswith("Refs #267\n"))
+        self.assertNotIn("Closes #267", body)
+        _, body = self.r.agy_pr_text("DR-254", "By ear", ["DR-254: note"], "The body must say **`Refs #254`**.", "m")
+        self.assertTrue(body.startswith("Refs #254\n"))
+        _, body = self.r.agy_pr_text("DR-5", "Thing", ["DR-5: add"], "Not blocked. Refs #77 for context.", "m")
+        self.assertTrue(body.startswith("Closes #5\n"))
+
+    def test_no_acceptance_section_runs_nothing(self):
+        self.assertEqual(self.r.acceptance_commands("## Task\n`uv run x`"), [])
+
+    def test_section_block(self):
+        r = self.r
+        ran = []
+
+        def runner(c):
+            ran.append(c)
+            if "smoke" in c:
+                raise subprocess.TimeoutExpired(c, 600)
+            fail = "skilltest" in c
+            return mock.Mock(returncode=1 if fail else 0, stdout="\x1b[32mok\x1b[0m /tmp/wt/DR-1/x.gd\nTEST_RESULT " +
+                             ("FAIL" if fail else "PASS"), stderr="warn")
+        with mock.patch.object(r, "doing", lambda *a, **k: None), \
+             mock.patch.object(r, "sh", lambda *a, **k: mock.Mock(stdout="abc1234\n")):
+            text = r.run_acceptance("/tmp/wt/DR-1", CARD, runner=runner)
+        self.assertEqual(ran[0], r.ACCEPTANCE_SETUP)
+        self.assertIn("## Acceptance (run by the factory at abc1234)", text)
+        self.assertIn("**PASS** `uv run pytest tools/tests` (exit 0)", text)
+        self.assertIn("**FAIL** `timeout 120 ~/tools/godot --headless --path . -- --smoke` (exit timeout)", text)
+        self.assertIn("**FAIL** `timeout 120 ~/tools/godot --headless --path . -- --skilltest captain` (exit 1)", text)
+        self.assertNotIn("\x1b", text)
+        self.assertNotIn("/tmp/wt/DR-1", text)
+        self.assertIn("ok x.gd", text)
+
+    def test_card_without_checks_gets_the_project_defaults(self):
+        r = self.r
+        ran = []
+        with mock.patch.object(r, "doing", lambda *a, **k: None), \
+             mock.patch.object(r, "sh", lambda *a, **k: mock.Mock(stdout="abc1234\n")):
+            text = r.run_acceptance("/tmp/wt/DR-1", "## Task\nFix the circle.",
+                                    runner=lambda c: ran.append(c) or mock.Mock(returncode=0, stdout="ok", stderr=""))
+        self.assertEqual(ran[1:], r.default_commands("/tmp/wt/DR-1"))
+        self.assertIn("timeout 120 ~/tools/godot --headless --path . -- --smoke", ran)
+        self.assertIn("the project's standard ones", text)
+
+    def test_defaults_follow_the_cards_own_checks_once(self):
+        r = self.r
+        ran = []
+        with mock.patch.object(r, "doing", lambda *a, **k: None), \
+             mock.patch.object(r, "sh", lambda *a, **k: mock.Mock(stdout="abc\n")):
+            text = r.run_acceptance("/t", CARD, runner=lambda c: ran.append(c) or mock.Mock(returncode=0, stdout="", stderr=""))
+        own = r.acceptance_commands(CARD)
+        self.assertEqual(ran[1:len(own) + 1], own)
+        self.assertEqual(len(ran[1:]), len(set(ran[1:])))
+        self.assertNotIn("standard ones", text)
+
+    def test_a_default_waits_for_the_file_it_needs(self):
+        import tempfile, os
+        r = self.r
+        with tempfile.TemporaryDirectory() as t:
+            self.assertFalse(any("--playthrough" in c for c in r.default_commands(t)))
+            os.makedirs(os.path.join(t, "scripts/core"))
+            open(os.path.join(t, "scripts/core/playthrough_test.gd"), "w").close()
+            self.assertTrue(any("--fixed-fps 60 --path . -- --playthrough" in c for c in r.default_commands(t)))
+
+    def test_playtest_video_waits_for_the_recorder(self):
+        import tempfile
+        r = self.r
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(r.playtest_video(t, "DR-5", runner=lambda c: 1 / 0), "")
+
+    def test_playtest_video_uploads_and_links(self):
+        import tempfile, os
+        r = self.r
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as home:
+            os.makedirs(os.path.join(t, "tools"))
+            open(os.path.join(t, "tools/record_playthrough.sh"), "w").close()
+            out = os.path.join(home, "media", "dr-5-abc1234.gif")
+
+            def runner(c):
+                open(out, "wb").write(b"GIF89a")
+                return mock.Mock(returncode=0, stdout="GIF x 10 6", stderr="")
+            uploaded = []
+            with mock.patch.object(r, "HOME", home), mock.patch.object(r, "doing", lambda *a, **k: None), \
+                 mock.patch.object(r, "sh", lambda *a, **k: mock.Mock(stdout="abc1234\n")):
+                text = r.playtest_video(t, "DR-5", runner=runner, upload=lambda p: uploaded.append(p) or True)
+                failed = r.playtest_video(t, "DR-5", runner=lambda c: mock.Mock(returncode=1, stdout="no frames", stderr=""),
+                                          upload=lambda p: 1 / 0)
+        self.assertEqual(uploaded, [out])
+        self.assertIn("releases/download/playtest-media/dr-5-abc1234.gif", text)
+        self.assertIn("## Playtest video", failed)
+        self.assertIn("**FAIL**", failed)
+
+    def test_evidence_images_are_shown_in_the_pr_body(self):
+        """Builders committed review PNGs but did not show them; reviews failed on it (demogame #358 x3, #362, #442)."""
+        import tempfile, os
+        r = self.r
+        names = "docs/review/hero_turntable.png\ndocs/screenshots/party.png\nassets/models/x.png\ndocs/review/notes.md\n"
+
+        def sh(*a, **k):
+            return mock.Mock(stdout=names if "--name-only" in a else "abc1234\n", returncode=0)
+        uploaded = []
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as home:
+            for n in names.split():
+                os.makedirs(os.path.join(t, os.path.dirname(n)), exist_ok=True)
+                open(os.path.join(t, n), "wb").write(b"x")
+            with mock.patch.object(r, "sh", sh), mock.patch.object(r, "HOME", home):
+                text = r.evidence_images(t, "DR-5", upload=lambda p: uploaded.append(os.path.basename(p)) or True)
+                none = r.evidence_images(t, "DR-5", upload=lambda p: False)
+        self.assertEqual(uploaded, ["dr-5-abc1234-hero_turntable.png", "dr-5-abc1234-party.png"])
+        self.assertIn("## Images in this PR", text)
+        self.assertIn("![docs/review/hero_turntable.png](https://github.com/", text)
+        self.assertIn("releases/download/playtest-media/dr-5-abc1234-party.png", text)
+        self.assertNotIn("x.png", text)
+        self.assertIn("upload failed", none)
+
+    def test_leftover_commit_follows_the_card_format(self):
+        r = self.r
+        self.assertEqual(r.leftover_message("DR-98", "M2-14b: Human Captain model + idle/walk sheet"),
+                         "M2-14b (#98): Human Captain model + idle/walk sheet")
+        self.assertEqual(r.leftover_message("DR-139", "Post wizard preview PNG"), "DR-139 (#139): Post wizard preview PNG")
+        self.assertEqual(r.leftover_message("DR-5"), "DR-5: Antigravity changes (committed by the factory)")
+        self.assertEqual(review.leftover_message("PLA-1", "M2: x"), "PLA-1: Antigravity changes (committed by the factory)")
+
+    def test_long_summary_starts_on_a_whole_line(self):
+        _, body = self.r.agy_pr_text("DR-5", "Thing", ["DR-5: add the thing"], "x" * 3000 + "\nlast line", "m")
+        summary = body.split("## Summary\n\n")[1]
+        self.assertTrue(summary.startswith("last line"))
+
+    def test_pr_body_puts_checks_before_the_summary_and_cleans_it(self):
+        _, body = self.r.agy_pr_text("DR-5", "Thing", ["DR-5: add the thing"], "\x1b[1mdone\x1b[0m in /home/me/x",
+                                     "m", checks="## Acceptance (run by the factory at abc)\n\n**PASS** `x`")
+        self.assertLess(body.index("## Acceptance"), body.index("## Summary"))
+        self.assertNotIn("\x1b", body)
+        self.assertIn("done in ~/x", body)
+
+    def test_reviewer_is_told_the_output_is_real(self):
+        self.assertIn("Acceptance (run by the factory", self.r.github_prompt("DR-5", "spec", 7))
+
+
+class LinearUnchanged(unittest.TestCase):
+    def test_linear_runs_no_acceptance(self):
+        self.assertEqual(review.run_acceptance("/t", CARD, runner=lambda c: 1 / 0), "")
+        self.assertNotIn("run by the factory", review.prompt("PLA-1", "spec", 7) if review.BACKEND != "github" else "")
+
+
+if __name__ == "__main__":
+    unittest.main()

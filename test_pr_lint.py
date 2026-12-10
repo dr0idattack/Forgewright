@@ -1,0 +1,245 @@
+import os
+import struct
+import unittest
+import zlib
+from unittest import mock
+
+import pr_lint
+
+SHA = "eb0cba8e1234567890abcdef1234567890abcdef"
+GOOD = """Issue: PLA-801 Ravager powers
+
+## Summary
+- New `Appone/RavagerFX.swift`.
+- Tests first: `ApponeTests/RavagerFXTests.swift` (3 tests) failed on the stub, then passed.
+
+## Checks (head `eb0cba8e`, iPhone 17 Pro simulator)
+- `scripts/gate.sh` - `GATE PASS` on head `eb0cba8e`.
+- Earlier, on `1d0e212b`: `scripts/sim-test.sh -only-testing:ApponeTests/RavagerFXTests` passed.
+- `scripts/balance.sh` - Not run (spending no time on balance).
+- Physical device - Not run.
+
+<!-- generated-by-cyrus -->
+"""
+
+
+def run(**kw):
+    args = dict(body=GOOD, head_sha=SHA, changed_files=["Appone/RavagerFX.swift"],
+                diff_text="+let x = 1\n", mergeable="MERGEABLE")
+    args.update(kw)
+    return pr_lint.lint(**args)
+
+
+def png(color_type, corner_alpha=None, trns=False):
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, color_type, 0, 0, 0))
+    if trns:
+        out += chunk(b"tRNS", b"\x00\x00")
+    return out + chunk(b"IEND", b"")
+
+
+class LintTests(unittest.TestCase):
+    def test_good_body_has_no_findings(self):
+        self.assertEqual(run(), [])
+
+    def test_pending_flagged_but_not_spending(self):
+        self.assertTrue(any("pending" in f.lower() for f in run(body=GOOD + "\nResult: PENDING\n")))
+        self.assertTrue(any("todo" in f.lower() for f in run(body=GOOD + "\nTODO: tests\n")))
+        self.assertTrue(any("tbd" in f.lower() for f in run(body=GOOD + "\ngate TBD\n")))
+
+    def test_file_link_flagged(self):
+        found = run(body=GOOD + "\nsee file:///tmp/x.png\n")
+        self.assertTrue(any("file:///" in f and "--attach" in f and "docs/pr-evidence" not in f for f in found), found)
+
+    def test_committed_pr_evidence_flagged(self):
+        # PLA-1078: evidence lives in the PR (gh pr comment --attach), never in the repo
+        for path in ["docs/pr-evidence/a/b.png", "docs/pr-evidence/c.mp4"]:
+            self.assertTrue(any("Scratch file" in f for f in run(changed_files=[path])), path)
+
+    def test_stale_sha_flagged(self):
+        body = GOOD.replace("eb0cba8e", "aaaaaaaa")
+        self.assertTrue(any("stale" in f.lower() for f in run(body=body)))
+
+    def test_no_sha_flagged(self):
+        body = "Summary\n`scripts/gate.sh` passed.\n"
+        self.assertTrue(any("no head sha" in f.lower() for f in run(body=body)))
+
+    def test_words_are_not_shas(self):
+        self.assertEqual(run(body=GOOD + "\nSee defaced and 12345678 items.\n"), [])
+
+    def test_no_gate_line_flagged(self):
+        body = "Summary\nhead `eb0cba8e` tested.\n"
+        self.assertTrue(any("test result" in f.lower() for f in run(body=body)))
+
+    def test_android_gate_accepted(self):
+        body = "Summary\n`./gradlew test` passed on `eb0cba8e`.\n"
+        self.assertEqual(run(body=body), [])
+
+    def test_body_none_skips_body_checks(self):
+        self.assertEqual(run(body=None), [])
+
+    def test_scratch_files_flagged(self):
+        for name in ["output_art/a.png", "tmp/x.txt", "/tmp/x", "run.log", "foo/DerivedData/x",
+                     "Appfive.xcodeproj/project.pbxproj", ".factory/ISSUE.md", "art/creature-contact-sheet.png"]:
+            self.assertTrue(any("scratch" in f.lower() for f in run(changed_files=[name])), name)
+
+    def test_tracked_files_not_scratch(self):
+        for name in ["Appone.xcodeproj/project.pbxproj", "docs/art-reviews/x-contact-sheet.png",
+                     "ApponeTests/RivetContactTests.swift", "Sources/Catalog.swift"]:
+            self.assertEqual(run(changed_files=[name]), [], name)
+
+    def test_conflict_markers_flagged(self):
+        marker = "<" * 7 + " HEAD"
+        self.assertTrue(any("conflict" in f.lower() for f in run(diff_text=f"+{marker}\n")))
+        self.assertTrue(any("conflict" in f.lower() for f in run(diff_text=" " + marker + "\n+ok\n" + "+" + ">" * 7 + " main\n")))
+
+    def test_marker_in_removed_line_ignored(self):
+        self.assertEqual(run(diff_text="-" + "<" * 7 + " HEAD\n"), [])
+
+    def test_conflicting_pr_flagged(self):
+        self.assertTrue(any("conflict" in f.lower() for f in run(mergeable="CONFLICTING")))
+
+    def test_agent_attribution_flagged(self):
+        for text in ["Co-authored-by: X", "Generated with Tool", "\U0001F916 done"]:
+            self.assertTrue(any("attribution" in f.lower() for f in run(body=GOOD + text)), text)
+
+    def test_png_without_alpha_flagged(self):
+        path = "Appone/Assets.xcassets/x-pose-idle.imageset/x.png"
+        self.assertTrue(any("alpha" in f for f in run(changed_files=[path], image_paths={path: png(2)})))
+
+    def test_png_with_alpha_ok(self):
+        path = "Appone/Assets.xcassets/x-pose-idle.imageset/x.png"
+        self.assertEqual(run(changed_files=[path], image_paths={path: png(6)}), [])
+        self.assertEqual(run(changed_files=[path], image_paths={path: png(2, trns=True)}), [])
+
+    def test_screenshots_and_non_creature_art_not_checked(self):
+        for path in ["docs/screenshots/a.png", "Appone/Assets.xcassets/bg.imageset/bg.png"]:
+            self.assertEqual(run(changed_files=[path], image_paths={path: png(2)}), [], path)
+
+    def test_opaque_corners_flagged_when_pillow_present(self):
+        path = "Appone/Assets.xcassets/x-pose-idle.imageset/x.png"
+        with mock.patch.object(pr_lint, "corners_opaque", return_value=True):
+            self.assertTrue(any("border" in f for f in run(changed_files=[path], image_paths={path: png(6)})))
+
+    def test_corner_check_skipped_without_pillow(self):
+        with mock.patch.object(pr_lint, "Image", None):
+            self.assertFalse(pr_lint.corners_opaque(png(6)))
+
+
+    def test_new_test_must_run_in_its_own_class(self):
+        """2026-12-07: Appfour PR #89 added a test to class PairLeadTests in ComboEffectsTests.swift but ran only
+        `-only-testing:AppfourTests/ComboEffectsTests`, so the new test never ran and main went red (PLA-1226).
+        The hunk header said `import XCTest`, so the class comes from the file."""
+        path = "AppfourTests/ComboEffectsTests.swift"
+        diff = (f'+++ b/{path}\n@@ -282,4 +282,50 @@ import XCTest\n     }}\n'
+                '+    func testEffectsUseCachedTextures() throws {\n+    }\n')
+        sources = {path: 'import XCTest\n@MainActor final class ComboEffectsTests: XCTestCase {\n    func testA() {}\n}\n'
+                         '@MainActor final class PairLeadTests: XCTestCase {\n    func testB() {}\n'
+                         '    func testEffectsUseCachedTextures() throws {\n    }\n}\n'}
+        body = GOOD + "\n`scripts/sim-test.sh -only-testing:AppfourTests/ComboEffectsTests` passed at eb0cba8e.\n"
+        found = run(body=body, changed_files=[path], diff_text=diff, sources=sources)
+        self.assertTrue(any("PairLeadTests" in f for f in found), found)
+        named = body + "-only-testing:AppfourTests/PairLeadTests ok\n"
+        self.assertFalse(any("PairLeadTests" in f for f in run(body=named, diff_text=diff, sources=sources)))
+        self.assertFalse(any("PairLeadTests" in f for f in run(body=None, diff_text=diff, sources=sources)))
+        self.assertFalse(any("PairLeadTests" in f for f in run(body=body, diff_text=diff)))  # no source: no claim
+        whole = GOOD.replace("/RavagerFXTests", "")  # the whole test target ran: every class ran
+        self.assertFalse(any("PairLeadTests" in f for f in run(body=whole, diff_text=diff, sources=sources)))
+
+    def test_read_sources_takes_only_swift_test_files(self):
+        import tempfile, os
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "AppTests")); os.makedirs(os.path.join(d, "App"))
+            for n in ("AppTests/A.swift", "App/B.swift", "AppTests/c.png"):
+                open(os.path.join(d, n), "w").write("x")
+            self.assertEqual(pr_lint.read_sources(["AppTests/A.swift", "App/B.swift", "AppTests/c.png", "AppTests/gone.swift"], d),
+                             {"AppTests/A.swift": "x"})
+
+
+class LocalTests(unittest.TestCase):
+    def test_main_local_without_pr_skips_body(self):
+        with mock.patch.object(pr_lint, "collect_local", return_value=(SHA, ["a.swift"], "+x\n", "MERGEABLE", {}, {})), \
+             mock.patch.object(pr_lint, "pr_body") as body:
+            self.assertEqual(pr_lint.main([]), 0)
+            body.assert_not_called()
+
+    def test_main_exit_one_on_findings(self):
+        with mock.patch.object(pr_lint, "collect_local", return_value=(SHA, ["run.log"], "+x\n", "MERGEABLE", {}, {})), \
+             mock.patch.object(pr_lint, "pr_body", return_value=GOOD):
+            self.assertEqual(pr_lint.main(["--pr", "5", "--repo", "o/r"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+def test_lint_asks_for_targeted_test_results_not_the_full_gate():
+    found = pr_lint.lint("Fixes it.", "abc1234def", ["a.swift"], "+x\n", None, {})
+    text = " ".join(found)
+    assert "gate.sh" not in text
+    assert "sim-test.sh" in text
+
+
+def test_an_all_digit_short_sha_matches_the_head():
+    """2026-11-28: PR #639 head 35267908 has no hex letter, so the SHA regex skipped it and the body read as stale."""
+    import pr_lint
+    head = "35267908" + "a" * 32
+    body = "`scripts/sim-test.sh -only-testing:ApponeTests/AudioTests`: ** TEST SUCCEEDED ** at 35267908."
+    assert not [f for f in pr_lint.body_findings(body, head) if "SHA" in f]
+
+
+def test_new_text_literal_needs_catalog_key_test_result():
+    """2026-12-03: PR #816 added Text("Continue to the Far Reaches") without a catalog key; main went red (PLA-1063)."""
+    diff = ('+++ b/Appone/ReplayViews.swift\n'
+            '+            Text("Continue to the Far Reaches")\n')
+    found = run(changed_files=["Appone/ReplayViews.swift"], diff_text=diff)
+    assert any("CatalogKeyTests" in f for f in found)
+    body = GOOD + "\n`scripts/sim-test.sh -only-testing:ApponeTests/CatalogKeyTests` passed at eb0cba8e.\n"
+    assert not any("CatalogKeyTests" in f for f in run(body=body, diff_text=diff))
+    tests = '+++ b/ApponeTests/FooTests.swift\n+    Text("x")\n'
+    assert not any("CatalogKeyTests" in f for f in run(diff_text=tests))
+
+
+def test_docs_only_pr_needs_no_test_result():
+    """A PR that only edits Markdown docs has no tests to run (Appfour PR #5 failed pre-check for 'No test result')."""
+    out = pr_lint.lint("Verified the license pages.", "abc1234def", ["docs/music/fifties-shortlist.md", "MUSIC_LICENSES.md"], "", "MERGEABLE")
+    assert not [f for f in out if "test result" in f or "head SHA" in f], out
+    code = pr_lint.lint("Verified.", "abc1234def", ["docs/a.md", "Sources/X.swift"], "", "MERGEABLE")
+    assert [f for f in code if "test result" in f], code
+
+
+def test_site_only_pr_accepts_the_site_test_result():
+    """Apptwo PR #71 (site/ and scripts/test_site.py only) failed pre-check for 'No test result'."""
+    body = "`python3 scripts/test_site.py`: OK at abc1234."
+    files = ["site/privacy/index.html", "scripts/test_site.py"]
+    assert pr_lint.lint(body, "abc1234def", files, "", "MERGEABLE") == []
+    mixed = pr_lint.lint(body, "abc1234def", files + ["Sources/X.swift"], "", "MERGEABLE")
+    assert [f for f in mixed if "test result" in f], mixed
+    none = pr_lint.lint("Fixed at abc1234.", "abc1234def", files, "", "MERGEABLE")
+    assert [f for f in none if "test result" in f], none
+
+
+class StrictSwiftTest(unittest.TestCase):
+    """appthree PR #131 (2026-12-09): body ran `swift test` without -warnings-as-errors; main gate went red on a stray `try`."""
+    LAX = GOOD + "- `swift test -c release --package-path Packages/JukeCore --filter SolverTests`: 6 tests, 0 failures.\n"
+
+    def test_lax_swift_test_flagged_when_gate_is_strict(self):
+        out = run(body=self.LAX, strict_swift=True)
+        self.assertTrue(any("-warnings-as-errors" in f for f in out), out)
+
+    def test_strict_swift_test_ok(self):
+        body = self.LAX.replace("--filter", "-Xswiftc -warnings-as-errors --filter")
+        self.assertFalse(any("-warnings-as-errors" in f for f in run(body=body, strict_swift=True)))
+
+    def test_lax_gate_not_flagged(self):
+        self.assertFalse(any("-warnings-as-errors" in f for f in run(body=self.LAX)))
+
+    def test_gate_strictness_read_from_gate_script(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "scripts"))
+            with open(os.path.join(d, "scripts", "gate.sh"), "w") as fh:
+                fh.write("swift test -c release --package-path P -Xswiftc -warnings-as-errors\n")
+            self.assertTrue(pr_lint.strict_swift_gate(d))
+            self.assertFalse(pr_lint.strict_swift_gate(os.path.join(d, "scripts")))

@@ -1,0 +1,422 @@
+# Decisions
+
+Newest first. Each entry says what changed, why, and how to undo it.
+
+## 2026-12-10: tests never queue or send owner mail
+
+**Why:** `mail-queue.json` was committed by mistake. `test_lanes.py` loads fresh copies of `review.py` without the
+mail guard `test_review.py` has; a Claude-lane test raised a "claude CLI is broken" alarm that queued real mail
+(and with `FACTORY_SMTP_PASSWORD` set, would have sent it).
+**Change:** `load_review` replaces `deliver` with a guard. `mail-queue.json` is untracked and ignored.
+Undo: remove the `mod.deliver` line in `test_lanes.py`.
+
+## 2026-12-10: the head model is a setting
+
+**Why:** the owner asked whether a model other than Claude can be the head. The planner, plan checker, arbiter
+and supervisor called the Claude CLI directly.
+**Change:** `head.py` builds the call. Set `head` in `projects/<p>.toml` (`FACTORY_HEAD` for the Mac supervisor):
+`claude` (default, calls unchanged), `codex[:model]` (read-only sandbox, full access for the supervisor) or
+`opencode:<model>` (no read-only switch; the read-only jobs run in throwaway worktrees). Not covered: the
+Claude builder lane and the Claude fallback for out-of-quota lanes.
+Undo: remove `head` from the project file.
+
+## 2026-12-08: an owner round does not go to an OpenCode model that is down
+
+**Why:** appthree PR #107: OpenCode Go hit its monthly limit. The owner's PR comment was relayed to the OpenCode
+builder, both sessions died in 30 s, and the PR sat as needs-owner. `retry_limited` had no OpenCode branch, so it
+would have sent "the limit has reset" to the same builder each hour.
+**Change:** `opencode_out(st, desc, now)` (builder is OpenCode and its model is in `model_down`). `relay_pr_comments`
+and `retry_limited` then retag the issue to Claude; `retry_limited` does not wait the hour in that case.
+Undo: remove the two `opencode_out` calls.
+
+## 2026-12-07: dashboard dots only for bad states
+
+**Change:** `status.py` shows a dot only when a service is down (`service_pill`) or a builder is out (`builder_dot`, a hidden slot otherwise). Agent cards and test runs have no pulsing dot. The "Tests running" heading hides when nothing runs (`tests_heading`).
+
+**Why:** owner adopted the "LLM UI Smells" list (https://gist.github.com/birep/bb865b2799d3f86d55fde62d7911afbb), smell 3: badges and dots are for exceptional states, never for normal "on".
+
+**Undo:** revert 06c1c85 and the follow-up blank-slot commit.
+
+## 2026-12-07: use the OpenCode Go quota first
+
+**Change:** `balance()` sends ties to opencode first (`TIERS["opencode"]["exec"]`, Kimi K3.1 Pro on OpenCode Go), then codex, then antigravity. The caller gates this on the Kimi model being up (`check_model(st, oc_exec_model())`), not on any OpenCode model. `VENDOR_CAPS["opencode"]` is 2, so a Kimi job runs beside a linuxbox job. `dispatch()` sets `i["description"]` after a Cyrus pick, so `agent_loads()` counts it in the same pass.
+
+**Why:** owner: "I want to use my Go quota, don't want to waste it." Over 7 days Kimi got 8 builds and linuxbox 19, because balanced work went to Antigravity first while Codex was out, and one opencode slot was shared.
+
+**Watch:** Go quota use, and Kimi first-review pass rate (5/7 at the change).
+
+**Undo:** put `opencode` last in the `balance()` pool, pass `opencode_ok(st)` again, set the opencode cap to 1.
+
+## 2026-12-07: Android pause lifted (Appone)
+
+**Change:** appone AGENTS.md no longer pauses Android (1241adca). PLA-1137 lost its "(paused)" title, so `owner_held` lets it run. PLA-1221 writes `android/PARITY.md`; Android build issues follow at Low priority so iOS work goes first.
+
+**Why:** owner: "we can pickup android tasks now if nothing else in the pipeline". Android gate runs on linuxbox (remote-gate), so expect more gate jobs there.
+
+**Undo:** restore the pause line in AGENTS.md and the "(paused)" titles.
+
+## 2026-11-19: Claude art runs on Opus with `paint`
+
+**Change:** `agent_config` gives Claude art issues Opus, never Haiku. In `heal`, `reroute_claude_art` retags an open Claude art issue on another model (no PR, no running session) to Opus and wakes it with a `paint` instruction.
+
+**Why:** PLA-388 (art on Haiku) ended each session in 25 s with no work, and `retry_limited` woke it every hour. Only Opus drives `paint` on linuxbox well (PLA-378). Owner chose Opus over moving the work to Antigravity.
+
+**Guard:** reroutes and the Antigravity queue skip owner-held issues (title ending "(owner)"). The first version moved held release task PLA-303 to Antigravity because its text matched the art keywords; the supervisor restored it before any run.
+
+**Undo:** remove the `claude and art` line in `agent_config` and the `reroute_claude_art` call in `heal`.
+
+## 2026-11-19: Antigravity art runs on Neon
+
+**Change:** `TIERS["antigravity"]["art"]` is `gemini-4-neon` (medium). New art builds and art fix rounds use it; code, sound and reviews stay on Hydrogen.
+
+**Why:** owner: "try neon instead of hydrogen for some of the antigravity work". Hydrogen's creature poses drifted between poses and styles (Kettle Tortoise, Lamplighter, Diving Bell Crab).
+
+**Art check:** `is_art_issue` also matches pose and paint words (`PAINT_WORDS`). Creature issues mention sound too, so the keyword label said "sound" and creature fix rounds ran on Hydrogen.
+
+**Watch:** first-review pass rate of Antigravity art PRs from here on.
+
+**Undo:** remove the `art` tier.
+
+## 2026-11-19: stop hung Antigravity jobs
+
+**Change:** a running Antigravity job whose log and worktree have not changed for 20 min (`agy_hung`) is stopped with its children; the normal finish path then pushes its commits.
+
+**Why:** the PLA-354 job finished at 00:12 but agy waited on its own `tail -f` background tasks (up to 90 min), blocking the one-job queue. The supervisor killed the tails by hand at 01:01.
+
+**Undo:** remove the `agy_hung` check in `run_antigravity`.
+
+## 2026-11-18: Antigravity starts new work oldest first
+
+**Change:** `run_antigravity` takes new issues through `agy_queue` (lowest issue number first). Fix rounds still go first.
+
+**Why:** issues came newest first, so follow-ups (PLA-373 to 380) kept jumping ahead of the 10 creature issues rerouted from Codex at 19:39 (PLA-354 to 363), which never started.
+
+**Undo:** loop over `issues` instead of `agy_queue(issues)`.
+
+## 2026-11-18: no new PR for a branch whose PR merged
+
+**Change:** `missing_prs` skips branches that already have a merged PR.
+
+**Why:** after #332 merged, a stale Claude fix round pushed the same branch again and heal opened #336 for it (after the supervisor closed #334 for the same reason).
+
+**Undo:** pass `merged=()` in `open_missing_prs`.
+
+## 2026-11-18: late Antigravity fix rounds do not open new PRs
+
+**Change:** `agy_finish_action` drops the result of a fix round (job based on a PR branch) when that PR is no longer open, and comments on the issue instead of opening a PR.
+
+**Why:** a fix round on #332 finished after #332 merged; the factory pushed the deleted branch again and opened #334 with worse art. The supervisor closed it.
+
+**Undo:** make `agy_finish_action` return "create" when there is no open PR.
+
+## 2026-11-18: Antigravity merges main into its conflicting PRs
+
+**Change:** `agy_round_due` gives an Antigravity PR that conflicts with main a fix round ("merge origin/main, keep both sides, run the gate"), once per head.
+
+**Why:** `rebase_needed` only asks running Cyrus sessions to rebase. Antigravity PRs have no Cyrus session, so creature PRs #326, #330 and #332 sat CONFLICTING until the supervisor merged main by hand.
+
+**Undo:** make `agy_round_due` return None for the conflict case.
+
+## 2026-11-18: new creature sounds merge after review
+
+**Change:** `auto_merge_ok` lets a PR merge when its only audio files are newly added `Appone/Audio/signature-*.caf` or `hit-call*-N.caf` (new arrival calls) files and new `scripts/generate_*.py` generators. Changed or deleted sounds, and other new audio, still wait for the owner.
+
+**Why:** owner: "Auto sounds for now" during the 100-creature batch. The owner listens in TestFlight.
+
+**Undo:** make `new_creature_sound` return False.
+
+## 2026-11-18: started Codex work moves off Codex when Codex is out
+
+**Change:** `reroute_codex_out` (in `heal`) retags open `[agent=codex]` issues with no running session while `codex_ok` is false. Art moves to Antigravity (delegate cleared when there is no PR, so `run_antigravity` starts it; kept when there is a PR, so Antigravity only runs its fix rounds). Other work moves to Claude Opus with a wake comment.
+
+**Why:** Codex hit its weekly limit (reset 2026-11-21 12:46). 11 started creature issues kept dying with `error_during_execution`, which has no "usage limit" text, so `retry_limited` never fired and `rescue_stuck` sent them back to Codex.
+
+**Undo:** remove the `reroute_codex_out` call in `heal`.
+
+## 2026-11-18: linuxbox trial on real easy work
+
+**Change:** `local_trial` sends the next `state.json` `local_trial` (set to 10) easy, untagged code or writing issues to OpenCode, where the easy tier runs linuxbox (`qwen3.8-flash-next`, local). Art, sound, hard and tagged issues are not touched. Each dispatch uses one slot; at 0 the normal balancer is back.
+
+**Why:** the new linuxbox coding model passed 3 of 4 hard Swift tasks (LRU cache, seeded shuffle and weighted pick, Swift 6 actor) at 5/5, but took 3–20× longer than the cloud models and failed the geometry task. Owner: "give it that real stuff as more tests".
+
+**Watch:** first-review pass rate and fix rounds for the `dispatched ... (linuxbox/linuxbox-model)` lines in `review.log`, compared with Haiku and Luna on easy work.
+
+**Undo:** set `local_trial` to 0 in `state.json`.
+
+## 2026-11-18: reviews spread across vendors
+
+**Change:** `reviewer_for` picks the least-used reviewer of the day among Antigravity, Codex and Claude that is up and is not the builder's vendor. The builder's own vendor reviews only when no other reviewer is up, so a PR never blocks. Counts live in `state.json` `reviews_today`.
+
+**Why:** Antigravity reviewed every PR while up, including PRs Antigravity built (no cross-vendor check), and it runs one job at a time, so review passes ran 20–35 min and held merges. Owner: "spread the reviews better, cross vendor for sure."
+
+**Note:** the Codex reviewer now runs Terra and the Claude reviewer runs Opus (the `exec` tiers).
+
+**Undo:** make `reviewer_for` return `"antigravity"` when it is up.
+
+## 2026-11-18: Terra and Opus build; Luna and Sonnet step back
+
+**Change:** `TIERS["codex"]["exec"]` is `gpt-6.1-terra` (was `gpt-6-luna`), and `TIERS["claude"]["exec"]` is `opus` (was `sonnet`). Luna and Haiku keep the `easy` tier. Cyrus `codexDefaultModel` is `gpt-6.1-terra`. Commit 0ec91ce.
+
+**Why:** review data from `review.log` (Nov 9–18), counting first reviews by the model that built the PR:
+
+| Builder | Issues | Passed first review | Failed reviews per issue |
+|---|---|---|---|
+| Codex Terra | 21 | 71% | 0.3 |
+| Codex Luna | 27 | 62% | 1.0 |
+| Claude Sonnet | 76 | 59% | 0.9 |
+| Claude Haiku (easy only) | 6 | 83% | 0.2 |
+
+Every failed review costs a fix round (another builder session plus another review) and wall-clock time. A stronger model that passes the first time can cost less in total than a cheaper model that needs one or two fix rounds. The owner is on the Claude Max plan, so Opus quota is less scarce than before.
+
+Data caveat: the groups got different work (Terra got planning-heavy issues, Luna got most builds), so the comparison is not a controlled test.
+
+**Watch:** first-review pass rate by model (count first review verdicts per `dispatched ... (model)` line in `review.log`; recheck after about 30 more issues), Codex quota exhaustion (all Codex sessions die with `error_during_execution`), and Claude weekly usage.
+
+**Undo:** set the two `exec` values back and update the tier tests in `test_review.py`.
+
+**Not done:** Codex Sol stays banned. Terra fails rarely, so Sol would cost much more quota for little gain.
+
+## 2026-11-18: linuxbox `/v1/decide` routes first
+
+**Change:** `classify_issue` asks linuxbox's `/v1/decide` (schema-enforced enum answers with confidence, about 1 s, local) first. It uses the answer when the kind confidence is at least `DECIDE_SURE` (0.8); otherwise Haiku decides. Commit 7ac17a6.
+
+**Why:** on 28 issues Haiku had routed, decide agreed on kind 19 of 20 times at confidence ≥ 0.8 and 4 of 8 below it. Thinking mode (`think: true`) took 10–38 s and was no better, so it is not used.
+
+**Undo:** make `decide_label` return `None`.
+
+## 2026-11-18: faster review retries
+
+**Change:** a review with no readable verdict retries after 5 min (was 30). Antigravity reviews stop after 15 min (was 90). Commit 35cf4e2.
+
+**Why:** PR #291's review ran 35 min, printed no verdict, then waited 30 more min. Reviews normally take 1–5 min.
+
+## 2026-11-19: Antigravity push merges a newer branch head first
+
+PLA-357: an Antigravity fix round started from an old branch head. Its push was rejected (non-fast-forward), the result was ignored, the worktree was removed, and a 77-minute repaint was lost; heal then re-readied the old head. `push_branch` now fetches and merges the newer head and pushes again. On a conflict it keeps the worktree, comments to the owner, and does not mark the PR ready.
+
+## 2026-11-19: An Antigravity job's quota error pauses Antigravity
+
+A Tinderfox fix round ended with "Individual quota reached ... Resets in 126h58m". Only the 30-minute probe could notice, so new jobs and reviews kept going to Antigravity. `note_agy_quota` now reads the job log when the job ends and sets `agy_down_until`.
+
+## 2026-11-19: A sound-script edit alone does not hold a PR
+
+#363 and #364 passed review but were held for the owner because they added their creature to `scripts/generate_creature_signatures.py`. A script edit changes no sound the owner hears; changed `.caf` files do. `auto_merge_ok` now holds only for changed (not new) audio files.
+
+## 2026-11-19: Claude usage limits are retried, fix rounds too
+
+Claude sessions stopped with "You've hit your 5-hour limit · resets 11:30am" and nothing restarted them. `limit_reset` knew only the Codex wording, and `retry_limited` skipped issues with an open PR, so fix rounds that stopped at a limit stayed dead. Both now resume once the limit resets.
+
+## 2026-11-19: Sonnet builds; Opus plans, arbitrates, paints and fixes red main
+
+Owner: the Claude 5-hour limit ran out with Codex and Antigravity both down and Opus doing all building, fix rounds and reviews (61 Opus vs 5 Haiku sessions in a morning). Now Sonnet (`exec`) builds, runs fix rounds and reviews. Opus (`plan`) plans, runs the arbiter and red-main repair. Opus (`art`) drives `paint`. Haiku (`easy`) takes easy work. Fable is never used unless the owner asks.
+
+## 2026-11-19: The main gate gets the simulator lock first
+
+The main gate on 8b01601d waited its whole 40 minutes for the simulator lock while builder gates kept taking it, then gave up, so main went unchecked. The main gate now runs with `SIM_LOCK_PRIORITY=1`; appone `scripts/sim-lock.sh` (PR #386) makes new runs hold back while it waits. Without #386 on main the variable does nothing.
+
+## 2026-11-19: "No sound" is not a sound request
+
+`sound_guard` failed PR #390 because its spec said "No sound." and also used "add". Phrases like "no sound", "without audio" are now removed before the check.
+
+## 2026-11-20: Fable art issues keep Fable
+
+The art heal moved PLA-441 from the owner-chosen Fable to Opus. It now leaves `model=fable` alone, like `model=opus`. Fable runs only when the owner tags it.
+
+## 2026-11-20: "Owner approves ... before merge" holds the PR
+
+PR #411 auto-merged although its spec said "The owner approves the look before merge." `OWNER_MERGES` now also matches "owner approves/approval ... before merg".
+
+## 2026-11-20: Owner mail no longer promises a phone install
+
+The mail said "The factory then installs main on your phone." No code does that. Removed the line.
+
+## 2026-11-20: Retry Linear 5xx once
+
+A single Linear 503 crashed a whole factory pass. `linear()` now waits 5 s and retries once on any 5xx.
+
+## 2026-11-28: free scanners before the LLM review
+Owner OK. `scanners.py` runs gitleaks (on the PR commits), semgrep (p/default), swiftlint, detekt, ruff, shellcheck and
+osv-scanner (only when a dependency file changes) on the PR's changed files. gitleaks findings fail the pre-check (no
+LLM review). Other findings on changed lines go to the reviewer prompt as hints. Tools are from arm64 Homebrew
+(/opt/homebrew/bin); a missing tool is skipped. Tighten to blocking per tool after the configs are tuned.
+
+## 2026-11-28: PRs run targeted tests, not the full gate
+Owner: "full simulator only before App Store and TestFlight, otherwise use smaller test harness for targeted testing".
+Builders and fix rounds run only the tests for the issue (`scripts/sim-test.sh -only-testing:...`). `scripts/gate.sh`
+runs on main after merge (the main gate stays the safety net) and before TestFlight or App Store. pr_lint accepts any
+test command with the head SHA.
+
+## 2026-11-28: slot caps per vendor, not per project
+
+Owner: Claude 4, Codex 1, Antigravity 1, OpenCode 1 open delegated issues, across all projects. Each factory saves its
+counts in its state file (`vendor_counts`) and adds the other projects' counts before it dispatches. The per-project
+`FACTORY_MAX_ACTIVE` cap is removed from the Appone and Apptwo launch agents. Sessions that ended with no PR count
+toward neither cap (`idle_keys`).
+
+## 2026-12-06: nothing sits stuck; the owner's phone gets the alerts (linuxbox)
+Owner: "nothing should be stuck ever; the supervisor should make things run and find these issues; or somehow I need
+to know when I'm the holdup." And: Claude merges its own grayfactory PRs once the tests pass.
+- `start_github_work`: on GitHub the `fx:ready` label beats the lane's done list (#15).
+- `supervise_gh.py` + `grayfactory-supervise@.timer` (15 min): stuck ready/plan/building/review cards, dead lane
+  processes and a dead loop wake a headless Claude; ready gates and needs-owner cards left for the owner go to the
+  phone as one list (#15, #19).
+- `phone_push.py`: ntfy topic `FACTORY_NTFY_TOPIC` in `factory.local.env`; `desktop_notify` calls it, so every owner
+  alert on Linux reaches the phone. **Mac: not wired yet.** `mail()` on the Mac does not call it.
+- Sound guard: path segments (`scripts/core/audio.gd`) are not sound requests; cards that wire already-imported
+  sounds pass; `.ogg` counts (#14).
+
+## 2026-12-07: lessons loop and scanners on Linux (linuxbox)
+Owner: "are we learning from failures?" and "did we implement deterministic ... scanners like macbook uses?"
+- `lessons_file` project key: the file's text goes into the local plan prompt and the plan review; a daily retro in
+  `supervise_gh.py` updates it (#21). **Mac: off** until a project sets the key and `supervise.py` gets a retro.
+- `scanners.py` finds tools in Homebrew, `~/.local/bin` and the system paths; `gdlint` added for GDScript; `scan()`
+  returns `missing` and the reviewer is told which scanners did not run (#22). Linuxbox has ruff, semgrep, gdtoolkit,
+  shellcheck-py (`uv tool install`), gitleaks 8.30.1 and osv-scanner 2.7.1 (release binaries in `~/.local/bin`).
+- `AGENTS.md` added to this repo: the rules above for any agent that works on the factory.
+
+### For the Mac to adopt (nothing here changes the Mac until it is done)
+1. `git -C ~/.cyrus/factory pull`, then run the tests on the Mac (the `test_xcodebuild_lock` tests only run there).
+2. Phone push: put the same `FACTORY_NTFY_TOPIC` in the Mac's `factory.local.env` and call `phone_push.push` from the
+   Mac's owner mail path, if the owner wants Appone alerts on the phone too.
+3. Lessons: add a lessons file and a "read it" line to each product repo's AGENTS.md (the owner's call for
+   appone), set `lessons_file` in a `projects/<project>.toml`, and port the daily retro to `supervise.py`.
+4. Check `scanners.missing_tools` on the Mac: a tool that Homebrew lost is now reported, not skipped.
+- Arbiter merge of a conflicting PR: `conflict_first` turns it into a fix round that only merges main, and the next
+  look merges it. Before, the merge failed and the card went to the owner (Demo Game PR #282, Dec 7).
+- New test, unrun class: `pr_lint` reads each changed Swift test file, finds the class of every new `func test...`
+  and fails the pre-check when the PR body names no run of that class. Appfour PR #89 put its test in
+  `PairLeadTests` (file `ComboEffectsTests.swift`), ran only `ComboEffectsTests`, and main went red (PLA-1226, Dec 7).
+- Supervisor: a dead builder pid wakes Claude only when its log is older than `DEAD_GRACE` (15 min). A builder that
+  ends between two passes is collected by the next pass; the check woke Claude for nothing (Demo Game DR-296, Dec 7).
+- Supervisor (Mac `supervise.py`): a builder past `LONG_RUN` wakes Claude only when it also had no Cyrus event and
+  no worktree change for `QUIET` (20 min). Three wakes on Dec 7 (PLA-1227, PLA-1224, PLA-1231) found live builders
+  that ran slow linuxbox Android gates. Watch: a builder that loops and keeps writing files is not reported.
+  Undo: set `QUIET = 0`.
+- Supervisor (Mac `supervise.py`): a session in the Cyrus queue (a `Starting agent session` line with no
+  `session_started` event and no end, younger than `QUEUE_MAX`, 3 h) counts as a live builder. On Dec 8 two fix
+  rounds (appone #879, appthree #112) waited behind 5 running sessions and the check woke Claude for "no live
+  builder". Watch: OpenCode logs no `session_started`, so a dead OpenCode builder is hidden for up to 3 h.
+  Undo: make `queued_sessions` return `{}`.
+- Supervisor (Mac `supervise.py`): a queued session with no process in its worktree is never "may be hung". On
+  Dec 8 the appone #879 fix round waited 67 min behind four live sessions and the check woke Claude. A queued
+  key with a process (OpenCode) is still checked. Undo: make `queued_only` return `set()`.
+- PR comment relay: a comment on a PR that is no longer open is marked seen and not sent (`pr_open` check), and
+  builder evidence with the SHA in backticks ("head `32c52e0`") counts as builder evidence. appthree #97 (PLA-1239,
+  Dec 8) merged 8 s before the relay step; the relay woke the builder, Cyrus moved the Done issue back to In Progress,
+  and it was woken again with nothing to do. Watch: an owner comment made in the pass that merges a PR is dropped.
+  Undo: remove the `pr_open` check in `relay_pr_comments`.
+- BLOCKED build: when the PR body carries the builder's `BLOCKED: <reason>` (GitHub backend only), a failed review
+  goes straight to the arbiter with that reason, with no fix round (`blocked_reason`). demogame PRs #308, #328 and
+  #333 (Dec 7-8) each ended in BLOCKED and still got two fix rounds that could not pass; DR-288 took 3 PRs and 6 FAILs.
+  Watch: a stale BLOCKED line left in a body after the block is gone. Undo: drop `and not blocked` in `review()`.
+- Antigravity out of quota (GitHub lane): while `agy_down_until` is more than `AGY_OUT_WAIT` (30 min) away,
+  `agy_out_to_claude` moves fx:ready `owner:agy` cards to `owner:claude`. demogame #335 (Dec 8): the ladder sent a
+  twice-failed local card to Antigravity 4 days before its quota reset, and it sat ready. Watch: Claude takes all
+  middle work during a long outage. Undo: drop the call in `run_side`.
+
+## 2026-12-08: easy Claude work goes to linuxbox first
+
+Owner: "Yes do that" (route all small, easy issues to linuxbox first, Claude as the fallback after a stall). `local_trial` now also takes untagged or `[model=haiku]` easy code/writing that would go to Claude, not only Codex work. `[agent=...]` and other `[model=...]` tags still win. The existing heal (restart a stalled OpenCode issue on Sonnet) is the fallback. Before: linuxbox got 5 jobs in two days, Claude 49.
+
+## 2026-12-08: two Qwen rules in the local-model brief
+
+From Linuxbox Control (public Qwen4 write-up, also in linuxbox's opencode AGENTS.md): wait for long commands instead of polling, and count with `wc -l`/`rg -c`/`jq`, not by reading. The "read only the needed part" rule was already there. Thinking stays ON for builder jobs on linuxbox-model (16-task test: 15-16/16 on vs 10-13/16 off); only labeling runs with thinking off.
+
+## 2026-12-08: a Claude job's session transcript counts as activity
+
+The hung check (20 minutes with no change in the job log or worktree) stopped a live Claude fix round on
+demogame #335: `claude -p` prints only at the end and the job was trying image seeds in /tmp. `agy_last_change`
+now also reads the mtime of the tree's transcripts under `~/.claude/projects/`.
+
+## 2026-12-08: main gate stops its leftover tests
+
+Main gates on Appone d6cbe399 and 80c974dc gave up after 60 minutes. Each left its `xcodebuild test` running
+with no parent and no simulator lock, so the next gate and builder tests ran on the same simulator and hung
+(the watchdog killed several). The main gate now records the pid of its session and, when the gate ends or
+gives up, stops that process group with `os.killpg` (first try was `pkill -TERM -s`: macOS pkill has no `-s`,
+it printed "illegal option" and stopped nothing; the test mocked the call, so a real-process test now covers it).
+
+## 2026-12-08: a worktree from another repo is removed
+
+The owner moved PLA-1268 from Appone to Appfour. Cyrus found `~/.cyrus/worktrees/PLA-1268` (a Appone
+worktree) and used it again, so the builder ended twice with no PR. `drop_foreign_worktrees` (Cyrus heal) now
+compares each open delegated issue's worktree with this project's clone. A worktree of another clone with no
+unsaved work and no live session is removed with its branch, and the issue gets a start comment. Watch for
+`heal: ... worktree was from another repo`. Undo: remove the call in `heal_cyrus`.
+
+## 2026-12-08: A ready card behind work in its own lane is queued, not stuck
+
+`supervise_gh.find_problems` called demogame #346/#347 stuck (ready 578 min, lane `oc` "idle"). The lane was
+working on #344/#345: its job slot is empty between jobs (plan stage, fix plan). Now a lane with a card in
+`fx:plan` or `fx:building` touched in the last `READY_STUCK` counts as working. Undo: drop `working`.
+
+## 2026-12-08: The main gate waits for a calm host
+
+The gate on appone 98e40fa1 started at 5-minute load 166 (four builders plus Android builds). Four timing
+tests read 0, main went "red" and an Opus fix session started (PLA-1278). All four passed on the same commit at
+load 8. `main_gate` now starts a local gate only when the 5-minute load is at or below `GATE_MAX_LOAD` (40, the
+line where `adjust_slots` takes a slot away). Watch for `main gate on ... waits`. Undo: remove the load check.
+
+## 2026-12-08: A side lane's fix round with no commit goes to Claude, not the owner
+
+demogame #345: the local model server died (`ErrorDeviceLost`) in the second fix round of PR #369, so the round
+made no commit and the card went to `fx:needs-owner`. Nothing in it was the owner's to decide. On GitHub,
+`fix_round_to_claude` now moves the issue to `owner:claude` and back to `fx:review`; the Claude lane picks up the
+failed draft PR. A Claude fix round with no commit still asks the owner. Undo: remove the `elif` in `run_side`.
+
+## 2026-12-08: A site-only PR can use the site test as its test result
+
+Apptwo PR #71 changed only `site/` and `scripts/test_site.py`, but the pre-check failed it for "No test result" and
+asked for a simulator test. `pr_lint.py` now accepts `python3 scripts/test_site.py` as the test result when every
+changed file is under `site/` or is `scripts/test_site.py`. The head SHA is still required. Built by the linuxbox
+model in a scratch copy (Apptwo issue), applied here by the supervisor. Undo: remove `site_only` from `lint` and
+`body_findings`.
+
+## 2026-12-08: A main gate killed by a signal runs again; it is not red
+A Appfour builder ran `pkill -f swift-test; pkill -f xctest` for its own test and killed the main gate's
+`swift test` on 9cca141 (exit 143). The factory filed a "main is red" card and queued an Opus fix for good code.
+Exit 137 or 143 now means `killed`: no card, the gate runs again on the same commit.
+
+## Builders run long jobs in the foreground (2026-12-09, DR-420)
+A `claude -p` builder backgrounded a paint run and ended its turn to wait for it; the job died with no commit twice.
+The Claude lane bans Monitor/ScheduleWakeup and the GitHub builder rule says: foreground with a timeout, or poll in a loop.
+
+## 2026-12-09: Claude spend per issue in the daily report
+
+Owner wants consumption cost and accuracy measured. `cost.py` reads Cyrus session logs
+(`~/.cyrus/logs/<issue>/session-*.jsonl`); result lines are cumulative per session, so each session counts its
+largest `total_cost_usd`. The daily report adds the 24-hour total and the five most expensive issues.
+`python3 cost.py 7` prints a week. Prices are API prices (on the subscription they show where usage goes). Codex,
+OpenCode and the factory's own review and arbiter calls are not counted yet. Undo: drop `spend` from `gather`.
+
+## 2026-12-09 — Arbiter fix round with a live session waits four hours
+
+PR #885: the arbiter's fix round queued 40 minutes in Cyrus, then ran the Android gate. At two hours it had local
+commits and a gate still running, but the owner was asked. `arbiter_fix_pending` now gives a live session
+(`session_running`) twice `ARBITER_FIX_WAIT`. Undo: drop the `running` argument.
+
+## 2026-12-09: Local-model brief: poll a backgrounded command
+OpenCode moves a shell command past its 600 s timeout to the background. Qwen then waited for a notification that
+`opencode run` never sends, and sat idle until heal killed it after 60 min (two Appfour lint cards). The brief now
+says: no notification comes; poll the output file with `sleep 120; tail -5`.
+
+## 2026-12-09: Pre-check wants -warnings-as-errors when the gate uses it
+appthree PR #131 ran `swift test` without `-Xswiftc -warnings-as-errors`, passed review, and turned main red on a
+stray `try` (PLA-1314). When a repo's `scripts/gate.sh` runs `swift test` with that flag, pr_lint now fails a PR
+body whose `swift test` lines lack it. Repos whose gate does not use the flag are unchanged.
+
+- 2026-12-09 (PLA-1250): a Claude usage-limit retry moves to Codex only when the Codex probe is ok; otherwise it stays on Claude. A spent Codex killed the round in 5 s and PR #885 sat 2 hours.
+
+## 2026-12-09: Opus reviews Claude's own builds; Linuxbox reviews a few a day; Antigravity re-probed hourly
+Owner asked. Codex, Antigravity and Kimi were all out, so Sonnet reviewed Sonnet's builds all day (36 reviews).
+- When Claude must review a Claude build, the review runs on Opus. Cross-vendor Claude reviews stay on Sonnet.
+- Linuxbox (OpenCode `linuxbox/linuxbox-model`) joins the reviewers on Linear lanes, at most 3 reviews a day per
+  project, never for PRs the local model built. GitHub-backend hosts are unchanged.
+- A stored Antigravity outage no longer blocks for its full reset time: agy_ok probes again each hour. A 75 h reset
+  kept Antigravity out while Hydrogen answered ok again.
+- The Cloudflare tunnel runs with `protocol: http2` in `~/.cloudflared/config.yml` (2026-12-09). After a network
+  outage, QUIC streams kept timing out: Linear AgentSessionEvent webhooks died mid-request, Linear marked the sessions
+  stale, and no builder started (PLA-1259, PLA-1280, PLA-1286). cloudflared's own precheck suggests http2.
+- An arbiter follow-up ("Finish the arbiter's fix") says first that its PR is merged and work starts from origin/main
+  in a new PR (2026-12-09). The fix text was written for the open PR ("at head X", "rewrite the PR body"), so the
+  builder of the follow-up chased a merged PR, opened no PR and ended twice.

@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Supervisor for GitHub projects on linuxbox (owner 2026-12-06: "nothing should be stuck ever ... or somehow I
+need to know when I'm the holdup"). A systemd timer runs it every 15 minutes:
+
+  supervise_gh.py <project>
+
+It checks the board with scripts and costs no tokens while work flows. When a card is stuck it wakes a fresh,
+headless Claude to fix it. When the owner is the holdup (a gate card that is ready, or a needs-owner card that
+Claude has already looked at) it sends a phone push (phone_push.py), at most every 6 hours for the same list.
+"""
+import calendar
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+
+import gh_issues
+import head
+import phone_push
+import projectcfg
+
+READY_STUCK = 20 * 60        # fx:ready with an idle lane: the factory should have started it within a few passes
+LANE_MOVED = {"fx:plan", "fx:building", "fx:review", "fx:needs-owner", "fx:backlog"}  # stages a lane puts a card in
+STAGE_STUCK = 3 * 3600       # fx:plan / fx:building / fx:review untouched this long with no live builder
+DEAD_GRACE = 15 * 60         # a builder that ended this recently: the next review.py pass collects it
+LOOP_DEAD = 30 * 60          # review.log and state untouched: the factory loop is dead
+CLAUDE_FIRST = 60 * 60       # Claude gets an hour on a needs-owner card before the owner is pushed
+REWAKE = 3 * 3600            # the same problem wakes Claude at most this often
+OWNER_REPUSH = 6 * 3600
+LANE_JOB = {"owner:local": "oc", "owner:claude": "cl", "owner:agy": "agy"}
+CLAUDE = os.path.expanduser("~/.local/bin/claude")
+
+PROMPT = """You are the {project} factory supervisor, started fresh by supervise_gh.py on linuxbox because a cheap check
+found these problems:
+
+{problems}
+
+Nothing may stay stuck (owner 2026-12-06). Find the root cause in {home}/review.log, {home}/state-{project}.json
+and the issue/PR comments on {repo}, then fix it yourself:
+- A card stuck in a stage: restart it the way the factory would (labels fx:ready / fx:plan, state lists), or do the
+  fix round. If the factory has a gap, patch grayfactory (~/dev/grayfactory, branch + failing test first in the
+  test_*.py files, PR, merge it yourself once the tests pass, then `git -C ~/.grayfactory/factory pull`).
+  Edit the state file only while holding the lock: fcntl.lockf on {home}/review-{project}.lock.
+- A needs-owner card: you are the interface owner and reviewer. Answer plan questions by editing the card and
+  setting fx:backlog; decide failed reviews the arbiter calls wrong (comment `merge` on the issue, or set the
+  card back to fx:ready with a sharper card); close duplicates. Leave it for the owner only when it is truly
+  theirs: a gate card, art or sound taste, money, credentials, deleting data, AGENTS.md or PRD.md. Then post a
+  comment that starts with `<!-- factory -->\nOWNER:` and says in one or two sentences what they must decide,
+  and add the label owner:human (it stops this check from waking you for the card again).
+Read ~/dev/grayfactory/AGENTS.md before you change grayfactory. Never push to main of {repo} except through the factory's own merge. Start every GitHub comment with <!-- factory -->.
+Report in 2-4 lines: what was stuck and what you did."""
+
+
+RETRO_EVERY = 24 * 3600
+RETRO = """You are the {project} factory's daily retro, started by supervise_gh.py on linuxbox (owner 2026-12-07: "are we
+learning from failures?"). Make the factory better at its next cards:
+
+1. Read {lessons} in {repo} (main) and, for the PRs updated in the last 24 hours, the comments that start with
+   `**Adversarial review` and contain `: FAIL`, the plan-review notes, and the cards that changed lane
+   (local -> antigravity -> claude) in {home}/review.log.
+2. Group the findings by cause. A cause seen on two or more cards, or one that cost three or more review rounds,
+   is a lesson. Skip one-off bugs.
+3. Update {lessons}: one line per lesson with the guard to apply and the PR numbers as evidence. Merge duplicates,
+   drop lessons that have not come back in 30 days or are now enforced by a test or a factory check, and keep the
+   file under 2,500 characters (token budget: it goes into every plan prompt). One short line per lesson. Sections: for card writers, for planners, for builders, for reviewers.
+4. When a lesson is better enforced by code than by words (a reviewer false positive, a missing factory check, a
+   builder rule), patch grayfactory with a failing test first (PR, merge it yourself once the tests pass, then
+   `git -C ~/.grayfactory/factory pull`), or add a test to {repo} through a normal card.
+5. Open a PR in {repo} that changes only {lessons}, and merge it yourself (docs only). No change, no PR.
+Report in 2-4 lines: the new or changed lessons and what you enforced in code."""
+
+
+def retro_due(seen, now):
+    if now - seen.get("retro", 0) < RETRO_EVERY:
+        return False
+    seen["retro"] = now
+    return True
+
+
+def epoch(stamp):
+    return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def labels(i):
+    return [lb["name"] if isinstance(lb, dict) else lb for lb in i.get("labels", [])]
+
+
+def deps_open(i, open_numbers):
+    import re
+    m = re.search(r"Depends on:([^\n]*)", i.get("body") or "")
+    return [int(n) for n in re.findall(r"#(\d+)", m.group(1))] if m else []
+
+
+def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=False, closed=None):
+    """(problems for Claude, holdups for the owner). issues: gh issue list JSON (number,title,labels,updatedAt,body).
+    closed: {number: closedAt epoch} of recently closed issues; a ready card waits from when its last dependency closed.
+    pass_running: a review.py pass holds the lock right now; it collects a builder that just ended (Dec 7)."""
+    problems, owner = [], []
+    open_numbers = {i["number"] for i in issues}
+    # A lane that moved a card of its own in the last READY_STUCK is working: its ready cards are queued, not stuck.
+    # Its job slot is empty between jobs (plan stage, fix plan), which woke Claude for demogame #346/#347.
+    # So is a lane that just handed a card on (to review, the owner or back to the backlog): it starts the next card
+    # on the next pass (demogame Dec 8: ten ready cards woke Claude minutes after #398 went to review).
+    working = {LANE_JOB[x] for i in issues for x in labels(i) if x in LANE_JOB
+               and LANE_MOVED & set(labels(i)) and now - epoch(i["updatedAt"]) < READY_STUCK}
+    for i in issues:
+        lb, n, age = labels(i), i["number"], now - epoch(i["updatedAt"])
+        name = f"#{n} {i['title'][:60]}"
+        blocked = any(d in open_numbers for d in deps_open(i, open_numbers)) or "(paused)" in i["title"]
+        if "gate:owner" in lb:
+            carried = gh_issues.carried_over(i.get("body"), [x["title"] for x in issues if "gate:owner" not in labels(x)])
+            if not blocked and not carried and "fx:merged" not in lb:
+                owner.append(f"{name}: your gate is ready")
+            continue
+        if "fx:needs-owner" in lb:
+            if age >= CLAUDE_FIRST or "owner:human" in lb:  # owner:human: Claude already ruled it the owner's
+                owner.append(f"{name}: needs your decision")
+            else:
+                problems.append(f"{name} is fx:needs-owner: decide it if it is not truly the owner's")
+            continue
+        job = next((LANE_JOB[x] for x in lb if x in LANE_JOB), None)
+        ready_age = min([age] + [now - (closed or {})[d] for d in deps_open(i, open_numbers) if d in (closed or {})])
+        if "fx:ready" in lb and not blocked and job and not st.get(job) and job not in working and ready_age >= READY_STUCK:
+            problems.append(f"{name} is fx:ready, its lane ({job}) is idle, untouched {int(ready_age // 60)} min")
+        elif any(s in lb for s in ("fx:plan", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live and age >= STAGE_STUCK:
+            stage = next(s for s in ("fx:plan", "fx:building", "fx:review") if s in lb)
+            problems.append(f"{name} sits in {stage} untouched {int(age // 3600)} h with no live builder")
+    for key, job in (("oc", st.get("oc")), ("cl", st.get("cl")), ("agy", st.get("agy"))):
+        if job and job.get("pid") and not pass_running and not os.path.exists(f"/proc/{job['pid']}"):
+            try:  # its log's last write is about when it ended; no log: no grace
+                if now - os.path.getmtime(job.get("log") or "") < DEAD_GRACE:
+                    continue
+            except OSError:
+                pass
+            problems.append(f"the {key} lane lists {job.get('key')} as running, but its process {job['pid']} is gone")
+    if log_age >= LOOP_DEAD:
+        problems.append(f"review.log and the state file are untouched for {int(log_age // 60)} min: the factory loop may be dead")
+    return problems, owner
+
+
+def new_problems(problems, seen, now, wait=REWAKE):
+    """Problems not woken for in the last `wait` seconds (minute and hour counts do not change the key)."""
+    import re
+    fresh = []
+    for p in problems:
+        key = re.sub(r"\d+ (min|h)\b", r"N \1", p)
+        if now - seen.get(key, 0) >= wait:
+            seen[key] = now
+            fresh.append(p)
+    return fresh
+
+
+def owner_push(owner, seen, now, brand, repo):
+    """One push listing every holdup; again when the list changes, or every OWNER_REPUSH while it stands."""
+    if not owner:
+        seen.pop("owner-list", None)
+        return False
+    key = "|".join(sorted(owner))
+    last = seen.get("owner-list") or {}
+    if last.get("key") == key and now - last.get("at", 0) < OWNER_REPUSH:
+        return False
+    seen["owner-list"] = {"key": key, "at": now}
+    title = f"{brand}: you're the holdup ({len(owner)})"
+    return phone_push.push(title, "\n".join(owner), f"https://github.com/{repo}/issues?q=is%3Aopen+label%3Afx%3Aneeds-owner%2Cgate%3Aowner")
+
+
+def pass_running(home, project):
+    """True while a review.py pass holds its lock (fcntl.lockf on review-<project>.lock)."""
+    try:
+        with open(os.path.join(home, f"review-{project}.lock"), "r+") as f:
+            fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.lockf(f, fcntl.LOCK_UN)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
+def live_keys():
+    """Issue keys with a live builder: its worktree path is in the command line (opencode --dir, agy, claude)."""
+    import re
+    out = subprocess.run(["pgrep", "-af", "worktrees/"], capture_output=True, text=True).stdout
+    return {k.upper() for k in re.findall(r"worktrees/([A-Za-z]+-\d+)", out)}
+
+
+def wake(cfg, prompt, project):
+    """Run the head model (head.py; `head` in the project file, default Claude Opus) with full access."""
+    args, stdin = head.command(cfg.get("head", "claude"), prompt, "opus", ["--permission-mode", "bypassPermissions"],
+                               write=True, claude=CLAUDE, opencode=os.path.expanduser(cfg.get("opencode_bin", "opencode")))
+    return subprocess.run(args, input=stdin, capture_output=True, text=True,
+                          cwd=os.path.expanduser(f"~/dev/{project}"), timeout=3600)
+
+
+def main(project):
+    cfg = projectcfg.load(project) if hasattr(projectcfg, "load") else {}
+    repo = cfg.get("repo") or f"example-owner/{project}"
+    home = os.path.expanduser(cfg.get("home") or f"~/.grayfactory/{project}")
+    brand = cfg.get("display_name") or project
+    lock = open(os.path.join(home, "supervise.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0  # a woken supervisor is still at work
+    now = time.time()
+    state_path = os.path.join(home, f"state-{project}.json")
+    try:
+        st = json.load(open(state_path))
+    except (OSError, ValueError):
+        st = {}
+    r = subprocess.run(["gh", "issue", "list", "--repo", repo, "--state", "open", "--limit", "200",
+                        "--json", "number,title,labels,updatedAt,body"], capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        return 0  # GitHub down: the next tick tries again
+    issues = json.loads(r.stdout or "[]")
+    r = subprocess.run(["gh", "issue", "list", "--repo", repo, "--state", "closed", "--limit", "50",
+                        "--json", "number,closedAt"], capture_output=True, text=True, timeout=120)
+    closed = {c["number"]: epoch(c["closedAt"]) for c in json.loads(r.stdout or "[]") if c.get("closedAt")} \
+        if r.returncode == 0 else {}
+    times = [os.path.getmtime(f) for f in (os.path.join(home, "review.log"), state_path) if os.path.exists(f)]
+    log_age = now - max(times) if times else float("inf")
+    problems, owner = find_problems(issues, st, live_keys(), log_age, now, cfg.get("key_prefix") or "DR",
+                                    pass_running=pass_running(home, project), closed=closed)
+    seen_path = os.path.join(home, "supervise-seen.json")
+    try:
+        seen = json.load(open(seen_path))
+    except (OSError, ValueError):
+        seen = {}
+    pushed = owner_push(owner, seen, now, brand, repo)
+    fresh = new_problems(problems, seen, now)
+    lessons = cfg.get("lessons_file")
+    retro = bool(lessons) and not fresh and retro_due(seen, now)
+    json.dump(seen, open(seen_path, "w"))
+    log = open(os.path.join(home, "supervise.log"), "a")
+    stamp = time.strftime("%m-%d %H:%M")
+    if pushed:
+        log.write(f"{stamp} pushed owner: {'; '.join(owner)}\n")
+    if retro:
+        log.write(f"{stamp} daily retro\n")
+        log.flush()
+        r = wake(cfg, RETRO.format(project=project, home=home, repo=repo, lessons=lessons), project)
+        log.write(f"{time.strftime('%m-%d %H:%M')} retro: {(r.stdout or r.stderr).strip()[-1500:]}\n")
+        return 0
+    if not fresh:
+        return 0
+    log.write(f"{stamp} woke for: {'; '.join(fresh)}\n")
+    log.flush()
+    r = wake(cfg, PROMPT.format(problems="\n".join(f"- {p}" for p in fresh), project=project, home=home, repo=repo), project)
+    log.write(f"{time.strftime('%m-%d %H:%M')} report: {(r.stdout or r.stderr).strip()[-1500:]}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "demogame"))

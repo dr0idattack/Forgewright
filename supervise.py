@@ -1,0 +1,253 @@
+"""Cheap supervisor tick: check the factory with scripts, and wake a fresh Claude only for a new problem.
+
+2026-12-01: most 15-minute supervise ticks found nothing, yet each re-read a 237k-token chat session.
+launchd runs this every 15 minutes. It costs no tokens when all is flowing.
+"""
+import calendar
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+import head
+from localcfg import get
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPOS = {"appone": "state.json", "apptwo": "state-apptwo.json", "appthree": "state-appfour.json"}
+OWNER = "example-owner"
+STALE = 30 * 60
+LONG_RUN = 60 * 60  # owner 2026-12-03: a builder past an hour may be hung
+QUIET = 20 * 60  # PLA-1231: a long builder is hung only with no Cyrus event and no worktree change for this long
+QUEUE_MAX = 3 * 3600  # as review.py: a start this old with no session is a killed session, not a queued one
+NO_PR_LIMIT = 2  # PLA-1057: sessions that end with no PR, again and again
+NO_PR_WINDOW = 6 * 3600
+REWAKE = 6 * 3600
+OWNER_REWAKE = 24 * 3600
+SEEN = os.path.join(HERE, "supervise-seen.json")
+LOG = os.path.join(HERE, "supervise.log")
+CLAUDE = os.path.expanduser("~/.local/bin/claude")
+WORKDIR = os.path.expanduser("~/dev/appone")
+CYRUS_LOG = os.path.expanduser("~/.cyrus/cyrus.log")
+WORKTREES = os.path.expanduser("~/.cyrus/worktrees")
+
+PROMPT = """You are the factory supervisor, started fresh by supervise.py because a cheap check found these problems:
+
+{problems}
+
+Supervise the factory and keep work flowing. Find the root cause in ~/.cyrus/factory/review.log, state.json and ~/.cyrus/cyrus.log, then fix it yourself: repair red main, do or restart dead fix rounds, merge review-passed PRs once main is green, and patch review.py (source in ~/dev/grayfactory, deploy with git pull into ~/.cyrus/factory) with a failing test first in test_review.py when the factory has a gap. For a needs-owner art PR, build a small pose sheet (300 px per pose), check facing (enemies face left) and limbs, and send a targeted Linear round (@examplefactory [agent=claude] [model=opus] Round N for PR #X ...) for real faults; leave merging art to the owner. Ask the owner only for money/StoreKit paths, AGENTS.md/CLAUDE.md, or data loss. Read your memory index first, and ~/dev/grayfactory/AGENTS.md (the factory's rules and lessons) before you change the factory. Start every PR comment with <!-- factory -->. Report in 2-4 lines: what was stuck and what you did."""
+
+
+def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=()):
+    """Problems a supervisor should look at. red: {repo: main_red}; live: {issue key: builder seconds};
+    no_pr: {issue key: sessions today that ended with no PR}; quiet: {issue key: seconds since its last
+    Cyrus event or worktree change} (a key not in it counts as quiet); queued: issue keys that wait in the Cyrus
+    queue (no builder yet, so not hung)."""
+    out = [f"{repo} main is red ({r.get('issue')})" for repo, r in red.items() if r]
+    for p in prs:
+        age = int((now - p["updated"]) // 60)
+        name = f"{p['repo']}#{p['number']}"
+        if age < 30:
+            continue
+        m = re.search(r"pla-(\d+)", p["branch"], re.I)
+        key = f"PLA-{m.group(1)}" if m else None
+        if "needs-owner" in p["labels"]:
+            out.append(f"{name} needs the owner (untouched {age} min)")
+        elif not key:
+            continue  # appthree#71: an owner chat-session branch has no PLA key; review.py never reviews it
+        elif not p["isDraft"]:
+            # a ready PR waits for green main (reported above) and for its live builder (review.py waits too)
+            if not red.get(p["repo"]) and key not in live:
+                out.append(f"{name} is ready but untouched for {age} min")
+        elif key not in live:
+            out.append(f"{name} draft untouched {age} min and no live builder for {key}")
+    for key, secs in sorted(dict(live).items()):
+        if secs >= LONG_RUN and key not in queued and (quiet or {}).get(key, QUIET) >= QUIET:
+            out.append(f"{key} builder running {int(secs // 60)} min: may be hung")
+    for key, n in sorted((no_pr or {}).items()):
+        if n >= NO_PR_LIMIT:
+            out.append(f"{key} ended {n} times in 6 h with no PR: builder is stuck")
+    if log_age >= STALE:
+        out.append(f"review.log and state.json untouched for {int(log_age // 60)} min: factory loop may be dead")
+    return out
+
+
+def loop_age(paths, now):
+    """Seconds since review.py last touched any of its files. A quiet run logs nothing but still writes state.json."""
+    times = [os.path.getmtime(f) for f in paths if os.path.exists(f)]
+    return now - max(times) if times else float("inf")
+
+
+def new_problems(problems, seen, now):
+    """Problems not woken for in the last REWAKE seconds; updates seen. Minute counts do not change the key."""
+    fresh = []
+    for p in problems:
+        key = re.sub(r"\d+ (min|times)", r"N \1", p)
+        wait = OWNER_REWAKE if "needs the owner" in p else REWAKE  # the owner answers in hours, not minutes
+        if now - seen.get(key, 0) >= wait:
+            seen[key] = now
+            fresh.append(p)
+    return fresh
+
+
+def no_pr_counts(lines, now):
+    """{issue: count} of 'ended with no PR' heal lines in the last NO_PR_WINDOW seconds, for issues with no PR
+    reviewed in that window (a fix round ends with no new PR by design). Log stamps have no year."""
+    year = time.localtime(now).tm_year
+    out, has_pr = {}, set()
+    for line in lines:
+        m = re.match(r"(\d\d-\d\d \d\d:\d\d:\d\d) (.*)", line)
+        if not m or not 0 <= now - time.mktime(time.strptime(f"{year}-{m.group(1)}", "%Y-%m-%d %H:%M:%S")) < NO_PR_WINDOW:
+            continue
+        has_pr.update(re.findall(r"review PR #\d+ \((PLA-\d+)\)", m.group(2)))
+        k = re.match(r"heal: (PLA-\d+) ended with no PR", m.group(2))
+        if k:
+            out[k.group(1)] = out.get(k.group(1), 0) + 1
+    return {k: n for k, n in out.items() if k not in has_pr}
+
+
+def gh_prs(repo):
+    r = subprocess.run(["gh", "pr", "list", "--repo", f"{OWNER}/{repo}", "--json",
+                        "number,labels,isDraft,updatedAt,headRefName"], capture_output=True, text=True, timeout=60)
+    out = []
+    for p in json.loads(r.stdout or "[]"):
+        t = calendar.timegm(time.strptime(p["updatedAt"], "%Y-%m-%dT%H:%M:%SZ"))
+        out.append({"repo": repo, "number": p["number"], "isDraft": p["isDraft"], "updated": t,
+                    "labels": [lab["name"] for lab in p["labels"]], "branch": p["headRefName"]})
+    return out
+
+
+def session_starts(lines):
+    """{issue: UTC epoch of its last Cyrus 'Starting agent session' line}, for sessions that have not ended since."""
+    out = {}
+    for line in lines:
+        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S* .*Starting agent session for issue (PLA-\d+)", line)
+        if m:
+            out[m.group(2)] = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S"))
+            continue
+        end = (re.search(r"issue=(PLA-\d+)\}.*Session (?:completed|was stopped)", line)
+               or re.search(r"Stopped \d+ sessions? for .*issue (PLA-\d+)", line))
+        if end:
+            out.pop(end.group(1), None)
+    return out
+
+
+def queued_sessions(lines, now):
+    """{issue: seconds waiting} for sessions Cyrus holds in its queue (at maxConcurrentSessions): a
+    'Starting agent session' line with no session_started event and no end since. They have no process yet."""
+    sid, started = {}, set()
+    for line in lines:
+        m = re.search(r"\{session=(\w+), issue=(PLA-\d+)\} Starting agent session", line)
+        if m:
+            sid[m.group(2)] = m.group(1)
+            continue
+        m = re.search(r"\{session=(\w+),.*\[event:session_started\]", line)
+        if m:
+            started.add(m.group(1))
+    starts = session_starts(lines)
+    return {k: now - t for k, t in starts.items() if sid.get(k) not in started and 0 <= now - t < QUEUE_MAX}
+
+
+def last_events(lines):
+    """{issue: UTC epoch of its last Cyrus log line}. A live Claude session logs tool_progress every 30 s."""
+    out = {}
+    for line in lines:
+        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S* .*issue=(PLA-\d+)\}", line)
+        if m:
+            out[m.group(2)] = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S"))
+    return out
+
+
+def worktree_newest(path):
+    """Newest file mtime under a worktree (not .git); 0 when there is none. OpenCode logs nothing to Cyrus."""
+    newest = 0
+    for root, dirs, files in os.walk(path):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        for f in files:
+            try:
+                newest = max(newest, os.path.getmtime(os.path.join(root, f)))
+            except OSError:
+                pass
+    return newest
+
+
+def quiet_issues(keys, lines, now):
+    """{issue key: seconds since its last Cyrus event or worktree change}."""
+    events = last_events(lines)
+    return {k: max(0, now - max(events.get(k, 0), worktree_newest(os.path.join(WORKTREES, k)))) for k in keys}
+
+
+def cyrus_lines():
+    try:
+        return subprocess.run(["tail", "-n", "20000", CYRUS_LOG], capture_output=True, text=True).stdout.splitlines()
+    except OSError:
+        return []
+
+
+def process_issues():
+    """Issue keys whose worktree has a live process."""
+    out = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout
+    return set(re.findall(r"/\.cyrus/(?:agy-)?worktrees/(PLA-\d+)", out))
+
+
+def queued_only(lines, now, with_process):
+    """Issue keys that wait in the Cyrus queue with no process in their worktree: no builder runs yet."""
+    return set(queued_sessions(lines, now)) - set(with_process)
+
+
+def live_issues(now, lines):
+    """{issue key: seconds since its Cyrus session started} for worktrees with any live process in them.
+    Builders such as the Codex app-server run outside the worktree, but their tools and tests run inside it."""
+    keys = process_issues()
+    starts = session_starts(lines)
+    live = {k: max(0, now - starts[k]) if k in starts else 0 for k in keys}
+    return {**queued_sessions(lines, now), **live}
+
+
+def main():
+    lock = open(os.path.join(HERE, "supervise.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return  # a woken supervisor is still at work
+    now = time.time()
+    red = {}
+    for repo, path in REPOS.items():
+        try:
+            red[repo] = json.load(open(os.path.join(HERE, path))).get("main_red")
+        except (OSError, ValueError):
+            pass
+    prs = [p for repo in REPOS for p in gh_prs(repo)]
+    log_age = loop_age([os.path.join(HERE, f) for f in ("review.log", "state.json")], now)
+    lines = []
+    for f in ("review.log", "review-apptwo.log", "review-appfour.log"):
+        try:
+            lines += open(os.path.join(HERE, f)).read().splitlines()[-3000:]
+        except OSError:
+            pass
+    cyrus = cyrus_lines()
+    live = live_issues(now, cyrus)
+    problems = find_problems(red, prs, live, log_age, now, no_pr_counts(lines, now), quiet_issues(live, cyrus, now),
+                             queued_only(cyrus, now, process_issues()))
+    try:
+        seen = json.load(open(SEEN))
+    except (OSError, ValueError):
+        seen = {}
+    fresh = new_problems(problems, seen, now)
+    json.dump(seen, open(SEEN, "w"))
+    if not fresh:
+        return
+    stamp = time.strftime("%m-%d %H:%M")
+    with open(LOG, "a") as log:
+        log.write(f"{stamp} woke for: {'; '.join(fresh)}\n")
+    args, stdin = head.command(get("FACTORY_HEAD", "claude"), PROMPT.format(problems="\n".join(f"- {p}" for p in fresh)),
+                               "opus", ["--permission-mode", "bypassPermissions"], write=True, claude=CLAUDE)
+    r = subprocess.run(args, input=stdin, capture_output=True, text=True, cwd=WORKDIR, timeout=3600)
+    with open(LOG, "a") as log:
+        log.write(f"{time.strftime('%m-%d %H:%M')} report: {(r.stdout or r.stderr).strip()[-1500:]}\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
