@@ -10,7 +10,8 @@ import sys
 import tempfile
 import time
 
-from localcfg import get
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
+from localcfg import get  # noqa: E402
 
 SOURCE = os.path.expanduser("~/.cyrus/repos/appone")
 STATE = os.path.expanduser("~/.cyrus/factory/phone.json")

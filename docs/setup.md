@@ -176,12 +176,13 @@ Use this path only if you want Linear as the tracker. You need steps 1 to 3, and
   `~/.cyrus/cyrus.log` and `~/.cyrus/.env`.
 - launchd jobs. These are not in this repo. Use the `systemd/` units as a model:
   - `review.py` every 2 minutes.
-  - `supervise.py` every 15 minutes.
+  - `mac/supervise.py` every 15 minutes.
   - `report.py` each morning.
-  - `iphone_install.py` every hour (installs your iOS app on your iPhone).
+  - `mac/iphone_install.py` every hour (installs your iOS app on your iPhone).
   - A tunnel for the Linear webhook.
 - Mail.app for mail.
-- Xcode for Swift projects. `bin/xcodebuild` adds a lock.
+- Xcode for Swift projects. `mac/xcodebuild` adds a lock. Link it in front of the real one:
+  `ln -s ~/dev/forgewright/mac/xcodebuild ~/.local/bin/xcodebuild`.
 - Optional: an App Store Connect key (`FACTORY_ASC_*`) for the status page.
 
 You do not need a project file. The `FACTORY_*` env vars set the project (`projectcfg.py`).

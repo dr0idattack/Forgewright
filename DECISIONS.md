@@ -443,3 +443,7 @@ Owner asked. Codex, Antigravity and Kimi were all out, so Sonnet reviewed Sonnet
 - `phone.py` is now `iphone_install.py` (2026-12-10). Its name looked like `phone_push.py`, but it builds the iOS
   app and installs it on the owner's iPhone. Its state files keep their names (`phone.json`, `phone.log`,
   `phone-build/`), so the install history stays. The Mac launchd job must start the new file name.
+- The Mac-only scripts are in `mac/` (2026-12-10): `supervise.py`, `status.py`, `asc.py`, `iphone_install.py`,
+  `cost.py` and the `xcodebuild` wrapper (was `bin/`). Each puts the repo root on `sys.path` to import the shared
+  scripts. `report.py` stays in the root, because `review.py` imports it. The Mac launchd jobs and the
+  `~/.local/bin/xcodebuild` link must use the new paths.

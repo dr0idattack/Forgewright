@@ -12,7 +12,8 @@ import subprocess
 import sys
 import time
 
-import head
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
+import head  # noqa: E402
 from localcfg import get
 
 HERE = os.path.dirname(os.path.abspath(__file__))

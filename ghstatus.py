@@ -4,7 +4,7 @@
   python3 ghstatus.py demogame        print the snapshot
   snapshot("demogame")                 the same dict, for the :1234/dash Factory tab (~/llm/dashboard)
 
-The Mac's status.py stays the page for Linear/Cyrus projects. This one reads only what the GitHub backend
+The Mac's mac/status.py stays the page for Linear/Cyrus projects. This one reads only what the GitHub backend
 writes: the project's state file and log, its systemd timer, and the repo's issues and PRs (cached 60 s).
 Stdlib only; never writes anything.
 """

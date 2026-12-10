@@ -2,7 +2,8 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the factory scripts
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [ROOT, os.path.join(ROOT, "mac")]  # the factory scripts, and the Mac-only ones
 
 os.environ["FORGEWRIGHT_NO_POPUPS"] = "1"
 

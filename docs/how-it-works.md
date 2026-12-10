@@ -11,7 +11,7 @@ Issues go in. Merged PRs come out. One codebase runs on two hosts:
 | Starts the builders | Cyrus, when an issue mentions `@factory` | The factory. Each "lane" runs one job at a time. |
 | Timer | launchd, every 2 minutes | `systemd --user`, every 2 minutes |
 | Live copy | `~/.cyrus/factory` | `~/.forgewright/factory` |
-| Status page | `status.py` (a local web page) | `ghdash.py` (a local web page, port 3458) |
+| Status page | `mac/status.py` (a local web page) | `ghdash.py` (a local web page, port 3458) |
 
 Two settings in `projects/<project>.toml` set the mode. `FACTORY_PROJECT` selects the file.
 
@@ -175,7 +175,7 @@ with `gate:owner` by itself.
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#eef3f8','primaryBorderColor':'#4a7bb0','primaryTextColor':'#16202b','lineColor':'#5b7ea6','edgeLabelBackground':'#e3ecf5','tertiaryColor':'#f6f9fc'}}}%%
 flowchart TD
-    ST[Supervisor timer<br/>every 15 min] --> CK[supervise.py or supervise_gh.py<br/>Script checks. No model tokens.]
+    ST[Supervisor timer<br/>every 15 min] --> CK[mac/supervise.py or supervise_gh.py<br/>Script checks. No model tokens.]
     CK -- all cards move --> Q[Do nothing]
     CK -- a card is stuck --> CL[Start a new head-model<br/>session to repair it]
     CK -- the owner must act --> PH[phone_push.py<br/>sends an ntfy push to the owner]
@@ -186,7 +186,7 @@ flowchart TD
 Other jobs:
 
 - `report.py` sends a daily mail.
-- `cost.py` shows the Claude cost for each issue.
+- `mac/cost.py` shows the Claude cost for each Linear issue.
 - `seed.py` makes labels and issues from a task board.
 - `pr_lint.py` checks the PR rules.
 - `router_eval.py` checks the routing.

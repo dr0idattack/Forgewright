@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Example Factory status page: http://127.0.0.1:3457 (local only, refreshes every 5 s)."""
 import datetime
-import calendar, html, json, os, re, subprocess, time
+import calendar, html, json, os, re, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from localcfg import get
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
+from localcfg import get  # noqa: E402
 
 REPO = get("FACTORY_REPO", "owner/repo")
 

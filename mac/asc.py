@@ -1,7 +1,8 @@
 """Minimal App Store Connect API client (read-only use by the status page)."""
-import base64, json, os, subprocess, time, urllib.request
+import base64, json, os, subprocess, sys, time, urllib.request
 
-from localcfg import get
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
+from localcfg import get  # noqa: E402
 
 KID, ISS = get("FACTORY_ASC_KEY_ID"), get("FACTORY_ASC_ISSUER_ID")
 KEY = os.path.expanduser(f"~/.appstoreconnect/private_keys/AuthKey_{KID}.p8")

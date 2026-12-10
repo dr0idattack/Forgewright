@@ -50,9 +50,16 @@ def prs_across_repos():
     return merged, owner
 
 
+def mac_path():
+    """status.py and cost.py are Mac-only scripts in mac/."""
+    mac = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mac")
+    if mac not in sys.path:
+        sys.path.insert(0, mac)
+
+
 def gather():
     merged, owner = prs_across_repos()
-    sys.path.insert(0, FACTORY)
+    mac_path()
     from status import agents, cwd_of, run
     working = [f"{a['issue'] or '?'} ({a['agent']}, up {a['elapsed']})"
                for a in agents(run("ps", "-axo", "pid,etime,command"), cwd_of)]

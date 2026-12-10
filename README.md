@@ -35,6 +35,7 @@ To run the tests: `python3 -m pytest -q`.
 | `~/.forgewright/factory` | The live copy on Linux (GitHub projects). Each project uses `~/.forgewright/<project>`. |
 | `~/.cyrus/factory` | The live copy on the Mac (Linear projects). |
 | `projects/<project>.toml` | The settings for one project (`projectcfg.py`). An env var overrides a setting. |
+| `mac/` | The scripts for the Mac only: supervisor, status page, App Store Connect, iPhone install, Claude cost, `xcodebuild` lock. |
 | `tests/` | The tests (`python3 -m pytest -q` runs them all). |
 | `systemd/` | The Linux timers for the pass and the supervisor, and the dashboard service. |
 
