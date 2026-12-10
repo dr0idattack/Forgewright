@@ -427,3 +427,7 @@ Owner asked. Codex, Antigravity and Kimi were all out, so Sonnet reviewed Sonnet
 - An arbiter follow-up ("Finish the arbiter's fix") says first that its PR is merged and work starts from origin/main
   in a new PR (2026-12-09). The fix text was written for the open PR ("at head X", "rewrite the PR body"), so the
   builder of the follow-up chased a merged PR, opened no PR and ended twice.
+- The docs (README, how-it-works, setup) use simplified technical English (ASD-STE100 style): short sentences, one
+  instruction for each sentence, the same word for the same thing (2026-12-10). The reader is a colleague who
+  rebuilds the factory. The banner and diagrams use steel blue and gray, not orange, and the hammer has a real
+  hammer head.

@@ -1,152 +1,114 @@
 # How Forgewright works (code name: grayfactory)
 
-The architecture half of the blueprint. The build steps are in [setup.md](setup.md); both together, as one
-file: [Forgewright-blueprint.pdf](Forgewright-blueprint.pdf).
+This document tells how the factory works. [setup.md](setup.md) tells how to set it up.
+[Forgewright-blueprint.pdf](Forgewright-blueprint.pdf) has the two documents in one file.
 
-grayfactory takes issues in and gives merged PRs out. One codebase runs on two hosts:
+Issues go in. Merged PRs come out. One codebase runs on two hosts:
 
-| | **Mac** (Linear backend) | **Linux box** (GitHub backend) |
+| | **Mac** (Linear backend) | **Linux computer** (GitHub backend) |
 |---|---|---|
-| Tracker | Linear issues | GitHub Issues, `fx:*` labels are the state |
-| Builder starter | Cyrus (on `@factory` mentions) | the factory itself ("lanes", one job per lane) |
-| Timer | launchd, every 120 s | `systemd --user`, every 2 min |
+| Tracker | Linear issues | GitHub Issues. The `fx:*` labels show the state. |
+| Starts the builders | Cyrus, when an issue mentions `@factory` | The factory. Each "lane" runs one job at a time. |
+| Timer | launchd, every 2 minutes | `systemd --user`, every 2 minutes |
 | Live copy | `~/.cyrus/factory` | `~/.grayfactory/factory` |
-| Status page | `status.py` (local web page) | `ghstatus.py` (JSON, shown in a local dashboard) |
+| Status page | `status.py` (a local web page) | `ghstatus.py` (JSON for a local dashboard) |
 
-There are two separate switches in `projects/<project>.toml`. `FACTORY_PROJECT` picks the file.
+Two settings in `projects/<project>.toml` set the mode. `FACTORY_PROJECT` selects the file.
 
-- `backend` = `linear` (default) or `github`. It sets the tracker and who starts the builders (Cyrus or lanes).
-- `host` = `mac` (default) or `linux`. It sets the host jobs only: watchdog, simulator and Xcode cleanup, and mail.
+- `backend`: `linear` (the default) or `github`. This sets the tracker and what starts the builders.
+- `host`: `mac` (the default) or `linux`. This sets only the host jobs: watchdog, Xcode cleanup and mail.
 
-Today the two switches go together (Mac + Linear, Linux + GitHub). They are not tied in the code.
+The two settings are independent. Now we use Mac with Linear, and Linux with GitHub.
 
-## 0. How the work is orchestrated (controlled)
+## Orchestration
 
-No process stays on all the time. A timer starts `review.py` every 2 minutes. One pass does one step of the work
-for each card, saves `state.json`, and stops.
+No process runs all the time. A timer starts `review.py` every 2 minutes. One pass does one step for each card.
+Then it saves `state.json` and stops.
 
-- **State** is kept in the tracker (Linear states, or GitHub `fx:*` labels), PR commit statuses
-  (`factory/review`), and `<home>/state*.json` (jobs, fix-round counts, alarms).
-- **Builders run detached.** On Linear, Cyrus runs them. On GitHub, the lanes run them, one job per lane, and
-  their PIDs go into `state.json`. The next pass finds the result (a PR, a fix push, or no commit) and moves the card.
-- **One pass at a time.** A file lock in `home` stops a second pass for the same project.
-- **One process per project.** One timer for each project. `secondary = true` turns off the shared jobs
-  (cleanup, mail flush, archive) in all but one instance.
-- **A supervisor timer** (every 15 min) checks the passes from outside. See section 3.
-- **The head model** plans, checks plans, arbitrates and supervises. It is Claude by default. Set `head` in the
-  project file to `codex[:model]` or `opencode:<model>` to use another model (`head.py`).
+- **State.** The factory keeps state in three places: the tracker (Linear states or `fx:*` labels), the PR commit
+  status (`factory/review`) and `<home>/state*.json` (jobs, fix-round counts and alarms).
+- **Builders run in the background.** On Linear, Cyrus runs them. On GitHub, the lanes run them, one job for each
+  lane. The factory writes their process IDs in `state.json`. The next pass finds the result (a PR, a fix push or
+  no commit) and moves the card.
+- **One pass at a time.** A lock file in `home` stops a second pass for the same project.
+- **One process for each project.** Each project has its own timer. Set `secondary = true` in all instances
+  but one. This stops the shared jobs (cleanup, mail and archive) in those instances.
+- **A supervisor timer** runs every 15 minutes. It examines the passes from the outside (see section 3).
+- **The head model** writes plans, checks plans, decides stalled reviews and supervises. The default is Claude.
+  To use a different model, set `head` to `codex[:model]` or `opencode:<model>` (see `head.py`).
 
 ## 1. One pass (`review.py main()`)
 
-The timer starts one pass. A file lock stops two passes at the same time.
-
 ```mermaid
-%%{init: {'theme':'base','themeVariables':{'primaryColor':'#fff1e0','primaryBorderColor':'#d2601a','primaryTextColor':'#2a1b12','lineColor':'#c0632a','edgeLabelBackground':'#ffe7cc','tertiaryColor':'#fff8f0'}}}%%
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#eef3f8','primaryBorderColor':'#4a7bb0','primaryTextColor':'#16202b','lineColor':'#5b7ea6','edgeLabelBackground':'#e3ecf5','tertiaryColor':'#f6f9fc'}}}%%
 flowchart TD
-    T[Timer: launchd / systemd, every 2 min] --> L{Lock free?}
+    T[Timer: launchd or systemd, every 2 min] --> L{Is the lock free?}
     L -- no --> X[Stop]
-    L -- yes --> C[Clean up: worktrees, held mail]
-    C --> I[Read open PRs and issues]
-    I --> B{Backend?}
-    B -- linear --> D[dispatch: route each issue to a builder,<br/>Cyrus starts the session]
-    B -- github --> P[promote_backlog -> plan_github<br/>Claude plans, Opus checks the plan]
+    L -- yes --> C[Clean up worktrees and held mail]
+    C --> I[Read the open PRs and issues]
+    I --> B{Which backend?}
+    B -- linear --> D[dispatch: send each issue to a builder.<br/>Cyrus starts the session.]
+    B -- github --> P[promote_backlog, then plan_github.<br/>The head model writes a plan. A second call checks it.]
     D --> S[Side lanes: run_side]
     P --> S
-    S --> O[Owner comments]
-    O --> G[Main gate on new main]
+    S --> O[Read the owner comments]
+    O --> G[Run the main gate on a new main]
     G --> R[Review each new PR head]
-    R --> M[Merge PRs that passed review]
-    M --> H[heal + stall check]
-    H --> W[Write state.json, end pass]
+    R --> M[Merge the PRs that passed review]
+    M --> H[Heal and look for stalls]
+    H --> W[Write state.json. End the pass.]
 ```
 
-## 2. Life of one issue
+## 2. The life of one issue
 
 ```mermaid
-%%{init: {'theme':'base','themeVariables':{'primaryColor':'#fff1e0','primaryBorderColor':'#d2601a','primaryTextColor':'#2a1b12','lineColor':'#c0632a','edgeLabelBackground':'#ffe7cc','tertiaryColor':'#fff8f0'}}}%%
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#eef3f8','primaryBorderColor':'#4a7bb0','primaryTextColor':'#16202b','lineColor':'#5b7ea6','edgeLabelBackground':'#e3ecf5','tertiaryColor':'#f6f9fc'}}}%%
 flowchart TD
-    A[Issue in<br/>Linear or GitHub] --> PL[Plan<br/>GitHub: Sonnet plans,<br/>Opus approves/revises]
-    PL --> RT[Route<br/>by kind, difficulty, quota]
-    RT --> BU[Build<br/>Claude / Codex / OpenCode local /<br/>Antigravity]
-    BU --> PR[PR opened]
-    PR --> SC[Free scanners<br/>gitleaks blocks,<br/>others are notes]
-    SC --> RV[Adversarial review<br/>other vendor than builder]
+    A[Issue in<br/>Linear or GitHub] --> PL[Plan<br/>GitHub: the head model writes a plan.<br/>A second call approves or changes it.]
+    PL --> RT[Route<br/>by kind, difficulty and quota]
+    RT --> BU[Build<br/>Claude, Codex, OpenCode local<br/>or Antigravity]
+    BU --> PR[The builder opens a PR]
+    PR --> SC[Free scanners<br/>gitleaks can stop the PR.<br/>The others only add notes.]
+    SC --> RV[Review<br/>by a different vendor than the builder]
     RV -- pass --> MG[Merge when main is green]
-    RV -- fail --> FX[Fix round<br/>same builder]
+    RV -- fail --> FX[Fix round<br/>by the same builder]
     FX --> RV
-    FX -- rounds stall --> AR[Arbiter, read-only Opus:<br/>merge + follow-ups, or send back]
+    FX -- no progress --> AR[Arbiter: the head model, read-only.<br/>Merge and file follow-ups, or send back.]
     AR --> MG
     AR --> FX
-    MG --> GT[Main gate on new main]
-    GT -- red --> RED[Urgent red-main issue<br/>for a builder]
-    GT -- green --> OK[Done; close red issue]
-    PR -. local build fails .-> RP[Re-plan finer,<br/>then escalate]
+    MG --> GT[Main gate on the new main]
+    GT -- red --> RED[Urgent issue for a builder:<br/>main is red]
+    GT -- green --> OK[Done. Close the red-main issue.]
+    PR -. local build fails .-> RP[Make a smaller plan.<br/>Then send to a stronger model.]
     RP --> BU
 ```
 
 GitHub label states: `fx:backlog` → `fx:plan` → `fx:plan-review` → `fx:ready` → `fx:building` → `fx:review` →
-`fx:merged`. Side states: `fx:needs-owner`, `fx:blocked`, `fx:paused`. `gate:owner` issues never auto-merge.
+`fx:merged`. Other states: `fx:needs-owner`, `fx:blocked` and `fx:paused`. The factory never merges an issue
+with `gate:owner` by itself.
 
-## 3. Nothing sits stuck
+## 3. Nothing stays stuck
 
 ```mermaid
-%%{init: {'theme':'base','themeVariables':{'primaryColor':'#fff1e0','primaryBorderColor':'#d2601a','primaryTextColor':'#2a1b12','lineColor':'#c0632a','edgeLabelBackground':'#ffe7cc','tertiaryColor':'#fff8f0'}}}%%
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#eef3f8','primaryBorderColor':'#4a7bb0','primaryTextColor':'#16202b','lineColor':'#5b7ea6','edgeLabelBackground':'#e3ecf5','tertiaryColor':'#f6f9fc'}}}%%
 flowchart TD
-    ST[Supervisor timer<br/>every 15 min] --> CK[supervise.py / supervise_gh.py<br/>cheap script checks, 0 tokens]
-    CK -- all flows --> Q[Quiet]
-    CK -- card stuck --> CL[Wake a fresh headless Claude<br/>to fix it]
-    CK -- owner is the holdup --> PH[phone_push.py<br/>ntfy push to the owner]
-    RL[review.py heal] --> FIX[Wake stalled sessions,<br/>retry model errors once,<br/>redo dead fix rounds]
-    RL --> AL[alarm: mail + popup + phone]
+    ST[Supervisor timer<br/>every 15 min] --> CK[supervise.py or supervise_gh.py<br/>Script checks. No model tokens.]
+    CK -- all cards move --> Q[Do nothing]
+    CK -- a card is stuck --> CL[Start a new head-model<br/>session to repair it]
+    CK -- the owner must act --> PH[phone_push.py<br/>sends an ntfy push to the owner]
+    RL[review.py heal] --> FIX[Restart stalled sessions.<br/>Retry a model error one time.<br/>Restart dead fix rounds.]
+    RL --> AL[Alarm: mail, popup and phone push]
 ```
 
-Other jobs: `report.py` (daily mail), `cost.py` (Claude spend per issue), `seed.py` (labels and issues from a
-task board), `pr_lint.py` (PR rules), `router_eval.py` (routing check), `bench/` (model bench).
+Other jobs:
 
-## Prerequisites
+- `report.py` sends a daily mail.
+- `cost.py` shows the Claude cost for each issue.
+- `seed.py` makes labels and issues from a task board.
+- `pr_lint.py` checks the PR rules.
+- `router_eval.py` checks the routing.
+- `bench/` compares models.
 
-Step-by-step setup: [setup.md](setup.md).
+## Prerequisites and setup
 
-### Both hosts
-
-- **git** and **gh** (GitHub CLI), logged in with push and merge rights on the product repo.
-- **Python 3**. Project files (`projects/*.toml`) need **3.11+** (`tomllib`). Tests: `pip install pytest`, then
-  `python3 -m pytest -q`.
-- **The head model's CLI**, logged in: `claude` by default, or `codex` / `opencode` when `head` says so.
-- **At least one builder CLI**, logged in: `claude` (Claude Code), `codex`, `opencode`, `agy` (Antigravity).
-  More vendors = cross-vendor review works. With one vendor, the builder's vendor also reviews.
-- **Scanners** (optional, warn-only except gitleaks): `gitleaks`, `semgrep`, `osv-scanner`, plus per language
-  `swiftlint`, `detekt`, `ruff`, `shellcheck`, `gdlint`. A missing scanner must say so in the review.
-- **`factory.local.env`** next to the code (gitignored, `KEY=VALUE`). Env vars win over it.
-- **Disk**: over 10 GB free, or the factory stops starting agents.
-
-### Mac (Linear + Cyrus)
-
-- **Linear** workspace and **Cyrus** running (`~/.cyrus/`, `cyrus.log`, `~/.cyrus/.env` with the Linear and mail
-  keys). A Linear bot user that builders are delegated to.
-- **launchd** jobs: Cyrus, the review pass, a webhook tunnel, a nightly check.
-- **Xcode** + simulators for Swift projects. `bin/xcodebuild` wraps it with a lock.
-- **Mail.app** with the owner's account (daily report, alarms). `REPORT_EMAIL` in `~/.cyrus/.env`.
-- Optional: App Store Connect key (`FACTORY_ASC_*`, `~/.appstoreconnect/private_keys/`) for the status page.
-
-### Linux box (GitHub Issues)
-
-- **systemd user units**: run `systemd/install.sh <project>`, then
-  `systemctl --user enable --now grayfactory@<project>.timer grayfactory-supervise@<project>.timer`.
-- **`projects/<project>.toml`**: `repo`, `source`, `home`, `backend = "github"`, `host = "linux"`, `key_prefix`,
-  `owner_login`, lanes and models, `reviewers`, `gate_command`, acceptance checks. Copy an existing project file.
-- **Labels and issues**: `seed.py` from a task board. Add `Depends on: #n` lines before moving issues to `fx:plan`.
-- **Local model** for the OpenCode lane: an OpenAI-style server (llama.cpp / LM Studio) and `opencode.json` with
-  a `provider` block. Model id in `opencode_model`.
-- **Project tools** the checks call, e.g. Godot at `~/tools/godot`, `uv`.
-- **`factory.local.env`** keys: `FACTORY_NTFY_TOPIC` (phone push via ntfy.sh), `REPORT_EMAIL`,
-  `FACTORY_MAIL_FROM`, `FACTORY_SMTP_PASSWORD` (without it mail stays queued).
-- Optional: a local dashboard that shows the `ghstatus.py` snapshot.
-
-### Check it works
-
-```sh
-python3 -m pytest -q                                   # full suite
-python3 ghstatus.py <project>                          # Linux: snapshot as JSON
-tail -f ~/.grayfactory/<project>/review.log          # Linux: pass log
-```
+See [setup.md](setup.md).

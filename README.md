@@ -1,51 +1,48 @@
-<p align="center"><img src="docs/img/forgewright-banner.svg" alt="Forgewright: AI software factory, issues in, merged PRs out" width="100%"></p>
+<p align="center"><img src="docs/img/forgewright-banner.svg" alt="Forgewright: a software factory. Issues go in, merged PRs come out." width="100%"></p>
 
-AI software factory supervisor: issues in, merged PRs out.
+Forgewright is a software factory that runs without a person: issues go in, merged PRs come out.
+The code, paths and units use its first name, `grayfactory` (for example `~/.grayfactory/`).
 
-The code, paths and units still use its first name, `grayfactory` (for example `~/.grayfactory/`).
+**Build your own:** read [docs/Forgewright-blueprint.pdf](docs/Forgewright-blueprint.pdf). It has the same text as
+[docs/how-it-works.md](docs/how-it-works.md) (how it works) and [docs/setup.md](docs/setup.md) (how to set it up).
 
-**Blueprint** to build your own: [docs/Forgewright-blueprint.pdf](docs/Forgewright-blueprint.pdf)
-(how it works + step-by-step setup), or read [docs/how-it-works.md](docs/how-it-works.md), then
-[docs/setup.md](docs/setup.md).
+## What it does
 
-- **Intake:** issues from Linear (Cyrus starts the builder sessions) or from GitHub Issues (`fx:*` labels; the
-  factory starts the builders itself, one job per lane).
-- **Planning (GitHub projects):** the head model writes a step plan for the local model; a second head call checks it.
-- **Routing:** each issue goes to a builder by kind (art, sound, writing, design, code), difficulty and which
-  subscription has quota left (Claude, Codex, OpenCode / local model, Antigravity).
-- **Review:** free scanners first (gitleaks blocks), then an adversarial reviewer from a different vendor than the
-  builder, with no access to the builder's reasoning. A failed review gets a fix round.
-- **Arbiter:** when fix rounds stall, a read-only head model decides: merge with follow-up issues, or send back.
-- **Merge:** review-passed PRs merge once main is green. `gate:owner` issues wait for the owner.
-- **Self-healing main:** a gate runs on every new main. Red files an urgent issue for a builder, a suspected flake
-  gets one rerun, and green closes the red issue.
-- **Nothing sits stuck:** stalled sessions are woken, model errors are retried once, dead fix rounds are redone. A
-  supervisor every 15 min wakes a fresh head session for a stuck card, or pushes the owner's phone (ntfy).
-- **Head model:** Claude by default; `head = "codex[:model]"` or `"opencode:<model>"` in the project file (`head.py`).
+- **Intake.** It gets issues from GitHub Issues or from Linear. On GitHub, `fx:*` labels show the state of each issue.
+- **Plan.** On GitHub, the head model writes a step plan for the local model. A second call checks the plan.
+- **Route.** It sends each issue to a builder. It uses the kind of work, the difficulty and the quota that is left.
+- **Review.** Free scanners run first. Only gitleaks can stop a PR. Then a reviewer from a different vendor
+  examines the PR. If the review fails, the builder does a fix round.
+- **Arbiter.** If the fix rounds do not make progress, the head model decides. It merges and files follow-up
+  issues, or it sends the PR back.
+- **Merge.** It merges a PR when the review passes and main is green. Issues with `gate:owner` wait for the owner.
+- **Repair main.** A gate runs on each new main. If main is red, it files an urgent issue. When main is green
+  again, it closes that issue.
+- **Nothing stays stuck.** Every 15 minutes, a supervisor looks for stuck cards. It starts the head model to
+  repair a card, or it sends a push message to the owner's phone.
+- **Head model.** The default is Claude. To use a different model, set `head = "codex[:model]"` or
+  `head = "opencode:<model>"` (see `head.py`).
 
-`review.py` runs one pass every 2 minutes (launchd on the Mac, `systemd --user` on Linux). How it works, with
-diagrams and prerequisites: [docs/how-it-works.md](docs/how-it-works.md) (also as PNGs in `docs/img/`). Why the
-models, tiers and timings are what they are: [DECISIONS.md](DECISIONS.md). Tests: `python3 -m pytest -q`.
+`review.py` runs one pass every 2 minutes. [DECISIONS.md](DECISIONS.md) tells why the factory works as it does.
+
+To run the tests: `python3 -m pytest -q`.
 
 ## Layout
 
-| Path | Role |
+| Path | What it is |
 |---|---|
-| `~/dev/grayfactory` | This repo. Edit and commit here. |
-| `~/.cyrus/factory` | Live copy on the Mac (Linear projects). Logs and `state.json` live there, not in git. |
-| `~/.grayfactory/factory` | Live copy on Linux (GitHub projects). Each project's home is `~/.grayfactory/<project>`. |
-| `projects/<project>.toml` | Per-project settings (`projectcfg.py`): `backend`, `host`, `head`, lanes, reviewers, gate. Env vars win. |
-| `systemd/` | Linux timers for the pass and the supervisor: `systemd/install.sh <project>`. |
+| `~/dev/grayfactory` | This repo. |
+| `~/.grayfactory/factory` | The live copy on Linux (GitHub projects). Each project uses `~/.grayfactory/<project>`. |
+| `~/.cyrus/factory` | The live copy on the Mac (Linear projects). |
+| `projects/<project>.toml` | The settings for one project (`projectcfg.py`). An env var overrides a setting. |
+| `systemd/` | The Linux timers for the pass and for the supervisor. |
 
-After a merge: `git -C <live copy> pull`.
+After each merge, run `git -C <live copy> pull`.
 
-## Docs
+## Other documents
 
-- [docs/how-it-works.md](docs/how-it-works.md): diagrams, orchestration, prerequisites.
-- [docs/setup.md](docs/setup.md): step-by-step setup of your own copy.
-- [docs/Forgewright-blueprint.pdf](docs/Forgewright-blueprint.pdf): both docs as one PDF (the blueprint).
-- [docs/backends-plan.md](docs/backends-plan.md): how the GitHub backend was added next to Linear (done).
-- [docs/introspection-plan.md](docs/introspection-plan.md): rework and cost tracking (partly built).
+- [docs/backends-plan.md](docs/backends-plan.md): how we added the GitHub backend next to Linear (complete).
+- [docs/introspection-plan.md](docs/introspection-plan.md): rework and cost tracking (partly complete).
 
 ## License
 
