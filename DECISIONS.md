@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-10: the blueprint PDF lives in docs/
+
+**Why:** the owner shares Forgewright (the public copy, made by `make_public.py`) with people who want to build
+their own. `docs/Forgewright-blueprint.pdf` is `how-it-works.md` + `setup.md` as one file, names already removed.
+**Change:** when either doc changes, render the PDF again (Mermaid diagrams, Chromium print), then sync Forgewright.
+Undo: delete the PDF and its links in README and how-it-works.
+
 ## 2026-12-10: tests never queue or send owner mail
 
 **Why:** `mail-queue.json` was committed by mistake. `test_lanes.py` loads fresh copies of `review.py` without the

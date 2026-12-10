@@ -4,6 +4,10 @@ AI software factory supervisor: issues in, merged PRs out.
 
 The code, paths and units still use its first name, `grayfactory` (for example `~/.grayfactory/`).
 
+**Blueprint** to build your own: [docs/Forgewright-blueprint.pdf](docs/Forgewright-blueprint.pdf)
+(how it works + step-by-step setup), or read [docs/how-it-works.md](docs/how-it-works.md), then
+[docs/setup.md](docs/setup.md).
+
 - **Intake:** issues from Linear (Cyrus starts the builder sessions) or from GitHub Issues (`fx:*` labels; the
   factory starts the builders itself, one job per lane).
 - **Planning (GitHub projects):** the head model writes a step plan for the local model; a second head call checks it.
@@ -38,7 +42,8 @@ After a merge: `git -C <live copy> pull`.
 ## Docs
 
 - [docs/how-it-works.md](docs/how-it-works.md): diagrams, orchestration, prerequisites.
-- [docs/setup.md](docs/setup.md): step-by-step setup of your own copy (blueprint).
+- [docs/setup.md](docs/setup.md): step-by-step setup of your own copy.
+- [docs/Forgewright-blueprint.pdf](docs/Forgewright-blueprint.pdf): both docs as one PDF (the blueprint).
 - [docs/backends-plan.md](docs/backends-plan.md): how the GitHub backend was added next to Linear (done).
 - [docs/introspection-plan.md](docs/introspection-plan.md): rework and cost tracking (partly built).
 

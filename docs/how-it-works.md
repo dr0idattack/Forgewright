@@ -1,4 +1,7 @@
-# How grayfactory works
+# How Forgewright works (code name: grayfactory)
+
+The architecture half of the blueprint. The build steps are in [setup.md](setup.md); both together, as one
+file: [Forgewright-blueprint.pdf](Forgewright-blueprint.pdf).
 
 grayfactory takes issues in and gives merged PRs out. One codebase runs on two hosts:
 
