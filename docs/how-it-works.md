@@ -37,6 +37,36 @@ Then it saves `state.json` and stops.
 - **The head model** writes plans, checks plans, decides stalled reviews and supervises. The default is Claude.
   To use a different model, set `head` to `codex[:model]` or `opencode:<model>` (see `head.py`).
 
+## Routing
+
+A model labels each issue. Fixed rules in the code select the builder. Thus a wrong label sends only one issue
+to the wrong builder, and the rules are easy to test.
+
+**Step 1: Label the issue (a model).** The label has a kind (art, sound, writing, design or code) and a difficulty
+(easy, medium or hard). `classify_issue` uses the first answer from this list:
+
+1. The `/decide` endpoint of the local model. The factory uses the answer only if the model is 80% sure or more
+   of the kind (`DECIDE_SURE`).
+2. Haiku, through the `claude` CLI.
+3. The local model in chat mode.
+4. Keywords. This step uses no model, so the label step always gives an answer.
+
+The factory keeps each label. It labels the issue again only when the title or the description changes.
+
+**Step 2: Select the builder (fixed rules).** `route_agent` uses these rules:
+
+- A tag in the issue (`agent=`, `builder=` or `model=`) overrides the rules.
+- Design goes to Claude.
+- Sound goes to Antigravity.
+- Writing that is not hard goes to OpenCode.
+- All other work goes to Codex.
+
+**Step 3: Balance the load (fixed rules).** `balance` moves general work to the builder with the fewest open
+issues. It does not use a builder that is down or has no quota (a short test call finds this). Art never goes to
+OpenCode. The difficulty then selects the model tier (`TIERS`).
+
+`router_eval.py` measures the accuracy of each label step on a fixed set of issues.
+
 ## 1. One pass (`review.py main()`)
 
 ```mermaid
