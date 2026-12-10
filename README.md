@@ -19,6 +19,7 @@ Forgewright is a software factory that runs without a person: issues go in, merg
   again, it closes that issue.
 - **Nothing stays stuck.** Every 15 minutes, a supervisor looks for stuck cards. It starts the head model to
   repair a card, or it sends a push message to the owner's phone.
+- **Dashboard.** `ghdash.py` shows a local web page with an inbox. You approve, reject or answer from it.
 - **Head model.** The default is Claude. To use a different model, set `head = "codex[:model]"` or
   `head = "opencode:<model>"` (see `head.py`).
 
@@ -34,7 +35,7 @@ To run the tests: `python3 -m pytest -q`.
 | `~/.forgewright/factory` | The live copy on Linux (GitHub projects). Each project uses `~/.forgewright/<project>`. |
 | `~/.cyrus/factory` | The live copy on the Mac (Linear projects). |
 | `projects/<project>.toml` | The settings for one project (`projectcfg.py`). An env var overrides a setting. |
-| `systemd/` | The Linux timers for the pass and for the supervisor. |
+| `systemd/` | The Linux timers for the pass and the supervisor, and the dashboard service. |
 
 After each merge, run `git -C <live copy> pull`.
 

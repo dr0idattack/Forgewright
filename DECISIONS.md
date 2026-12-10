@@ -434,3 +434,6 @@ Owner asked. Codex, Antigravity and Kimi were all out, so Sonnet reviewed Sonnet
 - The public copy (Forgewright) uses the name `forgewright` in all places: paths, units, env vars and lane
   markers (2026-12-10). `make_public.py` makes the change. A new install has no old state, so nothing breaks
   there. The private repo keeps `forgewright`, because the live Mac and Linux hosts use those paths and markers.
+- `ghdash.py` is the dashboard for GitHub-backend projects (2026-12-10). Before it, the only page was part of the
+  owner's own LLM dashboard, which is not in this repo, so a new install had JSON only. It is stdlib only and
+  listens on 127.0.0.1. Its buttons change GitHub, so it checks the Host header and a token from its own page.

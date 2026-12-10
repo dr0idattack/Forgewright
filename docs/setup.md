@@ -137,6 +137,7 @@ reviewers read it.
 ```sh
 cd ~/dev/forgewright && systemd/install.sh <project>
 systemctl --user enable --now forgewright@<project>.timer forgewright-supervise@<project>.timer
+systemctl --user enable --now forgewright-dash.service   # the dashboard, http://127.0.0.1:3458
 loginctl enable-linger "$USER"     # the timers continue to run when you log out
 ```
 
@@ -152,13 +153,16 @@ tail -f ~/.forgewright/<project>/review.log       # each pass
 python3 ~/dev/forgewright/ghstatus.py <project>   # the status as JSON
 ```
 
+Or open the dashboard: `http://127.0.0.1:3458`. If the factory runs on a different computer, connect through SSH
+first: `ssh -L 3458:127.0.0.1:3458 <factory computer>`.
+
 The issue moves through these steps: plan, plan review, `fx:ready`, `fx:building`, a PR, review, merge and
 closed. When no card in an active stage can move, the factory moves the next milestone out of the backlog.
 
 **Your tasks after this:**
 
-- Answer the issues in `fx:needs-owner`. Your comment is the answer.
-- Approve the `gate:owner` PRs.
+- Answer the issues in `fx:needs-owner`. Use the dashboard inbox, or write a comment on the issue.
+- Approve the `gate:owner` PRs (the dashboard has an Approve button).
 - Read the phone pushes.
 
 The supervisor starts the head model for all other stuck cards.

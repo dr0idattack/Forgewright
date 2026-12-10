@@ -11,7 +11,7 @@ Issues go in. Merged PRs come out. One codebase runs on two hosts:
 | Starts the builders | Cyrus, when an issue mentions `@factory` | The factory. Each "lane" runs one job at a time. |
 | Timer | launchd, every 2 minutes | `systemd --user`, every 2 minutes |
 | Live copy | `~/.cyrus/factory` | `~/.forgewright/factory` |
-| Status page | `status.py` (a local web page) | `ghstatus.py` (JSON for a local dashboard) |
+| Status page | `status.py` (a local web page) | `ghdash.py` (a local web page, port 3458) |
 
 Two settings in `projects/<project>.toml` set the mode. `FACTORY_PROJECT` selects the file.
 
@@ -85,7 +85,42 @@ flowchart LR
     BAL --> TR
 ```
 
+## Dashboard (GitHub backend)
+
+`ghdash.py` shows one local web page at `http://127.0.0.1:3458`. It shows all GitHub-backend projects. The page
+refreshes every 20 seconds, but not while you write in a text box.
+
+![The dashboard](img/dashboard.png)
+
+The page has these parts:
+
+- **Inbox.** All items that wait for you: PRs with `needs-owner`, and issues in `fx:needs-owner` or `fx:blocked`.
+  Each item shows the reason from the factory, and the images or sounds to examine.
+- **Lanes.** The job in each lane, its model, its time and the end of its log.
+- **Stages.** The number of issues in each `fx:*` stage, and the active issues.
+- **Open PRs** and **Recently closed**, with the review result.
+- **Models.** Which model does which job, and which builders are down.
+- **Log.** The end of `review.log`.
+
+The inbox buttons change GitHub:
+
+| Button | What it does |
+|---|---|
+| Approve | Writes `approved` on the issue. The factory merges the PR on the next pass. |
+| Reject the PR | Closes the PR. The issue goes back to `fx:plan` with your reason. |
+| Send the answer | Adds your answer to the issue body. The issue goes back to `fx:plan`. |
+| Send change notes | On an owner gate: files a new issue with your notes. The gate comes back after that merge. |
+
+`ghstatus.py` collects the data. It reads the state file, the log, the systemd timer and GitHub (60 s cache).
+`ghdash.py` only shows the data and sends the button actions.
+
+Security: the server listens on `127.0.0.1` only. It accepts only the host names `127.0.0.1` and `localhost`.
+Each button sends a secret token that the server makes when it starts. Thus a different web page cannot use
+the buttons.
+
 ## 1. One pass (`review.py main()`)
+
+
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#eef3f8','primaryBorderColor':'#4a7bb0','primaryTextColor':'#16202b','lineColor':'#5b7ea6','edgeLabelBackground':'#e3ecf5','tertiaryColor':'#f6f9fc'}}}%%

@@ -13,6 +13,6 @@ if [ ! -d "$live/.git" ]; then
 fi
 for p in "$@"; do mkdir -p "$HOME/.forgewright/$p"; done
 mkdir -p "$HOME/.config/systemd/user"
-cp "$here/forgewright@.service" "$here/forgewright@.timer" "$here/forgewright-supervise@.service" "$here/forgewright-supervise@.timer" "$HOME/.config/systemd/user/"
+cp "$here/forgewright@.service" "$here/forgewright@.timer" "$here/forgewright-supervise@.service" "$here/forgewright-supervise@.timer" "$here/forgewright-dash.service" "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 echo "installed; live copy: $live ($(git -C "$live" branch --show-current)); update it with: git -C $live pull"

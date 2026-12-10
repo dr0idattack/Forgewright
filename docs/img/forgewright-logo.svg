@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 0 420 290" width="420" height="290" role="img" aria-label="Forgewright logo: a hammer hits hot metal on an anvil">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0e1318"/>
+      <stop offset="1" stop-color="#1c2631"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff6c8" stop-opacity="0.95"/>
+      <stop offset="0.35" stop-color="#ffd84d" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffd84d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="floor" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#5fa8ff" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#5fa8ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7d8893"/>
+      <stop offset="0.25" stop-color="#4b5560"/>
+      <stop offset="1" stop-color="#262d35"/>
+    </linearGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5b6670"/>
+      <stop offset="0.45" stop-color="#c3ccd5"/>
+      <stop offset="1" stop-color="#4a545e"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b08a5c"/>
+      <stop offset="1" stop-color="#6b4f33"/>
+    </linearGradient>
+    <linearGradient id="hot" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffb020"/>
+      <stop offset="0.5" stop-color="#fff6c8"/>
+      <stop offset="1" stop-color="#ffb020"/>
+    </linearGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2f6fa"/>
+      <stop offset="0.6" stop-color="#a9c4e0"/>
+      <stop offset="1" stop-color="#5f8fc4"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="40" y="0" width="420" height="290" rx="36" fill="url(#bg)"/>
+  <ellipse cx="240" cy="270" rx="230" ry="50" fill="url(#floor)"/>
+
+  <!-- anvil: horn on the left, waist, feet -->
+  <path d="M70 152 Q130 137 175 136 L335 136 L352 148 L352 172 L305 172 Q288 186 288 204 L288 218 L322 240 L322 258 L150 258 L150 240 L184 218 L184 204 Q184 186 168 172 L160 172 Q112 170 70 152 Z"
+        fill="url(#steel)" stroke="#0b0e11" stroke-width="2"/>
+  <path d="M90 149 Q135 140 175 139 L333 139" fill="none" stroke="#a9b3bd" stroke-width="2" stroke-opacity="0.7"/>
+
+  <!-- hot work piece and strike glow -->
+  <circle cx="250" cy="128" r="74" fill="url(#glow)"/>
+  <rect x="204" y="126" width="98" height="10" rx="5" fill="url(#hot)"/>
+
+  <!-- sparks -->
+  <g stroke-linecap="round" stroke-width="3">
+    <line x1="250" y1="124" x2="196" y2="86" stroke="#fff1a8"/>
+    <line x1="250" y1="124" x2="176" y2="110" stroke="#ffd84d"/>
+    <line x1="250" y1="124" x2="300" y2="98" stroke="#fff1a8"/>
+    <line x1="250" y1="124" x2="338" y2="112" stroke="#ffd84d"/>
+    <line x1="250" y1="124" x2="352" y2="126" stroke="#ffc233" stroke-width="2"/>
+    <line x1="250" y1="124" x2="210" y2="70" stroke="#ffc233" stroke-width="2"/>
+  </g>
+  <g fill="#fff1a8">
+    <circle cx="182" cy="74" r="3"/>
+    <circle cx="160" cy="100" r="2"/>
+    <circle cx="352" cy="100" r="2.5"/>
+    <circle cx="372" cy="118" r="1.8"/>
+    <circle cx="200" cy="52" r="2"/>
+  </g>
+
+  <!-- hammer, mid-strike: tall head with a flat face down on the metal,
+       a cross-peen wedge on top, the handle through the eye in the middle -->
+  <g transform="rotate(-18 250 124)">
+    <path d="M261 80 L420 72 Q432 72 432 80 L432 88 Q432 96 420 96 L261 92 Z"
+          fill="url(#wood)" stroke="#3b2a19" stroke-width="1.5"/>
+    <path d="M230 124 L232 104 L236 100 L236 58 L242 32 L258 32 L264 58 L264 100 L268 104 L270 124 Z"
+          fill="url(#head)" stroke="#0b0e11" stroke-width="2"/>
+    <rect x="228" y="118" width="44" height="7" rx="1.5" fill="#9aa5af" stroke="#0b0e11" stroke-width="1.5"/>
+    <line x1="236" y1="100" x2="264" y2="100" stroke="#0b0e11" stroke-width="1.5"/>
+    <line x1="236" y1="58" x2="264" y2="58" stroke="#0b0e11" stroke-width="1.5"/>
+    <rect x="245" y="78" width="10" height="16" rx="2" fill="#2a3138"/>
+  </g>
+</svg>

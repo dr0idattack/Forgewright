@@ -1,0 +1,14 @@
+# The factory dashboard (ghdash.py): one local page for all GitHub-backend projects, http://127.0.0.1:3458.
+# Start: systemctl --user enable --now forgewright-dash.service
+[Unit]
+Description=forgewright dashboard
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/.forgewright/factory
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/.forgewright/factory/ghdash.py
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
