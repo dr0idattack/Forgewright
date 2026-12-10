@@ -1,4 +1,4 @@
-# Forgewright
+<p align="center"><img src="docs/img/forgewright-banner.svg" alt="Forgewright: AI software factory, issues in, merged PRs out" width="100%"></p>
 
 AI software factory supervisor: issues in, merged PRs out.
 

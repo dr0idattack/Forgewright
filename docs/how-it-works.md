@@ -41,6 +41,7 @@ for each card, saves `state.json`, and stops.
 The timer starts one pass. A file lock stops two passes at the same time.
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#fff1e0','primaryBorderColor':'#d2601a','primaryTextColor':'#2a1b12','lineColor':'#c0632a','edgeLabelBackground':'#ffe7cc','tertiaryColor':'#fff8f0'}}}%%
 flowchart TD
     T[Timer: launchd / systemd, every 2 min] --> L{Lock free?}
     L -- no --> X[Stop]
@@ -62,6 +63,7 @@ flowchart TD
 ## 2. Life of one issue
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#fff1e0','primaryBorderColor':'#d2601a','primaryTextColor':'#2a1b12','lineColor':'#c0632a','edgeLabelBackground':'#ffe7cc','tertiaryColor':'#fff8f0'}}}%%
 flowchart TD
     A[Issue in<br/>Linear or GitHub] --> PL[Plan<br/>GitHub: Sonnet plans,<br/>Opus approves/revises]
     PL --> RT[Route<br/>by kind, difficulty, quota]
@@ -88,6 +90,7 @@ GitHub label states: `fx:backlog` → `fx:plan` → `fx:plan-review` → `fx:rea
 ## 3. Nothing sits stuck
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#fff1e0','primaryBorderColor':'#d2601a','primaryTextColor':'#2a1b12','lineColor':'#c0632a','edgeLabelBackground':'#ffe7cc','tertiaryColor':'#fff8f0'}}}%%
 flowchart TD
     ST[Supervisor timer<br/>every 15 min] --> CK[supervise.py / supervise_gh.py<br/>cheap script checks, 0 tokens]
     CK -- all flows --> Q[Quiet]
