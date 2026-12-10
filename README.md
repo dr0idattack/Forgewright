@@ -1,7 +1,6 @@
 <p align="center"><img src="docs/img/forgewright-banner.svg" alt="Forgewright: a software factory. Issues go in, merged PRs come out." width="100%"></p>
 
 Forgewright is a software factory that runs without a person: issues go in, merged PRs come out.
-The code, paths and units use its first name, `grayfactory` (for example `~/.grayfactory/`).
 
 **Build your own:** read [docs/Forgewright-blueprint.pdf](docs/Forgewright-blueprint.pdf). It has the same text as
 [docs/how-it-works.md](docs/how-it-works.md) (how it works) and [docs/setup.md](docs/setup.md) (how to set it up).
@@ -31,8 +30,8 @@ To run the tests: `python3 -m pytest -q`.
 
 | Path | What it is |
 |---|---|
-| `~/dev/grayfactory` | This repo. |
-| `~/.grayfactory/factory` | The live copy on Linux (GitHub projects). Each project uses `~/.grayfactory/<project>`. |
+| `~/dev/forgewright` | This repo. |
+| `~/.forgewright/factory` | The live copy on Linux (GitHub projects). Each project uses `~/.forgewright/<project>`. |
 | `~/.cyrus/factory` | The live copy on the Mac (Linear projects). |
 | `projects/<project>.toml` | The settings for one project (`projectcfg.py`). An env var overrides a setting. |
 | `systemd/` | The Linux timers for the pass and for the supervisor. |

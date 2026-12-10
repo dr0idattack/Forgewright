@@ -5,7 +5,7 @@ Godot, Linux host "linuxbox")
 
 ## Goal
 
-One grayfactory, per-project choice of backend:
+One forgewright, per-project choice of backend:
 
 | | **Linear backend** (today) | **GitHub backend** (new) |
 |---|---|---|
@@ -105,8 +105,8 @@ stall alarm, owner mail.
    gate) and `reviewers` (Demo Game: Claude; Claude-built PRs then get a Claude review,
    per the owner's 2026-11-18 rule that the builder's vendor reviews when nothing else is
    up). The Claude reviewer uses the found CLI when `claude` is not on PATH. `main()`
-   creates the project home. `systemd/` has `grayfactory@.service` + `.timer` (every 2
-   min, live copy in `~/.grayfactory/factory`) and `install.sh` (installs, never enables).
+   creates the project home. `systemd/` has `forgewright@.service` + `.timer` (every 2
+   min, live copy in `~/.forgewright/factory`) and `install.sh` (installs, never enables).
    Tests: `test_linux_host.py`. Dry pass of `main()` on linuxbox for Demo Game with
    every write stubbed: both lanes up, no errors, no writes (all issues `fx:backlog`).
 5. **Plan review stage for GitHub projects:** after `local_plan`, Claude (a separate call)
@@ -122,7 +122,7 @@ stall alarm, owner mail.
    plan. A lane that gets an `fx:ready` issue with no plan runs the same plan + review first.
    The verdict is posted on the issue. The planner now gets the GitHub builder rule (not
    Appone's), and the arbiter and plan review find the Claude CLI off PATH. The factory
-   works in its own clone (`~/.grayfactory/demogame/repo`, cloned by `main()`), never the
+   works in its own clone (`~/.forgewright/demogame/repo`, cloned by `main()`), never the
    owner's checkout. Tests: `test_plan_review.py`.
    Live run on DR-14 (M0-05 InputMap): Sonnet planned in 45 s (7 steps, gated on M0-03/M0-04
    being merged); Opus reviewed in 62 s and returned **revise**: the binding table had 21
@@ -150,7 +150,7 @@ stall alarm, owner mail.
 ## Decided questions
 
 1. Where does the GitHub-backend instance run? **On linuxbox** (owner 2026-12-03), next to the local model and
-   Godot. Its home is `~/.grayfactory/<project>`.
+   Godot. Its home is `~/.forgewright/<project>`.
 2. One supervisor or one per host? **One per host:** `supervise.py` (launchd, Mac) and `supervise_gh.py <project>`
    (systemd timer, every 15 min) (owner 2026-12-06: nothing may stay stuck).
 3. Reviewer pool for Demo Game? **`reviewers = ["claude", "antigravity"]`:** cross-vendor; Antigravity reviews
@@ -162,7 +162,7 @@ stall alarm, owner mail.
 their logs, issues by `fx:*` stage, open PRs with their `factory/review` status, alarms, log
 tail; GitHub calls cached 60 s). The linuxbox LLM dashboard (`~/llm/dashboard`, not in this
 repo) shows it as the **Factory** tab at http://localhost:1234/dash/#factory via
-`/dash/api/factory`, loading `~/.grayfactory/factory/ghstatus.py` and reloading it when it
+`/dash/api/factory`, loading `~/.forgewright/factory/ghstatus.py` and reloading it when it
 changes. The Mac's `status.py` (port 3457) stays the page for Linear/Cyrus projects.
 
 ## Local first (owner, 2026-12-03)

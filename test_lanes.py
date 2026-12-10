@@ -9,8 +9,8 @@ from unittest import mock
 import review
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-os.environ["GRAYFACTORY_NO_POPUPS"] = "1"  # tests never put desktop popups on the owner's screen
-os.environ["GRAYFACTORY_NO_PHONE"] = "1"  # ... nor phone pushes, also under `python -m unittest`, which skips conftest.py
+os.environ["FORGEWRIGHT_NO_POPUPS"] = "1"  # tests never put desktop popups on the owner's screen
+os.environ["FORGEWRIGHT_NO_PHONE"] = "1"  # ... nor phone pushes, also under `python -m unittest`, which skips conftest.py
 
 
 def load_review(project):
@@ -28,7 +28,7 @@ def load_review(project):
     finally:
         importlib.reload(projectcfg)  # back to this process's project for the other tests
     # Never touch the live factory's files: start_agy saves state at once on GitHub projects
-    # (a test run once replaced ~/.grayfactory/demogame/state-demogame.json with a fake job).
+    # (a test run once replaced ~/.forgewright/demogame/state-demogame.json with a fake job).
     scratch = tempfile.mkdtemp(prefix="gf-test-")
     mod.HOME, mod.STATE, mod.LOCK = scratch, os.path.join(scratch, "state.json"), os.path.join(scratch, "review.lock")
     mod.deliver = _no_mail  # an alarm in a test must not mail the owner or fill the live mail-queue.json

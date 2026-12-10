@@ -60,8 +60,8 @@ class ReviewConstantsTests(unittest.TestCase):
 
     def test_demogame_from_project_file(self):
         c = constants("DemoGame".lower())
-        h = os.path.expanduser("~/.grayfactory/demogame")
-        self.assertEqual(c[:4], ["demogame", "github", "linux", os.path.expanduser("~/.grayfactory/demogame/repo")])
+        h = os.path.expanduser("~/.forgewright/demogame")
+        self.assertEqual(c[:4], ["demogame", "github", "linux", os.path.expanduser("~/.forgewright/demogame/repo")])
         self.assertEqual(c[6:9], [f"{h}/review-demogame.lock", f"{h}/review-worktrees", f"{h}/state-demogame.json"])
         self.assertTrue(c[10].startswith("Run the checks in the issue's Accepta"))
 

@@ -1,11 +1,11 @@
 # A factory pass for project %i every 2 minutes (as launchd runs review.py on the Mac).
 [Unit]
-Description=grayfactory timer for %i
+Description=forgewright timer for %i
 
 [Timer]
 OnBootSec=2min
 OnUnitInactiveSec=2min
-Unit=grayfactory@%i.service
+Unit=forgewright@%i.service
 
 [Install]
 WantedBy=timers.target

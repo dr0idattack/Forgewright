@@ -1264,7 +1264,7 @@ def notify_text(subject, body):
 
 def desktop_notify(subject, body):
     """Linux: a popup with an Open button (opens the PR or the dashboard). The same subject at most every 6 h."""
-    if os.environ.get("GRAYFACTORY_NO_POPUPS"):  # tests: a fake probe once put a real "claude CLI is broken" popup up
+    if os.environ.get("FORGEWRIGHT_NO_POPUPS"):  # tests: a fake probe once put a real "claude CLI is broken" popup up
         return
     seen_path = os.path.join(HOME, "notified.json")
     try:
@@ -1282,7 +1282,7 @@ def desktop_notify(subject, body):
     except OSError:
         pass
     text, url = notify_text(subject, body)
-    script = ('a=$(notify-send -a grayfactory -u critical -A open=Open "$1" "$2"); '
+    script = ('a=$(notify-send -a forgewright -u critical -A open=Open "$1" "$2"); '
               '[ "$a" = open ] && xdg-open "$3" >/dev/null 2>&1')
     try:  # detached: the popup waits for a click, the factory does not
         subprocess.Popen(["sh", "-c", script, "notify", subject, text, url], start_new_session=True,
@@ -2998,7 +2998,7 @@ LINEAR_LANES = {
 }
 # GitHub projects have no Cyrus: every builder is a lane the factory runs itself (docs/backends-plan.md step 3).
 # The lane mark in the prompt lets pgrep find this project's job.
-LANE_MARK = f"grayfactory-lane:{PROJECT.lower()}"
+LANE_MARK = f"forgewright-lane:{PROJECT.lower()}"
 GITHUB_LANES = {
     "opencode": {"job": "oc", "dir": os.path.join(HOME, "opencode-worktrees"), "name": "OpenCode (local)",
                  "pgrep": f"opencode.* run .*{LANE_MARK}", "model": projectcfg.get("opencode_model", "linuxbox/linuxbox-model", local=False)},
@@ -3820,7 +3820,7 @@ def same_check(a, b):
 def run_acceptance(tree, desc, runner=None):
     """Run the spec's Acceptance commands at the branch head and return a PR-body section, or "" when the spec has
     none. The reviewer cannot run Godot or uv itself (its tools are read-only), so it relies on this observed output
-    (grayfactory#2; demogame PR #117 failed review twice on "unverified")."""
+    (forgewright#2; demogame PR #117 failed review twice on "unverified")."""
     own = acceptance_commands(desc)
     cmds = own + [c for c in default_commands(tree) if not any(same_check(c, o) for o in own)]  # follow-up cards often list none (owner 2026-12-04: "Need tests")
     if BACKEND != "github" or not cmds:
@@ -4082,7 +4082,7 @@ def merge_owner_approved(st):
 
 
 def main():
-    os.makedirs(HOME, exist_ok=True)  # a new host (linuxbox) has no ~/.grayfactory/<project> yet
+    os.makedirs(HOME, exist_ok=True)  # a new host (linuxbox) has no ~/.forgewright/<project> yet
     if BACKEND == "github" and not os.path.isdir(SOURCE):  # the factory's own clone; worktrees branch from it
         sh("gh", "repo", "clone", REPO, SOURCE, timeout=600)
     lock = open(LOCK, "w")
@@ -4267,7 +4267,7 @@ PR_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
 
 def linked_prs(issues):
-    """Issues whose newest comment links a GitHub PR, e.g. in another repo (PLA-1140 opened grayfactory #8)."""
+    """Issues whose newest comment links a GitHub PR, e.g. in another repo (PLA-1140 opened forgewright #8)."""
     keys = set()
     for i in issues:
         notes = sorted((i.get("comments") or {}).get("nodes", []), key=lambda c: c["createdAt"])

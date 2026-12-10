@@ -2,7 +2,7 @@
 # Machine-wide xcodebuild lock: one Xcode build or test runs at a time on this Mac, across
 # every project, agent, worktree and factory gate. It protects the MacBook's CPU, memory
 # and audio (two booted simulators crackle the owner's play simulator).
-# Install: ln -s ~/dev/grayfactory/bin/xcodebuild ~/.local/bin/xcodebuild (before /usr/bin in PATH).
+# Install: ln -s ~/dev/forgewright/bin/xcodebuild ~/.local/bin/xcodebuild (before /usr/bin in PATH).
 # A call made inside a locked job (XCODE_LOCK_HELD=1) runs at once, so nesting never deadlocks.
 # Read-only queries (-version, -list, -showsdks, -showBuildSettings) skip the lock.
 # Each locked run stops after XCODE_MAX_SECONDS (default 2700 = 45 min); exit 124 means it timed out.

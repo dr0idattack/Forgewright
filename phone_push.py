@@ -11,7 +11,7 @@ SERVER = "https://ntfy.sh"
 def push(title, text, url="", priority="high"):
     """Send one push. Returns True when sent. No topic, or a network error, never stops the factory."""
     topic = get("FACTORY_NTFY_TOPIC")
-    if not topic or os.environ.get("GRAYFACTORY_NO_POPUPS") or os.environ.get("GRAYFACTORY_NO_PHONE"):
+    if not topic or os.environ.get("FORGEWRIGHT_NO_POPUPS") or os.environ.get("FORGEWRIGHT_NO_PHONE"):
         return False
     headers = {"Title": title.encode("ascii", "replace").decode()[:200], "Priority": priority, "Tags": "robot"}
     if url:

@@ -38,8 +38,8 @@ class NoPhoneInTests(unittest.TestCase):
     def test_unittest_runs_cannot_push_the_phone(self):
         """2026-12-08: `python -m unittest` skips conftest.py, and two "PR #65 waits for you / b" pushes reached the owner."""
         import subprocess, sys
-        code = ("import os; os.environ.pop('GRAYFACTORY_NO_PHONE', None); import test_lanes; "
-                "print(os.environ.get('GRAYFACTORY_NO_PHONE'))")
+        code = ("import os; os.environ.pop('FORGEWRIGHT_NO_PHONE', None); import test_lanes; "
+                "print(os.environ.get('FORGEWRIGHT_NO_PHONE'))")
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=os.path.dirname(os.path.abspath(__file__)))
         self.assertEqual(out.stdout.strip(), "1", out.stderr[-300:])
 
@@ -91,7 +91,7 @@ class GitHubOnLinux(unittest.TestCase):
     def test_same_popup_once_per_six_hours(self):
         r = self.r
         import os
-        with mock.patch.object(r.subprocess, "Popen") as pop, mock.patch.dict(os.environ, {"GRAYFACTORY_NO_POPUPS": ""}), \
+        with mock.patch.object(r.subprocess, "Popen") as pop, mock.patch.dict(os.environ, {"FORGEWRIGHT_NO_POPUPS": ""}), \
              mock.patch.object(r.phone_push, "push") as push:
             r.desktop_notify("Demo Game: PR #65 waits for you", "b")
             r.desktop_notify("Demo Game: PR #65 waits for you", "b")

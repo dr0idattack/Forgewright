@@ -1,8 +1,8 @@
 # Demo Game: Godot game, GitHub Issues backend, runs on linuxbox (Linux).
 # Keys mirror the FACTORY_* env vars (env and factory.local.env still win). See projectcfg.py.
 repo = "example-owner/demogame"
-source = "~/.grayfactory/demogame/repo"  # the factory's own clone (main() clones it); never your working copy
-home = "~/.grayfactory/demogame"    # lock, state, worktrees (no ~/.cyrus on linuxbox)
+source = "~/.forgewright/demogame/repo"  # the factory's own clone (main() clones it); never your working copy
+home = "~/.forgewright/demogame"    # lock, state, worktrees (no ~/.cyrus on linuxbox)
 backend = "github"                     # "linear" (Cyrus) or "github" (custom launcher), plan step 2-3
 host = "linux"                         # "mac" or "linux", plan step 4
 targeted_tests = "Run the checks in the issue's Acceptance section and `timeout 120 ~/tools/godot --headless --path . -- --smoke`. Always wrap Godot in `timeout 120`: without a test mode Godot runs the game and never exits."
@@ -35,7 +35,7 @@ review_notes = """
 - A visible change needs a --shot PNG or a turntable in the PR.
 - Appone names are the owner's own; nothing from Tolkien, LOTRO or Gauntlet.
 """
-# Acceptance checks the factory runs after each build and pastes into the PR body (grayfactory#2)
+# Acceptance checks the factory runs after each build and pastes into the PR body (forgewright#2)
 acceptance_setup = "timeout 300 ~/tools/godot --headless --path . --import > /dev/null 2>&1"
 acceptance_aliases = { "check_assets" = "uv run tools/check_assets.py", "--" = "timeout 120 ~/tools/godot --headless --path . -- " }
 acceptance_default = [

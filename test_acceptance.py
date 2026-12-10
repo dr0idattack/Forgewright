@@ -1,4 +1,4 @@
-"""The factory runs a card's Acceptance commands and puts the output in the PR body (grayfactory#2)."""
+"""The factory runs a card's Acceptance commands and puts the output in the PR body (forgewright#2)."""
 import subprocess
 import unittest
 from unittest import mock

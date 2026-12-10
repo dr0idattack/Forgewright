@@ -262,9 +262,9 @@ toward neither cap (`idle_keys`).
 
 ## 2026-12-06: nothing sits stuck; the owner's phone gets the alerts (linuxbox)
 Owner: "nothing should be stuck ever; the supervisor should make things run and find these issues; or somehow I need
-to know when I'm the holdup." And: Claude merges its own grayfactory PRs once the tests pass.
+to know when I'm the holdup." And: Claude merges its own forgewright PRs once the tests pass.
 - `start_github_work`: on GitHub the `fx:ready` label beats the lane's done list (#15).
-- `supervise_gh.py` + `grayfactory-supervise@.timer` (15 min): stuck ready/plan/building/review cards, dead lane
+- `supervise_gh.py` + `forgewright-supervise@.timer` (15 min): stuck ready/plan/building/review cards, dead lane
   processes and a dead loop wake a headless Claude; ready gates and needs-owner cards left for the owner go to the
   phone as one list (#15, #19).
 - `phone_push.py`: ntfy topic `FACTORY_NTFY_TOPIC` in `factory.local.env`; `desktop_notify` calls it, so every owner
@@ -431,3 +431,6 @@ Owner asked. Codex, Antigravity and Kimi were all out, so Sonnet reviewed Sonnet
   instruction for each sentence, the same word for the same thing (2026-12-10). The reader is a colleague who
   rebuilds the factory. The banner and diagrams use steel blue and gray, not orange, and the hammer has a real
   hammer head.
+- The public copy (Forgewright) uses the name `forgewright` in all places: paths, units, env vars and lane
+  markers (2026-12-10). `make_public.py` makes the change. A new install has no old state, so nothing breaks
+  there. The private repo keeps `forgewright`, because the live Mac and Linux hosts use those paths and markers.

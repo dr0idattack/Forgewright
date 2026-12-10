@@ -1,0 +1,15 @@
+# Supervisor tick for project %i (supervise_gh.py): finds stuck cards and wakes Claude; pushes the owner's phone
+# when the owner is the holdup. Start: systemctl --user enable --now forgewright-supervise@<project>.timer
+[Unit]
+Description=forgewright supervisor for %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.forgewright/factory
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/.forgewright/factory/supervise_gh.py %i
+TimeoutStartSec=75min
+Nice=5
+StandardOutput=append:%h/.forgewright/%i/supervise.log
+StandardError=append:%h/.forgewright/%i/supervise.log

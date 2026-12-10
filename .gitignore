@@ -222,7 +222,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# grayfactory runtime files
+# forgewright runtime files
 *.bak*
 *.log
 state.json

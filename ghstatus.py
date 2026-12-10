@@ -75,8 +75,8 @@ def usec(v):
 
 
 def timer(project):
-    t = unit_props(f"grayfactory@{project}.timer", "ActiveState", "UnitFileState", "LastTriggerUSec")
-    s = unit_props(f"grayfactory@{project}.service", "ActiveState", "ExecMainStatus", "ExecMainExitTimestamp")
+    t = unit_props(f"forgewright@{project}.timer", "ActiveState", "UnitFileState", "LastTriggerUSec")
+    s = unit_props(f"forgewright@{project}.service", "ActiveState", "ExecMainStatus", "ExecMainExitTimestamp")
     return {"timer": t.get("ActiveState", "unknown"), "enabled": t.get("UnitFileState", ""),
             "pass_running": s.get("ActiveState") == "activating",
             "last_exit": s.get("ExecMainStatus", ""),
@@ -105,7 +105,7 @@ def tail(path, n=40, size=200_000):
 def live_builders(project):
     """Builders running now, from /proc: the factory saves its state only at the end of a pass, so a builder it
     just started is not in the state file yet. {job: {"pid", "issue", "tree"}} by the lane mark in the command."""
-    found, mark = {}, f"grayfactory-lane:{project}"
+    found, mark = {}, f"forgewright-lane:{project}"
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
@@ -285,7 +285,7 @@ def pr_file(project, branch, path):
     if not re.fullmatch(r"[\w./-]+", branch or "") or not (sound or image) or ".." in path or ".." in branch:
         return None, None
     cfg = project_file(project)
-    src = os.path.expanduser(cfg.get("source", f"~/.grayfactory/{project}/repo"))
+    src = os.path.expanduser(cfg.get("source", f"~/.forgewright/{project}/repo"))
     subprocess.run(["git", "-C", src, "fetch", "-q", "origin", branch], capture_output=True, timeout=60)
     r = subprocess.run(["git", "-C", src, "show", f"origin/{branch}:{path}"], capture_output=True, timeout=30)
     if r.returncode:
@@ -378,7 +378,7 @@ def snapshot(project):
     now = time.time()
     cfg = project_file(project)
     repo = cfg["repo"]
-    home = os.path.expanduser(cfg.get("home", f"~/.grayfactory/{project}"))
+    home = os.path.expanduser(cfg.get("home", f"~/.forgewright/{project}"))
     try:
         st = json.load(open(os.path.join(home, f"state-{project}.json")))
     except (OSError, ValueError):

@@ -1425,11 +1425,11 @@ class HealTest(unittest.TestCase):
         self.assertFalse(review.owner_held({"title": "Show a paused banner on the pause screen"}))
 
     def test_pr_linked_in_another_repo_counts_as_a_pr(self):
-        """PLA-1140 (2026-12-05): its PR was grayfactory #8, not a appone PR, so the factory woke it twice."""
+        """PLA-1140 (2026-12-05): its PR was forgewright #8, not a appone PR, so the factory woke it twice."""
         import review
         issues = [{"identifier": "PLA-1140", "comments": {"nodes": [
             {"createdAt": "2026-12-05T06:26:00Z", "user": {"id": "bot"},
-             "body": "Implemented in [PR #8](https://github.com/example-owner/grayfactory/pull/8)."}]}},
+             "body": "Implemented in [PR #8](https://github.com/example-owner/forgewright/pull/8)."}]}},
                   {"identifier": "PLA-1137", "comments": {"nodes": [
             {"createdAt": "2026-12-05T06:07:00Z", "user": {"id": "bot"}, "body": "Android paused. No change made."}]}}]
         self.assertEqual(review.linked_prs(issues), {"PLA-1140"})
@@ -3913,7 +3913,7 @@ class AgyHungTests(unittest.TestCase):
         import tempfile
         from review import agy_last_change
         with tempfile.TemporaryDirectory() as home:
-            tree = os.path.join(home, ".grayfactory", "p", "claude-worktrees", "DR-335")
+            tree = os.path.join(home, ".forgewright", "p", "claude-worktrees", "DR-335")
             os.makedirs(tree)
             log = tree + "-cl.log"
             open(log, "w").close()

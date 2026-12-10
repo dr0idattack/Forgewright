@@ -167,7 +167,7 @@ class LoopAgeTests(unittest.TestCase):
 class PromptReadsAgentsMd(unittest.TestCase):
     def test_supervisor_is_told_to_read_agents_md(self):
         import supervise
-        self.assertIn("~/dev/grayfactory/AGENTS.md", supervise.PROMPT)
+        self.assertIn("~/dev/forgewright/AGENTS.md", supervise.PROMPT)
         supervise.PROMPT.format(problems="- x")  # still formats with the one placeholder
 
 

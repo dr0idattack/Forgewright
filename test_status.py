@@ -270,13 +270,13 @@ class TestRunRowsTests(unittest.TestCase):
   201   200 /bin/bash scripts/sim-test.sh -only-testing:ApponeTests
   202   201 xcodebuild test -scheme Appone
   300    10 swift test -c release -Xswiftc -enable-testing --skip BalanceBot
-  400    11 /bin/bash /Users/x/dev/grayfactory/bench/run.sh linuxbox/linuxbox-model lru
+  400    11 /bin/bash /Users/x/dev/forgewright/bench/run.sh linuxbox/linuxbox-model lru
   500    12 /bin/bash scripts/sim-test.sh -only-testing:ApponeTests/FeelTests
   501   500 xcodebuild test -scheme Appone
 """
     ETIME = {"200": "05:10", "300": "00:42", "400": "02:00", "500": "01:00"}
     CWD = {"200": "/Users/x/.cyrus/factory/main-gate", "300": "/Users/x/.cyrus/worktrees/PLA-348",
-           "400": "/Users/x/dev/grayfactory", "500": "/Users/x/.cyrus/factory/review-worktrees/PLA-77-ab12"}
+           "400": "/Users/x/dev/forgewright", "500": "/Users/x/.cyrus/factory/review-worktrees/PLA-77-ab12"}
 
     def test_one_row_per_top_level_test_run(self):
         from status import test_runs

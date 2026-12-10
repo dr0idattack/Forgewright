@@ -40,8 +40,8 @@ found these problems:
 Nothing may stay stuck (owner 2026-12-06). Find the root cause in {home}/review.log, {home}/state-{project}.json
 and the issue/PR comments on {repo}, then fix it yourself:
 - A card stuck in a stage: restart it the way the factory would (labels fx:ready / fx:plan, state lists), or do the
-  fix round. If the factory has a gap, patch grayfactory (~/dev/grayfactory, branch + failing test first in the
-  test_*.py files, PR, merge it yourself once the tests pass, then `git -C ~/.grayfactory/factory pull`).
+  fix round. If the factory has a gap, patch forgewright (~/dev/forgewright, branch + failing test first in the
+  test_*.py files, PR, merge it yourself once the tests pass, then `git -C ~/.forgewright/factory pull`).
   Edit the state file only while holding the lock: fcntl.lockf on {home}/review-{project}.lock.
 - A needs-owner card: you are the interface owner and reviewer. Answer plan questions by editing the card and
   setting fx:backlog; decide failed reviews the arbiter calls wrong (comment `merge` on the issue, or set the
@@ -49,7 +49,7 @@ and the issue/PR comments on {repo}, then fix it yourself:
   theirs: a gate card, art or sound taste, money, credentials, deleting data, AGENTS.md or PRD.md. Then post a
   comment that starts with `<!-- factory -->\nOWNER:` and says in one or two sentences what they must decide,
   and add the label owner:human (it stops this check from waking you for the card again).
-Read ~/dev/grayfactory/AGENTS.md before you change grayfactory. Never push to main of {repo} except through the factory's own merge. Start every GitHub comment with <!-- factory -->.
+Read ~/dev/forgewright/AGENTS.md before you change forgewright. Never push to main of {repo} except through the factory's own merge. Start every GitHub comment with <!-- factory -->.
 Report in 2-4 lines: what was stuck and what you did."""
 
 
@@ -66,8 +66,8 @@ learning from failures?"). Make the factory better at its next cards:
    drop lessons that have not come back in 30 days or are now enforced by a test or a factory check, and keep the
    file under 2,500 characters (token budget: it goes into every plan prompt). One short line per lesson. Sections: for card writers, for planners, for builders, for reviewers.
 4. When a lesson is better enforced by code than by words (a reviewer false positive, a missing factory check, a
-   builder rule), patch grayfactory with a failing test first (PR, merge it yourself once the tests pass, then
-   `git -C ~/.grayfactory/factory pull`), or add a test to {repo} through a normal card.
+   builder rule), patch forgewright with a failing test first (PR, merge it yourself once the tests pass, then
+   `git -C ~/.forgewright/factory pull`), or add a test to {repo} through a normal card.
 5. Open a PR in {repo} that changes only {lessons}, and merge it yourself (docs only). No change, no PR.
 Report in 2-4 lines: the new or changed lessons and what you enforced in code."""
 
@@ -197,7 +197,7 @@ def wake(cfg, prompt, project):
 def main(project):
     cfg = projectcfg.load(project) if hasattr(projectcfg, "load") else {}
     repo = cfg.get("repo") or f"example-owner/{project}"
-    home = os.path.expanduser(cfg.get("home") or f"~/.grayfactory/{project}")
+    home = os.path.expanduser(cfg.get("home") or f"~/.forgewright/{project}")
     brand = cfg.get("display_name") or project
     lock = open(os.path.join(home, "supervise.lock"), "w")
     try:

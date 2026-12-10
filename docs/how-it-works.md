@@ -1,4 +1,4 @@
-# How Forgewright works (code name: grayfactory)
+# How Forgewright works
 
 This document tells how the factory works. [setup.md](setup.md) tells how to set it up.
 [Forgewright-blueprint.pdf](Forgewright-blueprint.pdf) has the two documents in one file.
@@ -10,7 +10,7 @@ Issues go in. Merged PRs come out. One codebase runs on two hosts:
 | Tracker | Linear issues | GitHub Issues. The `fx:*` labels show the state. |
 | Starts the builders | Cyrus, when an issue mentions `@factory` | The factory. Each "lane" runs one job at a time. |
 | Timer | launchd, every 2 minutes | `systemd --user`, every 2 minutes |
-| Live copy | `~/.cyrus/factory` | `~/.grayfactory/factory` |
+| Live copy | `~/.cyrus/factory` | `~/.forgewright/factory` |
 | Status page | `status.py` (a local web page) | `ghstatus.py` (JSON for a local dashboard) |
 
 Two settings in `projects/<project>.toml` set the mode. `FACTORY_PROJECT` selects the file.

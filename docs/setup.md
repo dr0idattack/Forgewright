@@ -1,4 +1,4 @@
-# Set up your own grayfactory (Forgewright)
+# Set up your own Forgewright
 
 This guide tells you how to build a copy from zero. First, read [how-it-works.md](how-it-works.md).
 
@@ -29,8 +29,8 @@ Log in to each CLI as the user that runs the factory. `gh` must have push and me
 ## 2. Get the code
 
 ```sh
-git clone https://github.com/dr0idattack/Forgewright ~/dev/grayfactory   # or your fork
-cd ~/dev/grayfactory && python3 -m pytest -q
+git clone https://github.com/dr0idattack/Forgewright ~/dev/forgewright   # or your fork
+cd ~/dev/forgewright && python3 -m pytest -q
 ```
 
 On Linux, some tests fail. They need the Mac (the xcodebuild lock) or a local opencode configuration.
@@ -71,8 +71,8 @@ Copy `projects/demogame.toml` to `projects/<project>.toml`. Then change these se
 
 ```toml
 repo = "<you>/<product>"
-source = "~/.grayfactory/<project>/repo"   # the factory's own clone. Do not use your working copy.
-home = "~/.grayfactory/<project>"          # lock, state, logs and worktrees
+source = "~/.forgewright/<project>/repo"   # the factory's own clone. Do not use your working copy.
+home = "~/.forgewright/<project>"          # lock, state, logs and worktrees
 backend = "github"
 host = "linux"
 key_prefix = "AB"                          # issue keys are AB-12, branches are task/AB-12-...
@@ -96,7 +96,7 @@ An env var `FACTORY_<KEY>` can also set each setting. The env var overrides the 
 
 ## 6. Write your personal settings
 
-Write these in `~/dev/grayfactory/factory.local.env`. Git ignores this file. Use one `KEY=VALUE` on each line:
+Write these in `~/dev/forgewright/factory.local.env`. Git ignores this file. Use one `KEY=VALUE` on each line:
 
 ```sh
 FACTORY_NTFY_TOPIC=<a long random topic name>   # phone pushes through ntfy.sh. Install the ntfy app and subscribe.
@@ -135,21 +135,21 @@ reviewers read it.
 ## 8. Install the timers
 
 ```sh
-cd ~/dev/grayfactory && systemd/install.sh <project>
-systemctl --user enable --now grayfactory@<project>.timer grayfactory-supervise@<project>.timer
+cd ~/dev/forgewright && systemd/install.sh <project>
+systemctl --user enable --now forgewright@<project>.timer forgewright-supervise@<project>.timer
 loginctl enable-linger "$USER"     # the timers continue to run when you log out
 ```
 
-The live copy is `~/.grayfactory/factory`. After each change to the factory, run
-`git -C ~/.grayfactory/factory pull`.
+The live copy is `~/.forgewright/factory`. After each change to the factory, run
+`git -C ~/.forgewright/factory pull`.
 
 ## 9. Start one issue and monitor it
 
 Find a small issue. On GitHub, change its label from `fx:backlog` to `fx:plan`. Then run:
 
 ```sh
-tail -f ~/.grayfactory/<project>/review.log       # each pass
-python3 ~/dev/grayfactory/ghstatus.py <project>   # the status as JSON
+tail -f ~/.forgewright/<project>/review.log       # each pass
+python3 ~/dev/forgewright/ghstatus.py <project>   # the status as JSON
 ```
 
 The issue moves through these steps: plan, plan review, `fx:ready`, `fx:building`, a PR, review, merge and
