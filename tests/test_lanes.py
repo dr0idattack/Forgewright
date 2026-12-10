@@ -2,13 +2,15 @@
 import importlib.util
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-import review
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo root, where the scripts are
+sys.path.insert(0, HERE)
+import review  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ["FORGEWRIGHT_NO_POPUPS"] = "1"  # tests never put desktop popups on the owner's screen
 os.environ["FORGEWRIGHT_NO_PHONE"] = "1"  # ... nor phone pushes, also under `python -m unittest`, which skips conftest.py
 

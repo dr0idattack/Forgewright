@@ -41,7 +41,7 @@ Nothing may stay stuck (owner 2026-12-06). Find the root cause in {home}/review.
 and the issue/PR comments on {repo}, then fix it yourself:
 - A card stuck in a stage: restart it the way the factory would (labels fx:ready / fx:plan, state lists), or do the
   fix round. If the factory has a gap, patch forgewright (~/dev/forgewright, branch + failing test first in the
-  test_*.py files, PR, merge it yourself once the tests pass, then `git -C ~/.forgewright/factory pull`).
+  tests/ folder, PR, merge it yourself once the tests pass, then `git -C ~/.forgewright/factory pull`).
   Edit the state file only while holding the lock: fcntl.lockf on {home}/review-{project}.lock.
 - A needs-owner card: you are the interface owner and reviewer. Answer plan questions by editing the card and
   setting fx:backlog; decide failed reviews the arbiter calls wrong (comment `merge` on the issue, or set the

@@ -1280,7 +1280,7 @@ class ProjectConfigTest(unittest.TestCase):
         code = ("import review as r; print('|'.join(map(str, [r.PROJECT, r.REPO, r.SOURCE, r.STATE, r.LOCK, "
                 "r.MAIN_GATE_DIR, r.MAIN_GATE_LOG, r.MAIN_GATE_DONE, r.PRIMARY, r.MAX_ACTIVE])))")
         out = subprocess.run([sys.executable, "-c", code], env={**os.environ, **env}, capture_output=True, text=True,
-                             cwd=os.path.dirname(os.path.abspath(__file__)))
+                             cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         self.assertEqual(out.returncode, 0, out.stderr)
         return out.stdout.strip().split("|")
 

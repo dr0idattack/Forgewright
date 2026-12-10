@@ -6,7 +6,7 @@ import unittest
 
 import projectcfg
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo root
 
 
 class LookupTests(unittest.TestCase):

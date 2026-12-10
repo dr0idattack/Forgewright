@@ -4,7 +4,7 @@ import subprocess
 import time
 import unittest
 
-WRAPPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", "xcodebuild")
+WRAPPER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "xcodebuild")
 
 
 class XcodebuildLockTests(unittest.TestCase):
