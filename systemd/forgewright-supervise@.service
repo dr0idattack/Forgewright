@@ -8,7 +8,7 @@ After=network-online.target
 Type=oneshot
 WorkingDirectory=%h/.forgewright/factory
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 %h/.forgewright/factory/supervise_gh.py %i
+ExecStart=/usr/bin/python3 %h/.forgewright/factory/github/supervise_gh.py %i
 TimeoutStartSec=75min
 Nice=5
 StandardOutput=append:%h/.forgewright/%i/supervise.log

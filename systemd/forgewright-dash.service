@@ -7,7 +7,7 @@ After=network-online.target
 [Service]
 WorkingDirectory=%h/.forgewright/factory
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 %h/.forgewright/factory/ghdash.py
+ExecStart=/usr/bin/python3 %h/.forgewright/factory/github/ghdash.py
 Restart=on-failure
 
 [Install]

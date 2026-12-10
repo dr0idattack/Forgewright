@@ -3,7 +3,7 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [ROOT, os.path.join(ROOT, "mac")]  # the factory scripts, and the Mac-only ones
+sys.path[:0] = [ROOT, os.path.join(ROOT, "mac"), os.path.join(ROOT, "github")]  # shared, Mac-only and GitHub-only scripts
 
 os.environ["FORGEWRIGHT_NO_POPUPS"] = "1"
 

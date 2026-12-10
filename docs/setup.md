@@ -150,7 +150,7 @@ Find a small issue. On GitHub, change its label from `fx:backlog` to `fx:plan`. 
 
 ```sh
 tail -f ~/.forgewright/<project>/review.log       # each pass
-python3 ~/dev/forgewright/ghstatus.py <project>   # the status as JSON
+python3 ~/dev/forgewright/github/ghstatus.py <project>   # the status as JSON
 ```
 
 Or open the dashboard: `http://127.0.0.1:3458`. If the factory runs on a different computer, connect through SSH

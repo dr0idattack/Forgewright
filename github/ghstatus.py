@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Status of a GitHub-backend factory on a Linux host (linuxbox), as JSON.
 
-  python3 ghstatus.py demogame        print the snapshot
+  python3 github/ghstatus.py demogame        print the snapshot
   snapshot("demogame")                 the same dict, for the :1234/dash Factory tab (~/llm/dashboard)
 
 The Mac's mac/status.py stays the page for Linear/Cyrus projects. This one reads only what the GitHub backend
@@ -20,7 +20,7 @@ import sys
 import time
 import tomllib
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo root (projects/)
 STAGES = ["fx:plan", "fx:plan-review", "fx:ready", "fx:building", "fx:review", "fx:approved", "fx:merging",
           "fx:needs-owner", "fx:blocked", "fx:paused", "fx:backlog", "fx:merged"]
 ACTIVE = STAGES[:9]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The factory dashboard for GitHub-backend projects: one local web page over ghstatus.py.
 
-  python3 ghdash.py [port]      then open http://127.0.0.1:3458   (default port 3458)
+  python3 github/ghdash.py [port]      then open http://127.0.0.1:3458   (default port 3458)
 
 It shows the inbox (what waits for the owner), the lanes, the stages, the PRs and the log, and it refreshes
 every 20 s. The inbox buttons call ghstatus.act() and change GitHub. So the server listens on 127.0.0.1 only,
@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import ghstatus
 
-LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "img", "forgewright-logo.svg")
+LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "img", "forgewright-logo.svg")
 
 PORT = 3458
 CSS = """body{font:14px system-ui,sans-serif;margin:0;background:#f6f9fc;color:#16202b}

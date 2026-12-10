@@ -19,7 +19,7 @@ Forgewright is a software factory that runs without a person: issues go in, merg
   again, it closes that issue.
 - **Nothing stays stuck.** Every 15 minutes, a supervisor looks for stuck cards. It starts the head model to
   repair a card, or it sends a push message to the owner's phone.
-- **Dashboard.** `ghdash.py` shows a local web page with an inbox. You approve, reject or answer from it.
+- **Dashboard.** `github/ghdash.py` shows a local web page with an inbox. You approve, reject or answer from it.
 - **Head model.** The default is Claude. To use a different model, set `head = "codex[:model]"` or
   `head = "opencode:<model>"` (see `head.py`).
 
@@ -36,6 +36,7 @@ To run the tests: `python3 -m pytest -q`.
 | `~/.cyrus/factory` | The live copy on the Mac (Linear projects). |
 | `projects/<project>.toml` | The settings for one project (`projectcfg.py`). An env var overrides a setting. |
 | `mac/` | The scripts for the Mac only: supervisor, status page, App Store Connect, iPhone install, Claude cost, `xcodebuild` lock. |
+| `github/` | The scripts for the GitHub backend only: supervisor, status data, dashboard. |
 | `tests/` | The tests (`python3 -m pytest -q` runs them all). |
 | `systemd/` | The Linux timers for the pass and the supervisor, and the dashboard service. |
 

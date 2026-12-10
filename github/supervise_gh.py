@@ -2,7 +2,7 @@
 """Supervisor for GitHub projects on linuxbox (owner 2026-12-06: "nothing should be stuck ever ... or somehow I
 need to know when I'm the holdup"). A systemd timer runs it every 15 minutes:
 
-  supervise_gh.py <project>
+  github/supervise_gh.py <project>
 
 It checks the board with scripts and costs no tokens while work flows. When a card is stuck it wakes a fresh,
 headless Claude to fix it. When the owner is the holdup (a gate card that is ready, or a needs-owner card that
@@ -16,7 +16,8 @@ import subprocess
 import sys
 import time
 
-import gh_issues
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
+import gh_issues  # noqa: E402
 import head
 import phone_push
 import projectcfg

@@ -447,3 +447,6 @@ Owner asked. Codex, Antigravity and Kimi were all out, so Sonnet reviewed Sonnet
   `cost.py` and the `xcodebuild` wrapper (was `bin/`). Each puts the repo root on `sys.path` to import the shared
   scripts. `report.py` stays in the root, because `review.py` imports it. The Mac launchd jobs and the
   `~/.local/bin/xcodebuild` link must use the new paths.
+- The GitHub-only scripts are in `github/` (2026-12-10): `supervise_gh.py`, `ghstatus.py` and `ghdash.py`.
+  `gh_issues.py` stays in the root, because `review.py` and `seed.py` import it on both hosts. The systemd units
+  start the new paths: run `systemd/install.sh <project>` again after the pull.

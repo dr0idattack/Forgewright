@@ -167,7 +167,7 @@ class Lessons(unittest.TestCase):
 
 class TokenLean(unittest.TestCase):
     def test_agents_md_stays_small(self):
-        here = os.path.dirname(os.path.abspath(s.__file__))
+        here = os.path.dirname(os.path.dirname(os.path.abspath(s.__file__)))
         self.assertLess(len(open(os.path.join(here, "AGENTS.md")).read()), 1500)
 
     def test_planner_gets_only_its_sections(self):

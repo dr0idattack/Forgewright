@@ -11,7 +11,7 @@ Issues go in. Merged PRs come out. One codebase runs on two hosts:
 | Starts the builders | Cyrus, when an issue mentions `@factory` | The factory. Each "lane" runs one job at a time. |
 | Timer | launchd, every 2 minutes | `systemd --user`, every 2 minutes |
 | Live copy | `~/.cyrus/factory` | `~/.forgewright/factory` |
-| Status page | `mac/status.py` (a local web page) | `ghdash.py` (a local web page, port 3458) |
+| Status page | `mac/status.py` (a local web page) | `github/ghdash.py` (a local web page, port 3458) |
 
 Two settings in `projects/<project>.toml` set the mode. `FACTORY_PROJECT` selects the file.
 
@@ -87,7 +87,7 @@ flowchart LR
 
 ## Dashboard (GitHub backend)
 
-`ghdash.py` shows one local web page at `http://127.0.0.1:3458`. It shows all GitHub-backend projects. The page
+`github/ghdash.py` shows one local web page at `http://127.0.0.1:3458`. It shows all GitHub-backend projects. The page
 refreshes every 20 seconds, but not while you write in a text box.
 
 ![The dashboard](img/dashboard.png)
@@ -111,7 +111,7 @@ The inbox buttons change GitHub:
 | Send the answer | Adds your answer to the issue body. The issue goes back to `fx:plan`. |
 | Send change notes | On an owner gate: files a new issue with your notes. The gate comes back after that merge. |
 
-`ghstatus.py` collects the data. It reads the state file, the log, the systemd timer and GitHub (60 s cache).
+`github/ghstatus.py` collects the data. It reads the state file, the log, the systemd timer and GitHub (60 s cache).
 `ghdash.py` only shows the data and sends the button actions.
 
 Security: the server listens on `127.0.0.1` only. It accepts only the host names `127.0.0.1` and `localhost`.
@@ -175,7 +175,7 @@ with `gate:owner` by itself.
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#eef3f8','primaryBorderColor':'#4a7bb0','primaryTextColor':'#16202b','lineColor':'#5b7ea6','edgeLabelBackground':'#e3ecf5','tertiaryColor':'#f6f9fc'}}}%%
 flowchart TD
-    ST[Supervisor timer<br/>every 15 min] --> CK[mac/supervise.py or supervise_gh.py<br/>Script checks. No model tokens.]
+    ST[Supervisor timer<br/>every 15 min] --> CK[mac/supervise.py or github/supervise_gh.py<br/>Script checks. No model tokens.]
     CK -- all cards move --> Q[Do nothing]
     CK -- a card is stuck --> CL[Start a new head-model<br/>session to repair it]
     CK -- the owner must act --> PH[phone_push.py<br/>sends an ntfy push to the owner]
