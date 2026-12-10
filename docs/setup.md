@@ -1,4 +1,4 @@
-# Set up your own grayfactory
+# Set up your own grayfactory (Forgewright)
 
 A step-by-step guide to build a copy from zero. Read [how-it-works.md](how-it-works.md) first for the big picture.
 
@@ -25,7 +25,7 @@ Log in to every CLI as the user that will run the factory. `gh` needs push and m
 ## 2. Get the code
 
 ```sh
-git clone https://github.com/<you>/grayfactory ~/dev/grayfactory
+git clone https://github.com/dr0idattack/Forgewright ~/dev/grayfactory   # or your fork of it
 cd ~/dev/grayfactory && python3 -m pytest -q   # on Linux a few Mac/host-only tests fail (xcodebuild lock, local opencode config)
 ```
 
