@@ -440,3 +440,6 @@ Owner asked. Codex, Antigravity and Kimi were all out, so Sonnet reviewed Sonnet
 - The tests are in `tests/`, not in the repo root (2026-12-10). The root held 44 `.py` files, 23 of them tests.
   `tests/conftest.py` puts the root on `sys.path`, so a test still does `import review`. The factory scripts
   stay in the root: the timers start them by path.
+- `phone.py` is now `iphone_install.py` (2026-12-10). Its name looked like `phone_push.py`, but it builds the iOS
+  app and installs it on the owner's iPhone. Its state files keep their names (`phone.json`, `phone.log`,
+  `phone-build/`), so the install history stays. The Mac launchd job must start the new file name.

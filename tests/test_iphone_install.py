@@ -1,5 +1,5 @@
 import unittest
-from phone import should_install, reachable_line
+from iphone_install import should_install, reachable_line
 
 H = 3600
 

@@ -178,7 +178,7 @@ Use this path only if you want Linear as the tracker. You need steps 1 to 3, and
   - `review.py` every 2 minutes.
   - `supervise.py` every 15 minutes.
   - `report.py` each morning.
-  - `phone.py` every hour (iPhone builds).
+  - `iphone_install.py` every hour (installs your iOS app on your iPhone).
   - A tunnel for the Linear webhook.
 - Mail.app for mail.
 - Xcode for Swift projects. `bin/xcodebuild` adds a lock.
