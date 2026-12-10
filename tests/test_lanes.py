@@ -1,4 +1,4 @@
-"""GitHub backend lanes (docs/backends-plan.md step 3): the factory starts builders itself, no Cyrus."""
+"""GitHub backend lanes (docs/archive/backends-plan.md step 3): the factory starts builders itself, no Cyrus."""
 import importlib.util
 import os
 import subprocess

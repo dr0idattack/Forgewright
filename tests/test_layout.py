@@ -59,3 +59,22 @@ class GithubFolder(unittest.TestCase):
         for unit, script in (("forgewright-supervise@.service", "github/supervise_gh.py"),
                              ("forgewright-dash.service", "github/ghdash.py")):
             self.assertIn(f"/factory/{script}", open(os.path.join(ROOT, "systemd", unit)).read(), unit)
+
+
+class DocLinks(unittest.TestCase):
+    def test_every_named_doc_exists(self):
+        import re
+        files = subprocess.run(["git", "ls-files", "*.py", "*.md", "*.sh"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+        ours = {os.path.basename(d) for d in subprocess.run(["git", "ls-files", "docs"], cwd=ROOT, capture_output=True,
+                                                             text=True).stdout.split() if d.endswith(".md")}
+        missing = set()
+        for f in files:
+            for doc in re.findall(r"docs/[\w./-]+\.md", open(os.path.join(ROOT, f)).read()):
+                # only this repo's own docs; other names are paths in a product repo (lessons, task templates)
+                if os.path.basename(doc) in ours and not os.path.exists(os.path.join(ROOT, doc)):
+                    missing.add(f"{f}: {doc}")
+        self.assertEqual(sorted(missing), [])
+
+    def test_plans_are_archived(self):
+        for f in ("backends-plan.md", "introspection-plan.md"):
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "docs", "archive", f)), f)

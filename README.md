@@ -42,10 +42,12 @@ To run the tests: `python3 -m pytest -q`.
 
 After each merge, run `git -C <live copy> pull`.
 
-## Other documents
+## Archive
 
-- [docs/backends-plan.md](docs/backends-plan.md): how we added the GitHub backend next to Linear (complete).
-- [docs/introspection-plan.md](docs/introspection-plan.md): rework and cost tracking (partly complete).
+Old plans, kept for their history:
+
+- [docs/archive/backends-plan.md](docs/archive/backends-plan.md): how we added the GitHub backend next to Linear (complete).
+- [docs/archive/introspection-plan.md](docs/archive/introspection-plan.md): rework and cost tracking (partly complete).
 
 ## License
 

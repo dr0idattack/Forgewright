@@ -1,4 +1,4 @@
-"""Tracker seam (docs/backends-plan.md step 2): Linear queries unchanged, GitHub tracker on a fake gh."""
+"""Tracker seam (docs/archive/backends-plan.md step 2): Linear queries unchanged, GitHub tracker on a fake gh."""
 import json
 import unittest
 from unittest import mock

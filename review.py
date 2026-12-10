@@ -42,7 +42,7 @@ import scanners
 # Settings: env var, then factory.local.env, then projects/<project>.toml, then the default (projectcfg.py).
 PROJECT = projectcfg.PROJECT
 _SUFFIX = "" if PROJECT == "Appone" else "-" + PROJECT.lower()
-BACKEND = projectcfg.get("backend", "linear", local=False)  # "linear" (Cyrus) or "github" (docs/backends-plan.md)
+BACKEND = projectcfg.get("backend", "linear", local=False)  # "linear" (Cyrus) or "github" (docs/archive/backends-plan.md)
 HOST = projectcfg.get("host", "mac", local=False)  # "mac" or "linux"
 HEAD = projectcfg.get("head", "claude", local=False)  # planner, plan checker, arbiter: claude, codex[:m], opencode:<m> (head.py)
 HOME = projectcfg.path("home", "~/.cyrus/factory")  # lock, state and review worktrees
@@ -1695,7 +1695,7 @@ def linear(query, variables, as_owner=False, retry=True):
         return linear(query, variables, as_owner, retry=False)
 
 
-# ---- tracker seam (docs/backends-plan.md step 2) ----
+# ---- tracker seam (docs/archive/backends-plan.md step 2) ----
 # Linear projects: TRACKER is None and every operation below runs the Linear query it always ran.
 # GitHub projects: the operation goes to gh_issues.GitHubTracker, which returns the same Linear issue shape.
 
@@ -2996,7 +2996,7 @@ LINEAR_LANES = {
     "antigravity": {"job": "agy", "dir": AGY_DIR, "name": "Antigravity", "pgrep": "^agy --dangerously-skip-permissions"},
     "grok": {"job": "grok", "dir": GROK_DIR, "name": "Grok", "pgrep": "^grok -m .* You work on"},
 }
-# GitHub projects have no Cyrus: every builder is a lane the factory runs itself (docs/backends-plan.md step 3).
+# GitHub projects have no Cyrus: every builder is a lane the factory runs itself (docs/archive/backends-plan.md step 3).
 # The lane mark in the prompt lets pgrep find this project's job.
 LANE_MARK = f"forgewright-lane:{PROJECT.lower()}"
 GITHUB_LANES = {

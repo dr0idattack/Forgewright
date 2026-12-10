@@ -1,4 +1,4 @@
-"""Linux host + GitHub backend upkeep (docs/backends-plan.md step 4). Mac/Linear values stay as they were."""
+"""Linux host + GitHub backend upkeep (docs/archive/backends-plan.md step 4). Mac/Linear values stay as they were."""
 import os
 import unittest
 from unittest import mock

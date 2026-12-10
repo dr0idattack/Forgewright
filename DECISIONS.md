@@ -450,3 +450,6 @@ Owner asked. Codex, Antigravity and Kimi were all out, so Sonnet reviewed Sonnet
 - The GitHub-only scripts are in `github/` (2026-12-10): `supervise_gh.py`, `ghstatus.py` and `ghdash.py`.
   `gh_issues.py` stays in the root, because `review.py` and `seed.py` import it on both hosts. The systemd units
   start the new paths: run `systemd/install.sh <project>` again after the pull.
+- The finished plans are in `docs/archive/` (2026-12-10): `backends-plan.md` (complete) and
+  `introspection-plan.md` (partly complete). `docs/` now holds only the current docs. A test checks that each
+  path to this repo's own docs still exists.

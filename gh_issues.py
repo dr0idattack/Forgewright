@@ -1,7 +1,7 @@
 """GitHub Issues backend: `gh` wrapper for issues and the `fx:*` label state machine.
 
 Pure state functions are at the bottom and unit-tested in test_gh_issues.py.
-See docs/backends-plan.md (step 2)."""
+See docs/archive/backends-plan.md (step 2)."""
 from __future__ import annotations
 
 import json
@@ -155,7 +155,7 @@ def transition(issue: Issue, new_state: str) -> tuple[list[str], list[str]]:
 
 
 # ---- tracker: GitHub Issues in the Linear issue shape review.py reads ----
-# docs/backends-plan.md step 2. Keys are "<PREFIX>-<number>" (e.g. DR-59); a key is also the issue id.
+# docs/archive/backends-plan.md step 2. Keys are "<PREFIX>-<number>" (e.g. DR-59); a key is also the issue id.
 
 FACTORY_MARK = "<!-- factory -->"
 BACKLOG = {"fx:backlog", "fx:paused"}

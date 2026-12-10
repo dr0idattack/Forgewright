@@ -1,4 +1,4 @@
-"""Plan stage and Claude plan review for GitHub projects (docs/backends-plan.md step 5)."""
+"""Plan stage and Claude plan review for GitHub projects (docs/archive/backends-plan.md step 5)."""
 import unittest
 from unittest import mock
 

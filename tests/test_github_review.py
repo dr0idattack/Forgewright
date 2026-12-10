@@ -1,4 +1,4 @@
-"""Review and merge for GitHub projects (docs/backends-plan.md step 6)."""
+"""Review and merge for GitHub projects (docs/archive/backends-plan.md step 6)."""
 import unittest
 from unittest import mock
 

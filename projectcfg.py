@@ -1,4 +1,4 @@
-"""Per-project settings from `projects/<project>.toml` (docs/backends-plan.md, step 1).
+"""Per-project settings from `projects/<project>.toml` (docs/archive/backends-plan.md, step 1).
 
 `FACTORY_PROJECT` picks the project (default "Appone"). A setting is looked up in order:
   1. the env var (FACTORY_<KEY>, or the name given),
