@@ -3310,7 +3310,10 @@ class LinuxboxThinkingTests(unittest.TestCase):
             sent.update(json.loads(req.data))
             return Reply(b'{"choices":[{"message":{"content":"ok"}}]}')
 
-        with mock.patch.object(_review.urllib.request, "urlopen", fake_urlopen):
+        box = _review.localcfg.BOX  # not this machine's OpenCode config: its provider may have another name
+        cfg = {"provider": {box: {"options": {"baseURL": "http://127.0.0.1:1/v1"}, "models": {}}}}
+        with mock.patch.object(_review.urllib.request, "urlopen", fake_urlopen), \
+                mock.patch.object(_review, "opencode_config", return_value=cfg):
             self.assertEqual(_real_ask_linuxbox("t", "d"), "ok")
         self.assertEqual(sent["chat_template_kwargs"], {"enable_thinking": False})
 

@@ -1,11 +1,15 @@
 """Personal settings. An env var wins, then `factory.local.env` (KEY=VALUE lines, gitignored, next to this file)."""
 import os
 
-_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "factory.local.env")
+# FORGEWRIGHT_LOCAL_ENV names another file; empty means none (tests set it empty, so an install's settings do not
+# change test results).
+_FILE = os.environ.get("FORGEWRIGHT_LOCAL_ENV", os.path.join(os.path.dirname(os.path.abspath(__file__)), "factory.local.env"))
 
 
 def _read():
     out = {}
+    if not _FILE:
+        return out
     try:
         for line in open(_FILE):
             line = line.strip()

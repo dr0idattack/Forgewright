@@ -33,3 +33,19 @@ class InstallNames(unittest.TestCase):
         self.assertEqual(out[6], "ShopApp.xcodeproj/")
         self.assertIn("True", out)  # shop-x is an agent tmp dir
         self.assertEqual(out[-1], "^Shop")
+
+
+class LocalEnvFile(unittest.TestCase):
+    """FORGEWRIGHT_LOCAL_ENV names the settings file; empty means none. Tests set it empty (conftest), so an
+    install's real factory.local.env does not change test results (2026-12-12: 41 tests failed on a real install)."""
+
+    def test_file_is_read_from_the_named_path(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+            f.write("FACTORY_PRIMARY=Shop\n")
+        out = InstallNames.run_with(self, {"FORGEWRIGHT_LOCAL_ENV": f.name})
+        os.unlink(f.name)
+        self.assertEqual(out[0], "Shop")
+
+    def test_tests_ignore_the_install_file(self):
+        self.assertEqual(os.environ.get("FORGEWRIGHT_LOCAL_ENV"), "")

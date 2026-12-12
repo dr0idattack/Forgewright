@@ -82,6 +82,17 @@ learning from failures?"). Make the factory better at its next cards:
 Report in 2-4 lines: the fail rate, the new or changed lessons and what you enforced in code."""
 
 
+
+def pid_alive(pid):
+    """True while the process runs. os.kill(pid, 0) works on Linux and macOS (macOS has no /proc)."""
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
 def retro_due(seen, now):
     if now - seen.get("retro", 0) < RETRO_EVERY:
         return False
@@ -138,7 +149,7 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
             stage = next(s for s in ("fx:plan", "fx:building", "fx:review") if s in lb)
             problems.append(f"{name} sits in {stage} untouched {int(age // 3600)} h with no live builder")
     for key, job in (("oc", st.get("oc")), ("cl", st.get("cl")), ("agy", st.get("agy"))):
-        if job and job.get("pid") and not pass_running and not os.path.exists(f"/proc/{job['pid']}"):
+        if job and job.get("pid") and not pass_running and not pid_alive(job['pid']):
             try:  # its log's last write is about when it ended; no log: no grace
                 if now - os.path.getmtime(job.get("log") or "") < DEAD_GRACE:
                     continue
