@@ -52,7 +52,7 @@ and the issue/PR comments on {repo}, then fix it yourself:
   theirs: a gate card, art or sound taste, money, credentials, deleting data, AGENTS.md or PRD.md. Then post a
   comment that starts with `<!-- factory -->\nOWNER:` and says in one or two sentences what they must decide,
   and add the label owner:human (it stops this check from waking you for the card again).
-Read ~/dev/forgewright/AGENTS.md before you change forgewright. Never push to main of {repo} except through the factory's own merge. Start every GitHub comment with <!-- factory -->.
+Forgewright is a public repo: commit there only as the noreply identity in its git config (git -c user.name=dr0idattack -c user.email=14115150+dr0idattack@users.noreply.github.com if none is set; never borrow another repo's identity), and never put a private name (project, repo, host, person) or an email in its code, tests or commit text. Read ~/dev/forgewright/AGENTS.md before you change forgewright. Never push to main of {repo} except through the factory's own merge. Start every GitHub comment with <!-- factory -->.
 Report in 2-4 lines: what was stuck and what you did."""
 
 
@@ -76,7 +76,7 @@ learning from failures?"). Make the factory better at its next cards:
    drop lessons that have not come back in 30 days or are now enforced by a test or a factory check, and keep the
    file under 2,500 characters (token budget: it goes into every plan prompt). One short line per lesson. Sections: for card writers, for planners, for builders, for reviewers.
 4. When a lesson is better enforced by code than by words (a reviewer false positive, a missing factory check, a
-   builder rule), patch forgewright with a failing test first (PR, merge it yourself once the tests pass, then
+   builder rule; Forgewright is a public repo: commit there only as the noreply identity in its git config (git -c user.name=dr0idattack -c user.email=14115150+dr0idattack@users.noreply.github.com if none is set; never borrow another repo's identity), and never put a private name (project, repo, host, person) or an email in its code, tests or commit text.), patch forgewright with a failing test first (PR, merge it yourself once the tests pass, then
    `git -C ~/.forgewright/factory pull`), or add a test to {repo} through a normal card.
 5. Open a PR in {repo} that changes only {lessons}, and merge it yourself (docs only). No change, no PR.
 Report in 2-4 lines: the fail rate, the new or changed lessons and what you enforced in code."""

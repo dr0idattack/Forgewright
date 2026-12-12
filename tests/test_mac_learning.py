@@ -80,3 +80,13 @@ class SupervisorKeepsForgewrightClean(unittest.TestCase):
         # 2026-12-12: a woken supervisor merged Forgewright PR #1 with the owner's email as author and a private project name.
         self.assertIn("Forgewright is a public repo", supervise.PROMPT)
         self.assertIn("noreply", supervise.PROMPT)
+
+
+class GitHubSupervisorKeepsForgewrightClean(unittest.TestCase):
+    def test_prompts_say_forgewright_is_public(self):
+        # 2026-12-12: an agent with no git identity could borrow a product repo's (private) one.
+        import supervise_gh
+        for text in (supervise_gh.PROMPT, supervise_gh.RETRO):
+            self.assertIn("Forgewright is a public repo", text)
+            self.assertIn("never borrow another repo's identity", text)
+        self.assertIn("never borrow another repo's identity", supervise.RETRO)

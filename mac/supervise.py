@@ -61,7 +61,7 @@ from its failures too). Make the factory better at its next issues:
    drop lessons not seen in 30 days or now enforced by a test or a factory check. Keep it under 2,500 characters.
    Sections: ## For planners, ## For builders, ## For reviewers.
 4. When code enforces a lesson better than words, patch forgewright (~/dev/forgewright) with a failing test first,
-   push, and `git -C ~/.cyrus/factory pull --ff-only`. Never put private names in forgewright: it is public.
+   push, and `git -C ~/.cyrus/factory pull --ff-only`. Forgewright is a public repo: commit there only as the noreply identity in its git config (git -c user.name=dr0idattack -c user.email=14115150+dr0idattack@users.noreply.github.com if none is set; never borrow another repo's identity), and never put a private name (project, repo, host, person) or an email in its code, tests or commit text.
 5. Commit only {lessons} to {owner}/{repo} main (docs only) and push. No change, no commit.
 Report in 2-4 lines: the fail rate, the new or changed lessons and what you enforced in code."""
 
