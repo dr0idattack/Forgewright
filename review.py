@@ -1892,7 +1892,8 @@ The PR body (the author's report):
 
 The repository is checked out at the PR head in the current folder. Get the change with
 `git diff origin/main...HEAD`. Read AGENTS.md for the project rules.
-
+{lessons_text(("reviewer",), "Lessons from earlier reviews in this project. Check each one that fits this PR, and do "
+                             "not repeat a finding that a lesson calls a false positive.")}
 Check: every acceptance criterion (met or not, with evidence from the diff or files);
 bugs; missing or weak tests; AGENTS.md rule breaks (GameCore imports, "peg" in player
 text, simulator rules, test claims with no run behind them); files the PR must not add.

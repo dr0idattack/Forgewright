@@ -37,11 +37,51 @@ WORKDIR = os.path.expanduser(f"~/dev/{localcfg.APP.lower()}")
 CYRUS_LOG = os.path.expanduser("~/.cyrus/cyrus.log")
 WORKTREES = os.path.expanduser("~/.cyrus/worktrees")
 
-PROMPT = """You are the factory supervisor, started fresh by supervise.py because a cheap check found these problems:
+_PROMPT = """You are the factory supervisor, started fresh by supervise.py because a cheap check found these problems:
 
 {problems}
 
-Supervise the factory and keep work flowing. Find the root cause in ~/.cyrus/factory/review.log, state.json and ~/.cyrus/cyrus.log, then fix it yourself: repair red main, do or restart dead fix rounds, merge review-passed PRs once main is green, and patch review.py (source in ~/dev/forgewright, deploy with git pull into ~/.cyrus/factory) with a failing test first in test_review.py when the factory has a gap. For a needs-owner art PR, build a small pose sheet (300 px per pose), check facing (enemies face left) and limbs, and send a targeted Linear round (@examplefactory [agent=claude] [model=opus] Round N for PR #X ...) for real faults; leave merging art to the owner. Ask the owner only for money/StoreKit paths, AGENTS.md/CLAUDE.md, or data loss. Read your memory index first, and ~/dev/forgewright/AGENTS.md (the factory's rules and lessons) before you change the factory. Start every PR comment with <!-- factory -->. Report in 2-4 lines: what was stuck and what you did."""
+Supervise the factory and keep work flowing. Find the root cause in ~/.cyrus/factory/review.log, state.json and ~/.cyrus/cyrus.log, then fix it yourself: repair red main, do or restart dead fix rounds, merge review-passed PRs once main is green, and patch review.py (source in ~/dev/forgewright, deploy with git pull into ~/.cyrus/factory) with a failing test first in test_review.py when the factory has a gap. For a needs-owner art PR, build a small pose sheet (300 px per pose), check facing (enemies face left) and limbs, and send a targeted Linear round (@{bot} [agent=claude] [model=opus] Round N for PR #X ...) for real faults; leave merging art to the owner. Ask the owner only for money/StoreKit paths, AGENTS.md/CLAUDE.md, or data loss. Read your memory index first, and ~/dev/forgewright/AGENTS.md (the factory's rules and lessons) before you change the factory. Start every PR comment with <!-- factory -->. Report in 2-4 lines: what was stuck and what you did."""
+PROMPT = _PROMPT.replace("{bot}", localcfg.BOT)  # the install's tracker handle; {problems} stays to format
+
+RETRO_EVERY = 24 * 3600
+LESSONS = get("FACTORY_LESSONS_FILE", "")  # e.g. docs/lessons.md in each lane's repo; empty turns the retro off
+RETRO = """You are the {repo} factory's daily retro, started by supervise.py (owner 2026-12-12: the Mac factory learns
+from its failures too). Make the factory better at its next issues:
+
+1. Read {lessons} in {owner}/{repo} (main). Read the review comments of the last 24 hours that start with
+   `**Adversarial review` and contain `: FAIL` (`gh pr list --repo {owner}/{repo} --state all`), and the fix rounds
+   and lane moves in ~/.cyrus/factory/{log}. {trend}
+   Score of each lessons version (the A/B test on real reviews):
+{scores}
+   If it says WORSE, revert the last change to {lessons} first, then make a smaller change.
+2. Group the findings by cause. A cause seen on two or more issues, or one that cost three or more review rounds,
+   is a lesson. Skip one-off bugs.
+3. Update {lessons}: one short line per lesson with the guard and the PR numbers as evidence. Merge duplicates,
+   drop lessons not seen in 30 days or now enforced by a test or a factory check. Keep it under 2,500 characters.
+   Sections: ## For planners, ## For builders, ## For reviewers.
+4. When code enforces a lesson better than words, patch forgewright (~/dev/forgewright) with a failing test first,
+   push, and `git -C ~/.cyrus/factory pull --ff-only`. Never put private names in forgewright: it is public.
+5. Commit only {lessons} to {owner}/{repo} main (docs only) and push. No change, no commit.
+Report in 2-4 lines: the fail rate, the new or changed lessons and what you enforced in code."""
+
+
+def retro_lane(repos, lessons, seen, now):
+    """The next lane whose daily retro is due (one a pass, so one claude run at a time), or None."""
+    if not lessons:
+        return None
+    for repo in repos:
+        last = seen.get("retro:" + repo)
+        if last is None or now - last >= RETRO_EVERY:
+            seen["retro:" + repo] = now
+            return repo
+    return None
+
+
+def retro_prompt(repo, state_file, lessons, trend, scores):
+    log = state_file.replace("state", "review", 1).replace(".json", ".log")
+    return RETRO.format(repo=repo, owner=OWNER, lessons=lessons, log=log, trend=trend, scores=scores)
+
 
 
 def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=()):
@@ -240,17 +280,41 @@ def main():
     except (OSError, ValueError):
         seen = {}
     fresh = new_problems(problems, seen, now)
+    lane = None if fresh else retro_lane(REPOS, LESSONS, seen, now)
     json.dump(seen, open(SEEN, "w"))
+    if lane:
+        return run_retro(lane, now)
     if not fresh:
         return
     stamp = time.strftime("%m-%d %H:%M")
     with open(LOG, "a") as log:
         log.write(f"{stamp} woke for: {'; '.join(fresh)}\n")
-    args, stdin = head.command(get("FACTORY_HEAD", "claude"), PROMPT.format(problems="\n".join(f"- {p}" for p in fresh)),
+    args, stdin = head.command(get("FACTORY_HEAD", "claude"), PROMPT.format(problems="\n".join(f"- {p}" for p in fresh), bot=localcfg.BOT),
                                "opus", ["--permission-mode", "bypassPermissions"], write=True, claude=CLAUDE)
     r = subprocess.run(args, input=stdin, capture_output=True, text=True, cwd=WORKDIR, timeout=3600)
     with open(LOG, "a") as log:
         log.write(f"{time.strftime('%m-%d %H:%M')} report: {(r.stdout or r.stderr).strip()[-1500:]}\n")
+
+
+def run_retro(repo, now):
+    """Wake Claude for one lane's daily retro, with the fail-rate trend and the lessons scores from its state."""
+    sys.path.insert(0, os.path.join(HERE, "github"))
+    import ghstatus
+    state_file = REPOS[repo]
+    try:
+        st = json.load(open(os.path.join(HERE, state_file)))
+    except (OSError, ValueError):
+        st = {}
+    rows = st.get("reviews") or []
+    trend = ghstatus.trend_line(ghstatus.review_trend(rows, now))
+    scores = ghstatus.score_lines(ghstatus.lessons_scores(rows, st.get("runs") or []), rows)
+    with open(LOG, "a") as log:
+        log.write(f"{time.strftime('%m-%d %H:%M')} daily retro: {repo}\n")
+    args, stdin = head.command(get("FACTORY_HEAD", "claude"), retro_prompt(repo, state_file, LESSONS, trend, scores),
+                               "opus", ["--permission-mode", "bypassPermissions"], write=True, claude=CLAUDE)
+    r = subprocess.run(args, input=stdin, capture_output=True, text=True, cwd=WORKDIR, timeout=3600)
+    with open(LOG, "a") as log:
+        log.write(f"{time.strftime('%m-%d %H:%M')} retro: {(r.stdout or r.stderr).strip()[-1500:]}\n")
 
 
 if __name__ == "__main__":

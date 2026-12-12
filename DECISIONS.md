@@ -489,3 +489,11 @@ factory.local.env or env (FACTORY_NAME, FACTORY_BOT_LOGIN, FACTORY_PRIMARY, FACT
 FACTORY_TMP_PREFIXES, FACTORY_LINEAR_OWNER_KEYCHAIN, FACTORY_SUPERVISE_REPOS). The defaults are the old placeholders,
 so tests and a fresh install see no change. Per-project test hints moved to FACTORY_TARGETED_TESTS / targeted_tests.
 Test: tests/test_install_names.py.
+
+## 2026-12-12: the Mac (Linear) lanes learn too
+
+Owner: turn on self-improving for the Mac factory. The Linear review prompt now gets the "For reviewers" lessons,
+and mac/supervise.py runs a daily retro per lane (one lane a pass, only when no problem is waiting). The lessons
+file comes from FACTORY_LESSONS_FILE (each lane's plist and the supervise plist); empty turns it off. Verdicts
+already keep the lessons version, so the A/B score works for Linear lanes. Builders are Cyrus sessions, so each
+product repo's AGENTS.md tells them to read the lessons file. Tests: tests/test_mac_learning.py.
