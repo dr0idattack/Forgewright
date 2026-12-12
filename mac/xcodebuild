@@ -9,6 +9,16 @@
 real="${REAL_XCODEBUILD:-/usr/bin/xcodebuild}"
 lock="${XCODE_LOCK_FILE:-/tmp/mac-xcode.lock}"
 
+# Agents never build, test or run on a physical iPhone (owner rule). Archives use generic/platform=iOS and pass.
+# A physical UDID is 8-16 hex digits; simulator UDIDs are 8-4-4-4-12. FACTORY_PHONE_OK=1 is for the owner's tools.
+if [ "$FACTORY_PHONE_OK" != "1" ]; then
+  for arg in "$@"; do
+    if printf '%s' "$arg" | grep -Eq '(^|[,=])id=[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}($|,)|platform=iOS,'; then
+      echo "xcodebuild: refused: agents never build, test or run on a physical device. Use the test simulator." >&2
+      exit 3
+    fi
+  done
+fi
 if [ -n "$XCODE_LOCK_HELD" ]; then
   exec "$real" "$@"
 fi

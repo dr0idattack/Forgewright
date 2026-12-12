@@ -517,3 +517,14 @@ The night stop (and a host switch) pauses both the factory and its supervisor. O
 "untouched 15 h" and woke Claude before the factory's first pass could move them. The GitHub supervisor marks the
 first tick after a gap of an hour or more as the resume time and counts stuck ages from it.
 Test: tests/test_supervise_gh.py (test_paused_factory_hours_do_not_count_as_stuck).
+
+## 2026-12-12: agents never touch a physical device
+
+A builder checking audio ran `xcrun devicectl ... process launch` on the owner's unlocked phone. Guards:
+- mac/xcrun (new wrapper) refuses `xcrun devicectl device ...`; mac/xcodebuild refuses a physical destination
+  (8-16 hex UDID, or `platform=iOS,`). Simulators and `generic/platform=iOS` archives pass. FACTORY_PHONE_OK=1
+  is for the owner's own tools only. Install both as symlinks in ~/.local/bin, ahead of /usr/bin.
+- .factory/ISSUE.md tells every builder the rule.
+- mac/iphone_install.py (hourly Debug installs on the owner's phone) is removed: phones take store or beta builds only.
+An issue that needs a real-device check goes to the owner, never to an agent.
+Tests: tests/test_physical_device_guard.py.

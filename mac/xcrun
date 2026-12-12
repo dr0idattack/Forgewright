@@ -1,0 +1,11 @@
+#!/bin/sh
+# xcrun wrapper: agents never touch a physical iPhone (owner rule: real devices take store or beta builds only).
+# Refuses `xcrun devicectl device ...` (install, launch, files, ...). `devicectl list` and simctl pass.
+# The owner's own tools may set FACTORY_PHONE_OK=1.
+# Install: ln -s ~/dev/forgewright/mac/xcrun ~/.local/bin/xcrun (before /usr/bin in PATH).
+real="${REAL_XCRUN:-/usr/bin/xcrun}"
+if [ "$1" = "devicectl" ] && [ "$2" = "device" ] && [ "$FACTORY_PHONE_OK" != "1" ]; then
+  echo "xcrun: refused: agents never install, launch or run anything on a physical device. Use the test simulator." >&2
+  exit 3
+fi
+exec "$real" "$@"

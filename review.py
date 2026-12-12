@@ -2701,7 +2701,9 @@ def issue_markdown(i, lessons=""):
     notes = sorted((i.get("comments") or {}).get("nodes", []), key=lambda c: c["createdAt"])
     md = [f"# {i['identifier']}: {i['title']}", "",
           "This file is your full copy of the Linear issue. Do not contact Linear; you have no access. "
-          "The factory posts your final answer and your PR to the issue. Git and gh are fine.", "",
+          "The factory posts your final answer and your PR to the issue. Git and gh are fine. "
+          "Never install, launch, record or test anything on a physical device: real phones and tablets belong to "
+          "the owner and take store or beta builds only. Use the test simulator.", "",
           "## Description", "", desc.strip(), ""]
     if notes:
         md += ["## Comments (oldest first)", ""]

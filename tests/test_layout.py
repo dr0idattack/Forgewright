@@ -4,7 +4,7 @@ import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MAC = ("supervise.py", "status.py", "asc.py", "iphone_install.py", "cost.py", "xcodebuild")
+MAC = ("supervise.py", "status.py", "asc.py", "cost.py", "xcodebuild", "xcrun")
 
 
 GITHUB = ("supervise_gh.py", "ghstatus.py", "ghdash.py")
@@ -18,7 +18,7 @@ class MacFolder(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(ROOT, "bin")))
 
     def test_each_mac_script_starts_from_its_own_path(self):  # launchd runs them as python3 mac/<file>
-        for f in ("supervise", "status", "asc", "iphone_install", "cost"):
+        for f in ("supervise", "status", "asc", "cost"):
             path = os.path.join(ROOT, "mac", f + ".py")  # like `python3 mac/<file>`: its own folder is on the path
             code = f"import runpy, sys; sys.path.insert(0, {os.path.dirname(path)!r}); runpy.run_path({path!r}, run_name='x')"
             r = subprocess.run([sys.executable, "-c", code], cwd="/", capture_output=True, text=True,
