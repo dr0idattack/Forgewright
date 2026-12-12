@@ -32,6 +32,7 @@ LOOP_DEAD = 30 * 60          # review.log and state untouched: the factory loop 
 CLAUDE_FIRST = 60 * 60       # Claude gets an hour on a needs-owner card before the owner is pushed
 REWAKE = 3 * 3600            # the same problem wakes Claude at most this often
 OWNER_REPUSH = 6 * 3600
+PAUSED = 3600               # no tick for this long: the factory was paused (night stop, host switch)
 LANE_JOB = {"owner:local": "oc", "owner:claude": "cl", "owner:agy": "agy"}
 CLAUDE = os.path.expanduser("~/.local/bin/claude")
 
@@ -100,6 +101,14 @@ def retro_due(seen, now):
     return True
 
 
+def resumed_at(seen, now):
+    """When the factory last resumed: the first tick after a gap of PAUSED or more. Paused hours are not stuck hours."""
+    if now - seen.get("tick", 0) >= PAUSED:
+        seen["resumed"] = now
+    seen["tick"] = now
+    return seen["resumed"]
+
+
 def epoch(stamp):
     return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
 
@@ -114,10 +123,12 @@ def deps_open(i, open_numbers):
     return [int(n) for n in re.findall(r"#(\d+)", m.group(1))] if m else []
 
 
-def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=False, closed=None):
+def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=False, closed=None, resumed=0):
     """(problems for Claude, holdups for the owner). issues: gh issue list JSON (number,title,labels,updatedAt,body).
     closed: {number: closedAt epoch} of recently closed issues; a ready card waits from when its last dependency closed.
-    pass_running: a review.py pass holds the lock right now; it collects a builder that just ended (Dec 7)."""
+    pass_running: a review.py pass holds the lock right now; it collects a builder that just ended (Dec 7).
+    resumed: when the factory last resumed; stuck ages count from it (a night stop woke Claude for 4 cards, Dec 12)."""
+    log_age = min(log_age, now - resumed)
     problems, owner = [], []
     open_numbers = {i["number"] for i in issues}
     # A lane that moved a card of its own in the last READY_STUCK is working: its ready cards are queued, not stuck.
@@ -142,10 +153,10 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
                 problems.append(f"{name} is fx:needs-owner: decide it if it is not truly the owner's")
             continue
         job = next((LANE_JOB[x] for x in lb if x in LANE_JOB), None)
-        ready_age = min([age] + [now - (closed or {})[d] for d in deps_open(i, open_numbers) if d in (closed or {})])
+        ready_age = min([age, now - resumed] + [now - (closed or {})[d] for d in deps_open(i, open_numbers) if d in (closed or {})])
         if "fx:ready" in lb and not blocked and job and not st.get(job) and job not in working and ready_age >= READY_STUCK:
             problems.append(f"{name} is fx:ready, its lane ({job}) is idle, untouched {int(ready_age // 60)} min")
-        elif any(s in lb for s in ("fx:plan", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live and age >= STAGE_STUCK:
+        elif any(s in lb for s in ("fx:plan", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live and min(age, now - resumed) >= STAGE_STUCK:
             stage = next(s for s in ("fx:plan", "fx:building", "fx:review") if s in lb)
             problems.append(f"{name} sits in {stage} untouched {int(age // 3600)} h with no live builder")
     for key, job in (("oc", st.get("oc")), ("cl", st.get("cl")), ("agy", st.get("agy"))):
@@ -242,13 +253,14 @@ def main(project):
         if r.returncode == 0 else {}
     times = [os.path.getmtime(f) for f in (os.path.join(home, "review.log"), state_path) if os.path.exists(f)]
     log_age = now - max(times) if times else float("inf")
-    problems, owner = find_problems(issues, st, live_keys(), log_age, now, cfg.get("key_prefix") or "DR",
-                                    pass_running=pass_running(home, project), closed=closed)
     seen_path = os.path.join(home, "supervise-seen.json")
     try:
         seen = json.load(open(seen_path))
     except (OSError, ValueError):
         seen = {}
+    problems, owner = find_problems(issues, st, live_keys(), log_age, now, cfg.get("key_prefix") or "DR",
+                                    pass_running=pass_running(home, project), closed=closed,
+                                    resumed=resumed_at(seen, now))
     pushed = owner_push(owner, seen, now, brand, repo)
     fresh = new_problems(problems, seen, now)
     lessons = cfg.get("lessons_file")

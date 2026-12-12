@@ -91,6 +91,20 @@ class FindProblems(unittest.TestCase):
                                {}, set(), 0, NOW)
         self.assertEqual(o, [])
 
+    def test_paused_factory_hours_do_not_count_as_stuck(self):
+        # the night stop pauses the factory and this check; on resume every card in a stage looked stuck for 15 h
+        cards = [iss(477, ["fx:review", "owner:claude"], 900), iss(478, ["fx:ready", "owner:local"], 900)]
+        p, _ = s.find_problems(cards, {}, set(), 15 * 3600, NOW, resumed=NOW - 60)
+        self.assertEqual(p, [])
+        p, _ = s.find_problems(cards, {}, set(), 15 * 3600, NOW, resumed=NOW - s.STAGE_STUCK)
+        self.assertTrue(any("#477" in x for x in p) and any("#478" in x for x in p) and any("dead" in x for x in p))
+
+    def test_resume_is_the_first_tick_after_a_gap(self):
+        seen = {}
+        self.assertEqual(s.resumed_at(seen, NOW), NOW)  # first run: no history, give the factory a grace
+        self.assertEqual(s.resumed_at(seen, NOW + 900), NOW)  # regular 15 min ticks keep it
+        self.assertEqual(s.resumed_at(seen, NOW + 900 + s.PAUSED), NOW + 900 + s.PAUSED)
+
     def test_dead_lane_process_and_dead_loop(self):
         p, _ = s.find_problems([], {"oc": {"pid": 999999999, "key": "DR-9"}}, set(), 3600, NOW)
         self.assertTrue(any("DR-9" in x for x in p))

@@ -511,3 +511,9 @@ Tests: tests/test_mac_learning.py (BuilderLessonsInIssueFile, MainGateStatus).
 The Mac supervisor runs /usr/bin/python3 (3.9). Its daily retro imports github/ghstatus.py, whose top-level
 `import tomllib` (3.11+) crashed every retro tick. Any module the Mac jobs import makes tomllib optional, as
 projectcfg.py does. Test: tests/test_supervise.py (RetroImportTests).
+
+## 2026-12-12: Paused hours are not stuck hours
+The night stop (and a host switch) pauses both the factory and its supervisor. On resume, every card in a stage was
+"untouched 15 h" and woke Claude before the factory's first pass could move them. The GitHub supervisor marks the
+first tick after a gap of an hour or more as the resume time and counts stuck ages from it.
+Test: tests/test_supervise_gh.py (test_paused_factory_hours_do_not_count_as_stuck).
