@@ -110,7 +110,7 @@ def render(s, projects, token, message):
     if learn:
         lessons = (f'Lessons file: <code>{e(learn["lessons_file"])}</code> (the daily retro updates it).'
                    if learn.get("lessons_file") else "No lessons file: set <code>lessons_file</code> in the project file.")
-        out.append(f'<h2>Learning</h2><p>{e(learn.get("trend"))}</p><p>{lessons}</p>')
+        out.append(f'<h2>Learning</h2><p>{e(learn.get("trend"))}</p><div class="why">{e(learn.get("scores"))}</div><p>{lessons}</p>')
     if s["alarms"]:
         out.append("<h2>Alarms</h2>" + table(["Alarm"], [[e(a["key"])] for a in s["alarms"]]))
     out.append(f'<h2>Log</h2><pre>{e(chr(10).join(s["log"][-40:]))}</pre></main>')

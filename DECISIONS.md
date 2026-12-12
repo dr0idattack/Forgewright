@@ -469,3 +469,7 @@ appthree #141 changed only WAVs and a Python script, but the pre-check failed it
 - The learning loop closes (2026-12-12). The retro already wrote lessons for 4 roles, but only the planner read
   them. Now the builder gets "For builders" and the reviewer gets "For reviewers". Each review verdict is kept
   for 4 weeks; the weekly fail rate goes to the retro prompt and the dashboard, so we can see if lessons work.
+- Lessons get an A/B score (2026-12-12). A fail rate alone cannot say which lessons change helped. Each verdict
+  now keeps the lessons file's git hash; ghstatus scores each version (first-try pass %, review rounds) and
+  compares the newest with the one before after 5 finished issues each. "Worse" tells the retro to revert.
+  Real reviews are the benchmark: no extra model runs, no cost.

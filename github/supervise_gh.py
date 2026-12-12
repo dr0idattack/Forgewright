@@ -63,6 +63,10 @@ learning from failures?"). Make the factory better at its next cards:
    `**Adversarial review` and contain `: FAIL`, the plan-review notes, and the cards that changed lane
    (local -> antigravity -> claude) in {home}/review.log. {trend} If the rate did not go down, find which
    lessons did not work and make them sharper, or enforce them in code (step 4).
+   Score of each lessons version (the A/B test on real reviews):
+{scores}
+   If it says WORSE, revert the last change to {lessons} first (git revert of that commit, in the PR of step 5),
+   then make a smaller change.
 2. Group the findings by cause. A cause seen on two or more cards, or one that cost three or more review rounds,
    is a lesson. Skip one-off bugs.
 3. Update {lessons}: one line per lesson with the guard to apply and the PR numbers as evidence. Merge duplicates,
@@ -244,7 +248,9 @@ def main(project):
         log.write(f"{stamp} daily retro\n")
         log.flush()
         trend = ghstatus.trend_line(ghstatus.review_trend(st.get("reviews") or [], now))
-        r = wake(cfg, RETRO.format(project=project, home=home, repo=repo, lessons=lessons, trend=trend), project)
+        scores = ghstatus.score_lines(ghstatus.lessons_scores(st.get("reviews") or []))
+        r = wake(cfg, RETRO.format(project=project, home=home, repo=repo, lessons=lessons, trend=trend,
+                                   scores=scores), project)
         log.write(f"{time.strftime('%m-%d %H:%M')} retro: {(r.stdout or r.stderr).strip()[-1500:]}\n")
         return 0
     if not fresh:

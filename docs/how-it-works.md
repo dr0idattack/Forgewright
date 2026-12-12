@@ -143,6 +143,12 @@ failed reviews:
    a card for the product.
 6. **Measure.** If the fail rate did not go down, the retro makes the lessons sharper. The dashboard shows the
    same fail rate.
+7. **Score each version (A/B test).** Each verdict also keeps the version of the lessons file (its git hash).
+   An issue counts under the version that was live at its first review. For each version the factory shows:
+   issues, the share that passed the first review, and the average review rounds until the pass. When the
+   newest and the version before each have 5 finished issues, it compares them. If the newest is worse, the
+   retro must revert that lessons change. Tests in `tests/test_learning.py` (ScoreMath) check the math against
+   a hand-worked case and a second, plain implementation on random data.
 
 ## 1. One pass (`review.py main()`)
 

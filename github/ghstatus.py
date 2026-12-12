@@ -391,6 +391,53 @@ def trend_line(t):
     return f"Review fail rate: this week {show(t['this_week'])}, last week {show(t['last_week'])}."
 
 
+MIN_ISSUES = 5  # finished issues a lessons version needs before it is compared
+
+
+def lessons_scores(rows):
+    """For each lessons version, in the order it went live: the issues whose first review ran under it and that
+    passed by now, the share that passed the first review, and the average review rounds until the pass."""
+    by_key = {}
+    for r in sorted(rows, key=lambda r: r[0]):
+        by_key.setdefault(r[1], []).append(r)
+    versions = {}
+    for got in by_key.values():
+        verdicts = [r[2] for r in got]
+        if "pass" not in verdicts:
+            continue  # still open: no score yet
+        version = (got[0][3] if len(got[0]) > 3 else "") or "unknown"
+        versions.setdefault(version, (got[0][0], []))[1].append(verdicts.index("pass") + 1)
+    out = []
+    for version, (_, rounds) in sorted(versions.items(), key=lambda kv: kv[1][0]):
+        out.append({"version": version, "issues": len(rounds), "first_try": round(100 * rounds.count(1) / len(rounds)),
+                    "rounds": round(sum(rounds) / len(rounds), 1)})
+    return out
+
+
+def lessons_verdict(scores):
+    """The newest lessons version against the one before: better, worse, same or too early."""
+    ready = [s for s in scores if s["issues"] >= MIN_ISSUES]
+    if len(scores) < 2 or len(ready) < 2 or ready[-1] is not scores[-1]:
+        return "too early"
+    new, old = ready[-1], ready[-2]
+    a, b = (new["first_try"], -new["rounds"]), (old["first_try"], -old["rounds"])
+    return "better" if a > b else "worse" if a < b else "same"
+
+
+VERDICT_TEXT = {
+    "better": "The newest lessons are better than the version before.",
+    "worse": "The newest lessons are WORSE than the version before: revert the last lessons change.",
+    "same": "The newest lessons score the same as the version before.",
+    "too early": f"Too early to compare: each lessons version needs {MIN_ISSUES} finished issues.",
+}
+
+
+def score_lines(scores):
+    lines = [f"Lessons {s['version']}: {s['issues']} issues, {s['first_try']}% passed the first review, "
+             f"{s['rounds']} review rounds on average." for s in scores[-3:]]
+    return "\n".join(lines + [VERDICT_TEXT[lessons_verdict(scores)]])
+
+
 def snapshot(project):
     now = time.time()
     cfg = project_file(project)
@@ -418,6 +465,7 @@ def snapshot(project):
         "issues": iss,
         "prs": prs(repo),
         "learning": {"trend": trend_line(review_trend(st.get("reviews") or [], now)),
+                     "scores": score_lines(lessons_scores(st.get("reviews") or [])),
                      "lessons_file": cfg.get("lessons_file") or ""},
         "alarms": [{"key": k, "at": v} for k, v in sorted((st.get("alarmed") or {}).items(), key=lambda kv: -kv[1])][:10],
         "log": [l for l in log if not re.match(r"^\s*$", l)],

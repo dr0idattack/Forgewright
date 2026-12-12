@@ -61,7 +61,7 @@ class Trend(unittest.TestCase):
         st = {"reviews": [[NOW - 40 * DAY, "DR-0", "fail"]]}
         r.record_review(st, "DR-1", "fail", NOW)
         r.record_review(st, "DR-1", "error", NOW)  # no verdict: not counted
-        self.assertEqual(st["reviews"], [[NOW, "DR-1", "fail"]])
+        self.assertEqual(st["reviews"], [[NOW, "DR-1", "fail", ""]])
 
     def test_weekly_fail_rate(self):
         rows = [[NOW - 1 * DAY, "A", "fail"], [NOW - 2 * DAY, "A", "pass"], [NOW - 3 * DAY, "B", "pass"],
@@ -85,9 +85,128 @@ class Trend(unittest.TestCase):
 
     def test_retro_prompt_gets_the_trend(self):
         self.assertIn("{trend}", s.RETRO)
-        text = s.RETRO.format(project="p", home="h", repo="r", lessons="docs/lessons.md", trend="TREND-LINE")
+        text = s.RETRO.format(project="p", home="h", repo="r", lessons="docs/lessons.md", trend="TREND-LINE", scores="S")
         self.assertIn("TREND-LINE", text)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LessonsVersions(unittest.TestCase):
+    def test_each_verdict_carries_the_lessons_version(self):
+        r = load_review("demogame")
+        st = {}
+        r.record_review(st, "DR-1", "fail", NOW, "abc1234")
+        self.assertEqual(st["reviews"], [[NOW, "DR-1", "fail", "abc1234"]])
+
+    def test_lessons_version_is_the_blob_hash_or_empty(self):
+        r = load_review("demogame")
+        out = mock.Mock(returncode=0, stdout="abc1234def\n")
+        with mock.patch.object(r, "LESSONS_FILE", "docs/lessons.md"), mock.patch.object(r, "sh", return_value=out):
+            self.assertEqual(r.lessons_version(), "abc1234")
+        with mock.patch.object(r, "LESSONS_FILE", ""):
+            self.assertEqual(r.lessons_version(), "")
+        with mock.patch.object(r, "LESSONS_FILE", "docs/lessons.md"), mock.patch.object(r, "sh", side_effect=OSError):
+            self.assertEqual(r.lessons_version(), "")
+
+    def rows(self, version, start, issues):
+        """issues: list of verdict lists, one list per issue, in review order."""
+        out, t = [], start
+        for n, verdicts in enumerate(issues):
+            for v in verdicts:
+                t += 60
+                out.append([t, f"{version}-{n}", v, version])
+        return out
+
+    def test_scores_per_version(self):
+        rows = (self.rows("old", NOW - 20 * DAY, [["fail", "pass"], ["fail", "fail", "pass"], ["pass"], ["fail", "pass"], ["fail", "pass"]])
+                + self.rows("new", NOW - 5 * DAY, [["pass"], ["pass"], ["fail", "pass"], ["pass"], ["pass"]]))
+        s = ghstatus.lessons_scores(rows)
+        self.assertEqual([x["version"] for x in s], ["old", "new"])
+        self.assertEqual(s[0], {"version": "old", "issues": 5, "first_try": 20, "rounds": 2.0})
+        self.assertEqual(s[1], {"version": "new", "issues": 5, "first_try": 80, "rounds": 1.2})
+        self.assertEqual(ghstatus.lessons_verdict(s), "better")
+
+    def test_worse_and_too_early(self):
+        good = self.rows("a", NOW - 20 * DAY, [["pass"]] * 5)
+        bad = self.rows("b", NOW - 5 * DAY, [["fail", "pass"]] * 5)
+        self.assertEqual(ghstatus.lessons_verdict(ghstatus.lessons_scores(good + bad)), "worse")
+        few = self.rows("c", NOW - 1 * DAY, [["pass"]] * 2)
+        self.assertEqual(ghstatus.lessons_verdict(ghstatus.lessons_scores(good + few)), "too early")
+        self.assertEqual(ghstatus.lessons_verdict(ghstatus.lessons_scores(good)), "too early")
+
+    def test_an_issue_counts_under_its_first_lessons_version_and_open_issues_wait(self):
+        rows = [[NOW, "X", "fail", "a"], [NOW + 60, "X", "pass", "b"], [NOW + 120, "Y", "fail", "b"]]
+        s = ghstatus.lessons_scores(rows)
+        self.assertEqual(s, [{"version": "a", "issues": 1, "first_try": 0, "rounds": 2.0}])  # Y has no pass yet
+
+    def test_old_rows_without_a_version_count_as_unknown(self):
+        s = ghstatus.lessons_scores([[NOW, "X", "pass"]])
+        self.assertEqual(s[0]["version"], "unknown")
+
+    def test_score_lines_and_retro_rule(self):
+        s = [{"version": "old", "issues": 5, "first_try": 20, "rounds": 2.0},
+             {"version": "new", "issues": 5, "first_try": 80, "rounds": 1.2}]
+        text = ghstatus.score_lines(s)
+        self.assertIn("Lessons new: 5 issues, 80% passed the first review, 1.2 review rounds", text)
+        self.assertIn("better than the version before", text)
+        self.assertIn("{scores}", s_retro())
+        self.assertIn("revert", s_retro().lower())
+
+    def test_dashboard_shows_the_scores(self):
+        import test_ghdash
+        snap = {**test_ghdash.SNAP, "learning": {"trend": "T", "lessons_file": "docs/lessons.md",
+                                                 "scores": "Lessons new: 5 issues, 80% passed the first review"}}
+        self.assertIn("80% passed the first review", ghdash.render(snap, ["demo"], "T", ""))
+
+
+def s_retro():
+    return s.RETRO
+
+
+class ScoreMath(unittest.TestCase):
+    """Check lessons_scores against a hand-worked case and a second, plain implementation on random data."""
+
+    def test_hand_worked(self):
+        import ghstatus as g
+        rows = [  # v1: A pass first try, B fail+pass (2 rounds), C fail+fail+pass (3); v2: D pass, E open
+            [1, "A", "pass", "v1"], [2, "B", "fail", "v1"], [3, "C", "fail", "v1"], [4, "B", "pass", "v2"],
+            [5, "C", "fail", "v2"], [6, "D", "pass", "v2"], [7, "E", "fail", "v2"], [8, "C", "pass", "v2"]]
+        self.assertEqual(g.lessons_scores(rows), [
+            {"version": "v1", "issues": 3, "first_try": 33, "rounds": 2.0},
+            {"version": "v2", "issues": 1, "first_try": 100, "rounds": 1.0}])
+
+    def test_matches_plain_version(self):
+        import random
+        import ghstatus as g
+        rnd = random.Random(7)
+        for _ in range(300):
+            rows, t = [], 0
+            for k in range(rnd.randint(0, 25)):
+                for _ in range(rnd.randint(1, 4)):
+                    t += rnd.randint(1, 50)
+                    rows.append([t, f"K{k}", rnd.choice(["pass", "fail"]), rnd.choice(["a", "b", "c", ""])])
+            rnd.shuffle(rows)
+            want = {}
+            for key in {r[1] for r in rows}:
+                mine = sorted((r for r in rows if r[1] == key), key=lambda r: r[0])
+                n = next((i + 1 for i, r in enumerate(mine) if r[2] == "pass"), None)
+                if n:
+                    want.setdefault(mine[0][3] or "unknown", []).append(n)
+            got = {s["version"]: s for s in g.lessons_scores(rows)}
+            self.assertEqual(set(got), set(want))
+            for v, ns in want.items():
+                self.assertEqual(got[v]["issues"], len(ns))
+                self.assertEqual(got[v]["first_try"], round(100 * sum(n == 1 for n in ns) / len(ns)))
+                self.assertAlmostEqual(got[v]["rounds"], round(sum(ns) / len(ns), 1))
+
+    def test_verdict_needs_both_ready(self):
+        import ghstatus as g
+        s = lambda v, n, f, r: {"version": v, "issues": n, "first_try": f, "rounds": r}
+        self.assertEqual(g.lessons_verdict([s("a", 5, 40, 2.0), s("b", 5, 60, 1.5)]), "better")
+        self.assertEqual(g.lessons_verdict([s("a", 5, 60, 1.5), s("b", 5, 40, 2.0)]), "worse")
+        self.assertEqual(g.lessons_verdict([s("a", 5, 60, 1.5), s("b", 5, 60, 2.0)]), "worse")  # tie: rounds decide
+        self.assertEqual(g.lessons_verdict([s("a", 5, 60, 1.5), s("b", 5, 60, 1.5)]), "same")
+        self.assertEqual(g.lessons_verdict([s("a", 5, 40, 2.0), s("b", 4, 99, 1.0)]), "too early")
+        self.assertEqual(g.lessons_verdict([s("a", 9, 40, 2.0)]), "too early")

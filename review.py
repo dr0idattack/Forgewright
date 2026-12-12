@@ -2404,7 +2404,7 @@ def review(pr, st=None):
     set_status(sha, "success" if ok else "failure", f"{reviewer}: {v['verdict']}")
     print(f"review PR #{pr['number']} ({key}): {v['verdict']} by {reviewer}")
     if CURRENT.get("st") is not None:  # GitHub projects: the pass state, saved at the end of the pass
-        record_review(CURRENT["st"], key, v["verdict"], time.time())
+        record_review(CURRENT["st"], key, v["verdict"], time.time(), lessons_version())
     failures = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
                   "--jq", '[.comments[].body | select(startswith("**Adversarial review") and contains(": FAIL"))] | length').stdout.strip()
     if ok:
@@ -2813,12 +2813,24 @@ def lessons_text(roles=LESSONS_FOR, intro=PLAN_INTRO):
 REVIEW_PERIOD = 28 * 24 * 3600  # the review verdicts kept for the weekly fail rate (ghstatus.review_trend)
 
 
-def record_review(st, key, verdict, now):
-    """Keep each pass/fail verdict for 4 weeks: the fail rate shows if the lessons work."""
+def record_review(st, key, verdict, now, version=""):
+    """Keep each pass/fail verdict for 4 weeks, with the lessons version that was live: the fail rate and the
+    score of each lessons version (ghstatus.lessons_scores) show if the lessons work."""
     rows = [r for r in st.get("reviews", []) if now - r[0] < REVIEW_PERIOD]
     if verdict in ("pass", "fail"):
-        rows.append([int(now), key, verdict])
+        rows.append([int(now), key, verdict, version])
     st["reviews"] = rows
+
+
+def lessons_version():
+    """The short git blob hash of the lessons file on origin/main ("" when there is none): it names the version."""
+    if not LESSONS_FILE:
+        return ""
+    try:
+        r = sh("git", "rev-parse", f"origin/main:{LESSONS_FILE}", cwd=SOURCE)
+    except OSError:
+        return ""
+    return (r.stdout or "").strip()[:7] if r.returncode == 0 else ""
 
 
 def local_plan(title, desc):
