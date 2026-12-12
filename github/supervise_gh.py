@@ -65,6 +65,7 @@ learning from failures?"). Make the factory better at its next cards:
    lessons did not work and make them sharper, or enforce them in code (step 4).
    Score of each lessons version (the A/B test on real reviews):
 {scores}
+   If it says costly, weigh the gain against the extra agent time; shorter lessons cost fewer tokens.
    If it says WORSE, revert the last change to {lessons} first (git revert of that commit, in the PR of step 5),
    then make a smaller change. For each kind under "Broken since the last lessons change", find the lesson in
    that change that caused it (git log -p {lessons}) and remove or narrow it. Keep the lessons behind "Fixed".
@@ -250,7 +251,7 @@ def main(project):
         log.flush()
         trend = ghstatus.trend_line(ghstatus.review_trend(st.get("reviews") or [], now))
         rows = st.get("reviews") or []
-        scores = ghstatus.score_lines(ghstatus.lessons_scores(rows), rows)
+        scores = ghstatus.score_lines(ghstatus.lessons_scores(rows, st.get("runs") or []), rows)
         r = wake(cfg, RETRO.format(project=project, home=home, repo=repo, lessons=lessons, trend=trend,
                                    scores=scores), project)
         log.write(f"{time.strftime('%m-%d %H:%M')} retro: {(r.stdout or r.stderr).strip()[-1500:]}\n")

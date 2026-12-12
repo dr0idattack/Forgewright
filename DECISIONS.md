@@ -476,3 +476,7 @@ appthree #141 changed only WAVs and a Python script, but the pre-check failed it
 - Fixed and broken kinds per lessons version (2026-12-12). From AutoSaddler's reflection step: one score per
   version hides a lesson that fixed one kind of failure and broke another. Kinds come from fixed keywords,
   not a model, so they are free and stable. We did not take AutoSaddler itself: it replays benchmarks offline.
+- The lessons score weighs cost (2026-12-12). From HarnessMM: success alone rewards a lesson that passes more
+  by making every run longer. Each run keeps agent seconds (always known) and tokens (only when the tool
+  prints them, so a token average uses only issues whose every run reported tokens). Agent minutes decide
+  "costly"; tokens are shown for context. No change to how builders run.

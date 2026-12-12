@@ -124,8 +124,8 @@ class LessonsVersions(unittest.TestCase):
                 + self.rows("new", NOW - 5 * DAY, [["pass"], ["pass"], ["fail", "pass"], ["pass"], ["pass"]]))
         s = ghstatus.lessons_scores(rows)
         self.assertEqual([x["version"] for x in s], ["old", "new"])
-        self.assertEqual(s[0], {"version": "old", "issues": 5, "first_try": 20, "rounds": 2.0})
-        self.assertEqual(s[1], {"version": "new", "issues": 5, "first_try": 80, "rounds": 1.2})
+        self.assertEqual(s[0], {"version": "old", "issues": 5, "first_try": 20, "rounds": 2.0, "minutes": 0, "tokens": None})
+        self.assertEqual(s[1], {"version": "new", "issues": 5, "first_try": 80, "rounds": 1.2, "minutes": 0, "tokens": None})
         self.assertEqual(ghstatus.lessons_verdict(s), "better")
 
     def test_worse_and_too_early(self):
@@ -139,7 +139,7 @@ class LessonsVersions(unittest.TestCase):
     def test_an_issue_counts_under_its_first_lessons_version_and_open_issues_wait(self):
         rows = [[NOW, "X", "fail", "a"], [NOW + 60, "X", "pass", "b"], [NOW + 120, "Y", "fail", "b"]]
         s = ghstatus.lessons_scores(rows)
-        self.assertEqual(s, [{"version": "a", "issues": 1, "first_try": 0, "rounds": 2.0}])  # Y has no pass yet
+        self.assertEqual(s, [{"version": "a", "issues": 1, "first_try": 0, "rounds": 2.0, "minutes": 0, "tokens": None}])  # Y has no pass yet
 
     def test_old_rows_without_a_version_count_as_unknown(self):
         s = ghstatus.lessons_scores([[NOW, "X", "pass"]])
@@ -174,8 +174,8 @@ class ScoreMath(unittest.TestCase):
             [1, "A", "pass", "v1"], [2, "B", "fail", "v1"], [3, "C", "fail", "v1"], [4, "B", "pass", "v2"],
             [5, "C", "fail", "v2"], [6, "D", "pass", "v2"], [7, "E", "fail", "v2"], [8, "C", "pass", "v2"]]
         self.assertEqual(g.lessons_scores(rows), [
-            {"version": "v1", "issues": 3, "first_try": 33, "rounds": 2.0},
-            {"version": "v2", "issues": 1, "first_try": 100, "rounds": 1.0}])
+            {"version": "v1", "issues": 3, "first_try": 33, "rounds": 2.0, "minutes": 0, "tokens": None},
+            {"version": "v2", "issues": 1, "first_try": 100, "rounds": 1.0, "minutes": 0, "tokens": None}])
 
     def test_matches_plain_version(self):
         import random
@@ -260,3 +260,43 @@ class FailKinds(unittest.TestCase):
     def test_retro_acts_on_broken_kinds(self):
         self.assertIn("broken", s_retro().lower())
         self.assertIn("{scores}", s_retro())
+
+
+class Cost(unittest.TestCase):
+    """Score = success and cost (HarnessMM): a lessons change that passes more by running much longer is not simply better."""
+
+    def test_tokens_from_the_run_log(self):
+        r = load_review("demogame")
+        self.assertEqual(r.run_tokens("done\ntokens used\n12,345\n"), 12345)
+        self.assertEqual(r.run_tokens("tokens used: 900"), 900)
+        self.assertEqual(r.run_tokens('{"input_tokens": 100, "output_tokens": 50}\n{"input_tokens": 10, "output_tokens": 5}'), 165)
+        self.assertIsNone(r.run_tokens("no count here"))
+
+    def test_record_run_keeps_four_weeks(self):
+        r = load_review("demogame")
+        st = {"runs": [[NOW - 40 * DAY, "OLD", 60, None]]}
+        r.record_run(st, "DR-1", 125.6, 900, NOW)
+        self.assertEqual(st["runs"], [[NOW, "DR-1", 126, 900]])
+
+    def test_scores_carry_minutes_and_tokens(self):
+        reviews = [[NOW, "A", "pass", "v1"], [NOW, "B", "fail", "v1"], [NOW + 60, "B", "pass", "v1"]]
+        runs = [[NOW, "A", 600, 1000], [NOW, "B", 300, None], [NOW, "B", 900, 3000], [NOW, "Z", 60, 5]]
+        s = ghstatus.lessons_scores(reviews, runs)[0]
+        self.assertEqual(s["minutes"], 15.0)  # A 10 min, B 20 min
+        self.assertEqual(s["tokens"], 1000)  # only A reported every run
+        self.assertEqual(ghstatus.lessons_scores(reviews)[0].get("minutes"), 0)
+
+    def test_verdict_weighs_cost(self):
+        s = lambda v, f, m: {"version": v, "issues": 5, "first_try": f, "rounds": 1.5, "minutes": m, "tokens": None}
+        self.assertEqual(ghstatus.lessons_verdict([s("a", 40, 10), s("b", 60, 11)]), "better")
+        self.assertEqual(ghstatus.lessons_verdict([s("a", 40, 10), s("b", 60, 13)]), "costly")
+        self.assertEqual(ghstatus.lessons_verdict([s("a", 60, 10), s("b", 60, 8)]), "better")  # same passes, 20% cheaper
+        self.assertEqual(ghstatus.lessons_verdict([s("a", 60, 10), s("b", 60, 9)]), "same")
+        self.assertEqual(ghstatus.lessons_verdict([s("a", 60, 10), s("b", 40, 5)]), "worse")
+        self.assertIn("costly", ghstatus.VERDICT_TEXT)
+
+    def test_score_lines_show_cost(self):
+        sc = [{"version": "v1", "issues": 5, "first_try": 80, "rounds": 1.2, "minutes": 14.5, "tokens": 52000}]
+        self.assertIn("14.5 agent minutes and 52000 tokens per issue", ghstatus.score_lines(sc))
+        sc[0]["tokens"] = None
+        self.assertIn("14.5 agent minutes per issue", ghstatus.score_lines(sc))

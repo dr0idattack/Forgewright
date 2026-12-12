@@ -2376,6 +2376,7 @@ def review(pr, st=None):
         else:
             text = prompt(key, iss["description"], pr["number"], body, title=iss.get("title") or "")
             text += make_previews(tree) + screenshot_previews(tree, shots) + scanners.notes(found["warn"], found.get("missing", ()))
+            began = time.time()
             out = run_reviewer(reviewer, tree, text, builder)
             tried = set()
             agy_up = "antigravity" in REVIEWER_POOL and (agy_ok(st) if st is not None else True)  # no probe where it is not a reviewer
@@ -2383,6 +2384,8 @@ def review(pr, st=None):
                 tried.add(reviewer)
                 reviewer = alt
                 out = run_reviewer(reviewer, tree, text, builder)
+            if st is not None:
+                record_run(st, key, time.time() - began, run_tokens(out), time.time())
             v = parse_verdict(out)
         if v.get("verdict") == "pass":
             names = sh("git", "diff", "--name-only", "origin/main...HEAD", cwd=tree).stdout.split()
@@ -2848,6 +2851,26 @@ def record_review(st, key, verdict, now, version="", kinds=()):
     st["reviews"] = rows
 
 
+TOKENS_USED = re.compile(r"tokens used[:\s]*([\d,]+)", re.I)  # codex exec prints "tokens used" then the count
+TOKENS_JSON = re.compile(r'"(?:input|output)_tokens":\s*(\d+)')
+
+
+def run_tokens(text):
+    """Tokens a builder or reviewer run reports in its output, or None when its tool prints no count."""
+    m = TOKENS_USED.findall(text or "")
+    if m:
+        return int(m[-1].replace(",", ""))
+    found = TOKENS_JSON.findall(text or "")
+    return sum(map(int, found)) if found else None
+
+
+def record_run(st, key, seconds, tokens, now):
+    """Agent time and tokens of each builder and reviewer run, kept 4 weeks: the cost side of the lessons score."""
+    rows = [r for r in st.get("runs", []) if now - r[0] < REVIEW_PERIOD]
+    rows.append([int(now), key, round(seconds), tokens])
+    st["runs"] = rows
+
+
 def lessons_version():
     """The short git blob hash of the lessons file on origin/main ("" when there is none): it names the version."""
     if not LESSONS_FILE:
@@ -3230,7 +3253,7 @@ def start_agy(key, iid, branch, base, text, st, model=None, effort=None, lane="a
                             stdout=open(logp, "w"), stderr=subprocess.STDOUT, start_new_session=True,
                             env=dict(os.environ, PWD=tree) if github else None)
     st[SIDE_LANES[lane]["job"]] = {"pid": proc.pid, "tree": tree, "key": key, "issue": iid, "log": logp, "base": base, "branch": branch,
-                 "model": model, "effort": effort}
+                 "model": model, "effort": effort, "started": time.time()}
     if github:  # the status page and a crashed pass see the job at once, not at the end of the pass
         with open(STATE, "w") as f:
             json.dump(st, f, indent=1)
@@ -3358,6 +3381,9 @@ def run_side(lane, issues, st, prs):
             time.sleep(5)
         tree, key, iid = job["tree"], job["key"], job["issue"]
         log = read_text(job["log"])[-1500:] if os.path.exists(job["log"]) else "(the run left no log)"
+        if job.get("started"):
+            record_run(st, key, time.time() - job["started"], run_tokens(read_text(job["log"]) if os.path.exists(job["log"]) else ""),
+                       time.time())
         if lane == "antigravity":
             note_agy_quota(st, log, model=job.get("model"))
         try:

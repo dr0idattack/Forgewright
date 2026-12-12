@@ -155,6 +155,11 @@ failed reviews:
    before. A rise of 10 points or more (with at least 3 fails) is "broken"; a drop like that is "fixed". The
    retro removes or narrows the lesson behind each broken kind, and keeps the lessons behind fixed kinds.
    This is the reflection step of AutoSaddler (Microsoft research), without the cost of replays.
+9. **Cost.** Each builder and reviewer run keeps its agent time, and its tokens when the tool prints them
+   (Codex prints "tokens used"; JSON logs give `input_tokens` and `output_tokens`). Each lessons version shows
+   agent minutes and tokens per finished issue. More passes for 25% more agent time is "costly", not
+   "better"; the same passes for 20% less time is "better". This idea is from HarnessMM (success and cost
+   together).
 
 ## 1. One pass (`review.py main()`)
 
