@@ -18,6 +18,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
 import gh_issues  # noqa: E402
+import ghstatus
 import head
 import phone_push
 import projectcfg
@@ -60,7 +61,8 @@ learning from failures?"). Make the factory better at its next cards:
 
 1. Read {lessons} in {repo} (main) and, for the PRs updated in the last 24 hours, the comments that start with
    `**Adversarial review` and contain `: FAIL`, the plan-review notes, and the cards that changed lane
-   (local -> antigravity -> claude) in {home}/review.log.
+   (local -> antigravity -> claude) in {home}/review.log. {trend} If the rate did not go down, find which
+   lessons did not work and make them sharper, or enforce them in code (step 4).
 2. Group the findings by cause. A cause seen on two or more cards, or one that cost three or more review rounds,
    is a lesson. Skip one-off bugs.
 3. Update {lessons}: one line per lesson with the guard to apply and the PR numbers as evidence. Merge duplicates,
@@ -70,7 +72,7 @@ learning from failures?"). Make the factory better at its next cards:
    builder rule), patch forgewright with a failing test first (PR, merge it yourself once the tests pass, then
    `git -C ~/.forgewright/factory pull`), or add a test to {repo} through a normal card.
 5. Open a PR in {repo} that changes only {lessons}, and merge it yourself (docs only). No change, no PR.
-Report in 2-4 lines: the new or changed lessons and what you enforced in code."""
+Report in 2-4 lines: the fail rate, the new or changed lessons and what you enforced in code."""
 
 
 def retro_due(seen, now):
@@ -241,7 +243,8 @@ def main(project):
     if retro:
         log.write(f"{stamp} daily retro\n")
         log.flush()
-        r = wake(cfg, RETRO.format(project=project, home=home, repo=repo, lessons=lessons), project)
+        trend = ghstatus.trend_line(ghstatus.review_trend(st.get("reviews") or [], now))
+        r = wake(cfg, RETRO.format(project=project, home=home, repo=repo, lessons=lessons, trend=trend), project)
         log.write(f"{time.strftime('%m-%d %H:%M')} retro: {(r.stdout or r.stderr).strip()[-1500:]}\n")
         return 0
     if not fresh:

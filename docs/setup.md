@@ -88,7 +88,7 @@ gate_command = ""                          # the main gate for each new main. Em
 targeted_tests = "Run the checks in the issue's Acceptance section."
 acceptance_default = ["<your test command>"]
 display_name = "<Product>"
-lessons_file = "docs/lessons.md"           # optional: the daily review writes lessons here
+lessons_file = "docs/lessons.md"           # recommended: turns on the learning loop (daily retro and lessons)
 # head = "codex"                           # optional: a different head model (head.py)
 ```
 

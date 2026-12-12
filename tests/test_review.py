@@ -1549,6 +1549,14 @@ class HealTest(unittest.TestCase):
         self.assertFalse(rereview_due(pr, "failure", age=60, done=[]), "reviewed in this same run")
         self.assertFalse(rereview_due(dict(pr, labels=[{"name": "needs-owner"}]), "failure", age=900, done=[]))
 
+    def test_review_cut_off_mid_run_is_started_again_once(self):
+        # appthree PR #138: a network outage killed the re-review; "antigravity reviewing" stayed pending for 2 days.
+        pr = {"isDraft": False, "headRefOid": "abc"}
+        self.assertTrue(rereview_due(pr, "pending", age=7300, done=["abc"], text="antigravity reviewing"))
+        self.assertFalse(rereview_due(pr, "pending", age=7300, done=["abc", "abc:stale"], text="antigravity reviewing"))
+        self.assertFalse(rereview_due(pr, "pending", age=1800, done=[], text="antigravity reviewing"), "review may still run")
+        self.assertFalse(rereview_due(pr, "pending", age=7300, done=[], text="Factory review pending: do not merge yet"))
+
     def test_fix_round_with_no_new_commit_for_an_hour_moves_to_claude(self):
         pr = {"isDraft": True, "headRefOid": "abc"}
         self.assertTrue(reroute_due(pr, "failure", age=3700, builder="opencode", done=[]))
@@ -4408,7 +4416,7 @@ class PreCheckTests(unittest.TestCase):
             os.makedirs(os.path.join(d, "scripts"))
             with open(os.path.join(d, "scripts", "gate.sh"), "w") as fh:
                 fh.write("swift test -c release -Xswiftc -warnings-as-errors\n")
-            with mock.patch.object(_review, "sh", return_value=mock.Mock(stdout="", returncode=0)), \
+            with mock.patch.object(_review, "sh", return_value=mock.Mock(stdout="Sources/X.swift\n", returncode=0)), \
                     mock.patch.object(_review, "BACKEND", "linear"):
                 found = _review.pre_check({"headRefOid": "abc1234def"}, d, "`swift test --filter X` passed at abc1234")
         self.assertTrue(any("-warnings-as-errors" in f for f in found), found)

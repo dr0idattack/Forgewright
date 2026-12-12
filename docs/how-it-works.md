@@ -100,6 +100,7 @@ The page has these parts:
 - **Stages.** The number of issues in each `fx:*` stage, and the active issues.
 - **Open PRs** and **Recently closed**, with the review result.
 - **Models.** Which model does which job, and which builders are down.
+- **Learning.** The review fail rate for this week and last week, and the lessons file.
 - **Log.** The end of `review.log`.
 
 The inbox buttons change GitHub:
@@ -117,6 +118,31 @@ The inbox buttons change GitHub:
 Security: the server listens on `127.0.0.1` only. It accepts only the host names `127.0.0.1` and `localhost`.
 Each button sends a secret token that the server makes when it starts. Thus a different web page cannot use
 the buttons.
+
+## Learning from failed reviews (GitHub backend)
+
+Set `lessons_file` in the project file (for example `docs/lessons.md`). Then the factory learns from its
+failed reviews:
+
+1. **Record.** Each review verdict (pass or fail) goes into the state file. The factory keeps 4 weeks.
+2. **Retro.** One time each day, `github/supervise_gh.py` starts the head model. It reads the failed reviews,
+   the plan-review notes and the cards that moved to a stronger builder. It also gets the review fail rate for
+   this week and last week.
+3. **Lessons.** A cause that comes back on 2 or more cards, or costs 3 or more review rounds, becomes a lesson.
+   The retro writes it in the lessons file, in one of 4 sections: for card writers, planners, builders or
+   reviewers. It removes lessons that did not come back in 30 days.
+4. **Use.** Each role gets only its own sections:
+
+   | Role | Gets the sections |
+   |---|---|
+   | Planner and plan checker | For planners, For builders |
+   | Builder | For builders |
+   | Reviewer | For reviewers |
+
+5. **Code.** When a lesson is better as a check in code, the retro patches the factory (test first) or files
+   a card for the product.
+6. **Measure.** If the fail rate did not go down, the retro makes the lessons sharper. The dashboard shows the
+   same fail rate.
 
 ## 1. One pass (`review.py main()`)
 

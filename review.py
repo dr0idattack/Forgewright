@@ -1843,6 +1843,8 @@ REVIEW_NOTES = projectcfg.get("review_notes", "", local=False)  # project rules 
 def github_prompt(key, desc, number, body="", title=""):
     """The adversarial review for a GitHub project: no Appone art, sound or iPhone rules."""
     notes = f"\nProject rules to check hard:\n{REVIEW_NOTES.strip()}\n" if REVIEW_NOTES.strip() else ""
+    notes += lessons_text(("reviewer",), "Lessons from earlier reviews in this project. Check each one that fits "
+                                         "this PR, and do not repeat a finding that a lesson calls a false positive.")
     return f"""You are an adversarial code reviewer. Another AI agent wrote GitHub PR #{number}
 for GitHub issue {key} ({REPO}). Try to break it. You get none of the author's reasoning.
 
@@ -2401,6 +2403,8 @@ def review(pr, st=None):
     ok = v["verdict"] == "pass"
     set_status(sha, "success" if ok else "failure", f"{reviewer}: {v['verdict']}")
     print(f"review PR #{pr['number']} ({key}): {v['verdict']} by {reviewer}")
+    if CURRENT.get("st") is not None:  # GitHub projects: the pass state, saved at the end of the pass
+        record_review(CURRENT["st"], key, v["verdict"], time.time())
     failures = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
                   "--jq", '[.comments[].body | select(startswith("**Adversarial review") and contains(": FAIL"))] | length').stdout.strip()
     if ok:
@@ -2774,25 +2778,47 @@ LESSONS_MAX = 2000  # owner 2026-12-07: token-lean; the planner gets only its ow
 LESSONS_FOR = ("planner", "builder")
 
 
-def planner_lessons(text):
-    """Only the `## For planners` and `## For builders` sections: card-writer and reviewer lessons cost tokens
-    in a plan prompt and change nothing there. A file without such headings is used whole."""
+def role_lessons(text, roles=LESSONS_FOR):
+    """Only the `## For <role>` sections for these roles: other roles' lessons cost tokens and change nothing.
+    A file without such headings is used whole, for the planner only."""
     parts = re.split(r"(?m)^## ", text)
-    keep = ["## " + p.strip() for p in parts[1:] if any(w in p.split("\n", 1)[0].lower() for w in LESSONS_FOR)]
-    return "\n".join(keep) if keep else (text.strip() if len(parts) == 1 else "")
+    keep = ["## " + p.strip() for p in parts[1:] if any(w in p.split("\n", 1)[0].lower() for w in roles)]
+    return "\n".join(keep) if keep else (text.strip() if len(parts) == 1 and roles == LESSONS_FOR else "")
 
 
-def lessons_text():
-    """The project's lessons file on origin/main, for the planner and the plan checker ("" when there is none).
-    Owner 2026-12-07: the factory must learn from failures, so the same review finding does not come back."""
+def planner_lessons(text):
+    return role_lessons(text)
+
+
+PLAN_INTRO = ("Lessons from earlier failed reviews in this project. Apply every one that fits this issue: "
+              "write the guard into the step that needs it.")
+
+
+def lessons_text(roles=LESSONS_FOR, intro=PLAN_INTRO):
+    """The project's lessons file on origin/main, the sections for these roles ("" when there is none).
+    Owner 2026-12-07: the factory must learn from failures, so the same review finding does not come back.
+    Owner 2026-12-12: the reviewer and the builders get their own sections too."""
     if not LESSONS_FILE:
         return ""
-    r = sh("git", "show", f"origin/main:{LESSONS_FILE}", cwd=SOURCE)
-    text = planner_lessons(r.stdout or "") if r.returncode == 0 else ""
+    try:
+        r = sh("git", "show", f"origin/main:{LESSONS_FILE}", cwd=SOURCE)
+    except OSError:  # no clone yet (a new host): no lessons, never a broken prompt
+        return ""
+    text = role_lessons(r.stdout or "", roles) if r.returncode == 0 else ""
     if not text:
         return ""
-    return ("\n\nLessons from earlier failed reviews in this project. Apply every one that fits this issue: "
-            "write the guard into the step that needs it.\n\n" + text[:LESSONS_MAX] + "\n\n")
+    return f"\n\n{intro}\n\n" + text[:LESSONS_MAX] + "\n\n"
+
+
+REVIEW_PERIOD = 28 * 24 * 3600  # the review verdicts kept for the weekly fail rate (ghstatus.review_trend)
+
+
+def record_review(st, key, verdict, now):
+    """Keep each pass/fail verdict for 4 weeks: the fail rate shows if the lessons work."""
+    rows = [r for r in st.get("reviews", []) if now - r[0] < REVIEW_PERIOD]
+    if verdict in ("pass", "fail"):
+        rows.append([int(now), key, verdict])
+    st["reviews"] = rows
 
 
 def local_plan(title, desc):
@@ -3059,7 +3085,8 @@ def builder_prompt(key, text):
     if BACKEND == "github":
         return (f"[{LANE_MARK}] You work on GitHub issue {key} ({REPO}) in this git worktree. Follow AGENTS.md. "
                 "Stay in this folder: never cd out of it, and never read or change another repository or checkout.\n\n"
-                f"{text}\n\nCommit your work on this branch. Do not push and do not open a PR; the factory does that. "
+                f"{text}{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:')}"
+                "\n\nCommit your work on this branch. Do not push and do not open a PR; the factory does that. "
                 f"{GITHUB_BUILDER_RULE} "
                 "End with a short summary: what changed, what you tested, what is not done.")
     return (f"You work on Linear issue {key} in this git worktree. Follow AGENTS.md (red/green TDD; run "
@@ -4344,11 +4371,15 @@ def already_fixed(issues, live, with_pr):
     return keys
 
 
-def rereview_due(pr, status, age, done):
+def rereview_due(pr, status, age, done, text=""):
     """The agent marked a failed PR ready again without new commits: review that head once more.
-    A review under 10 minutes old is from this run; the PR list is stale for it."""
-    return (not pr["isDraft"] and status == "failure" and age > 600 and pr["headRefOid"] not in done
-            and not owner_labeled(pr))
+    A review under 10 minutes old is from this run; the PR list is stale for it.
+    A "<reviewer> reviewing" mark older than 2 hours is a review that died (appthree PR #138: network outage): start it once more."""
+    if pr["isDraft"] or owner_labeled(pr):
+        return False
+    if status == "pending" and text.endswith(" reviewing"):
+        return age > 7200 and pr["headRefOid"] + ":stale" not in done
+    return status == "failure" and age > 600 and pr["headRefOid"] not in done
 
 
 def on_branch(branch):
@@ -4854,8 +4885,8 @@ def heal_prs(st, prs, issues, live, now):
             continue
         state = ps[0]["state"]
         age = now - calendar.timegm(time.strptime(ps[0]["updated_at"], "%Y-%m-%dT%H:%M:%SZ"))
-        if rereview_due(pr, state, age, st.setdefault("rereviewed", [])):
-            st["rereviewed"].append(pr["headRefOid"])
+        if rereview_due(pr, state, age, st.setdefault("rereviewed", []), ps[0].get("description") or ""):
+            st["rereviewed"].append(pr["headRefOid"] + (":stale" if state == "pending" else ""))
             print(f"heal: review PR #{pr['number']} again")
             review(pr, st)
             continue

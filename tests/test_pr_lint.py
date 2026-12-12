@@ -232,6 +232,12 @@ class StrictSwiftTest(unittest.TestCase):
         body = self.LAX.replace("--filter", "-Xswiftc -warnings-as-errors --filter")
         self.assertFalse(any("-warnings-as-errors" in f for f in run(body=body, strict_swift=True)))
 
+    def test_no_swift_change_not_flagged(self):
+        """appthree PR #141 (2026-12-12): only WAVs and a Python script changed; no Swift warning can come from it."""
+        files = ["Appfour/Resources/Audio/fifties/sfx-amp-fired.wav", "scripts/make-match-sounds.py"]
+        out = run(body=self.LAX, strict_swift=True, changed_files=files)
+        self.assertFalse(any("-warnings-as-errors" in f for f in out), out)
+
     def test_lax_gate_not_flagged(self):
         self.assertFalse(any("-warnings-as-errors" in f for f in run(body=self.LAX)))
 

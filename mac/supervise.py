@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 import head  # noqa: E402
 from localcfg import get
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # factory root: logs and state files live there
 REPOS = {"appone": "state.json", "apptwo": "state-apptwo.json", "appthree": "state-appfour.json"}
 OWNER = "example-owner"
 STALE = 30 * 60

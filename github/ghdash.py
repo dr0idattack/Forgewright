@@ -106,6 +106,11 @@ def render(s, projects, token, message):
     out.append(table(["Role", "Who", "Model"], [[e(r["role"]), e(r["who"]), e(r["model"])] for r in s["roles"]]))
     out.append(f'<p>Local model: {e(llm.get("configured"))}, served as {e(llm.get("served_by") or "not loaded")}. '
                f'Claude up: {e(b.get("claude_up"))}. Down: {e(", ".join(b.get("model_down") or {}) or "none")}.</p>')
+    learn = s.get("learning") or {}
+    if learn:
+        lessons = (f'Lessons file: <code>{e(learn["lessons_file"])}</code> (the daily retro updates it).'
+                   if learn.get("lessons_file") else "No lessons file: set <code>lessons_file</code> in the project file.")
+        out.append(f'<h2>Learning</h2><p>{e(learn.get("trend"))}</p><p>{lessons}</p>')
     if s["alarms"]:
         out.append("<h2>Alarms</h2>" + table(["Alarm"], [[e(a["key"])] for a in s["alarms"]]))
     out.append(f'<h2>Log</h2><pre>{e(chr(10).join(s["log"][-40:]))}</pre></main>')

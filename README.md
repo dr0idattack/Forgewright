@@ -19,6 +19,8 @@ Forgewright is a software factory that runs without a person: issues go in, merg
   again, it closes that issue.
 - **Nothing stays stuck.** Every 15 minutes, a supervisor looks for stuck cards. It starts the head model to
   repair a card, or it sends a push message to the owner's phone.
+- **Learning.** A daily retro turns repeated review failures into lessons for the planner, the builders and
+  the reviewer. The dashboard shows the weekly review fail rate.
 - **Dashboard.** `github/ghdash.py` shows a local web page with an inbox. You approve, reject or answer from it.
 - **Head model.** The default is Claude. To use a different model, set `head = "codex[:model]"` or
   `head = "opencode:<model>"` (see `head.py`).

@@ -25,6 +25,11 @@ class MacFolder(unittest.TestCase):
                                env={**os.environ, "PYTHONPATH": ""})
             self.assertEqual(r.returncode, 0, f + ": " + r.stderr[-300:])
 
+    def test_supervise_reads_factory_root_not_mac(self):  # review.log and state*.json stay in the factory root
+        import runpy
+        g = runpy.run_path(os.path.join(ROOT, "mac", "supervise.py"), run_name="x")
+        self.assertEqual(g["HERE"], ROOT)
+
     def test_report_still_finds_status_and_cost(self):
         r = subprocess.run([sys.executable, "-c", "import report, sys; report.mac_path(); import status, cost; print('ok')"],
                            cwd=ROOT, capture_output=True, text=True)

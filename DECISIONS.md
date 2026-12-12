@@ -453,3 +453,19 @@ Owner asked. Codex, Antigravity and Kimi were all out, so Sonnet reviewed Sonnet
 - The finished plans are in `docs/archive/` (2026-12-10): `backends-plan.md` (complete) and
   `introspection-plan.md` (partly complete). `docs/` now holds only the current docs. A test checks that each
   path to this repo's own docs still exists.
+
+- 2026-12-11: a "<reviewer> reviewing" status older than 2 hours is a dead review; heal starts it once more per head.
+  A 1.5-day network outage killed the re-review of appthree PR #138 mid-run; its status stayed pending and nothing retried.
+
+- 2026-12-11: after the `mac/` move (#73), the Mac launchd jobs `com.appone.factory.status` and `.supervise` still started the old root paths and failed (supervise exit 2 since 2026-12-10), and `~/.local/bin/xcodebuild` pointed at the deleted `bin/xcodebuild`, so test runs skipped the machine-wide lock (load average 190). Fixed by hand: both plists now start `mac/status.py` and `mac/supervise.py`, and the link points at `mac/xcodebuild`.
+
+## 2026-12-11: supervise.py reads the factory root
+
+After the mac/ move, supervise.py looked for review.log and state*.json in mac/. It found none, so loop age was inf and it crashed (NaN) each run. HERE is now the factory root. Test: test_layout.test_supervise_reads_factory_root_not_mac.
+
+## 2026-12-12: strict swift pre-check only when Swift changed
+
+appthree #141 changed only WAVs and a Python script, but the pre-check failed it for a `swift test` run without `-warnings-as-errors`. That made a third failed review and sent the PR to the arbiter. A Swift warning cannot come from a PR with no `.swift` file, so pr_lint now asks for the flag only when the diff has a `.swift` file. Test: test_pr_lint.StrictSwiftTest.test_no_swift_change_not_flagged.
+- The learning loop closes (2026-12-12). The retro already wrote lessons for 4 roles, but only the planner read
+  them. Now the builder gets "For builders" and the reviewer gets "For reviewers". Each review verdict is kept
+  for 4 weeks; the weekly fail rate goes to the retro prompt and the dashboard, so we can see if lessons work.

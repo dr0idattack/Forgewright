@@ -374,6 +374,23 @@ def act(project, action, number, text=""):
     return {"ok": True, "message": msg}
 
 
+WEEK = 7 * 24 * 3600
+
+
+def review_trend(rows, now):
+    """Review verdicts ([time, key, "pass"|"fail"], kept by review.record_review) for this week and last week."""
+    def week(lo, hi):
+        got = [r for r in rows if lo <= now - r[0] < hi]
+        fails = sum(r[2] == "fail" for r in got)
+        return {"reviews": len(got), "fails": fails, "rate": round(100 * fails / len(got)) if got else None}
+    return {"this_week": week(0, WEEK), "last_week": week(WEEK, 2 * WEEK)}
+
+
+def trend_line(t):
+    show = lambda w: f"{w['rate']}% ({w['fails']} of {w['reviews']})" if w["reviews"] else "no reviews"
+    return f"Review fail rate: this week {show(t['this_week'])}, last week {show(t['last_week'])}."
+
+
 def snapshot(project):
     now = time.time()
     cfg = project_file(project)
@@ -400,6 +417,8 @@ def snapshot(project):
         "lanes": lanes(st, now, project),
         "issues": iss,
         "prs": prs(repo),
+        "learning": {"trend": trend_line(review_trend(st.get("reviews") or [], now)),
+                     "lessons_file": cfg.get("lessons_file") or ""},
         "alarms": [{"key": k, "at": v} for k, v in sorted((st.get("alarmed") or {}).items(), key=lambda kv: -kv[1])][:10],
         "log": [l for l in log if not re.match(r"^\s*$", l)],
     }

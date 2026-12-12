@@ -157,7 +157,7 @@ def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, 
             if not re.search(rf"\b{cls}\b", body):
                 out.append(f"New test in class {cls}, but the PR body names no run of {cls}. A file name is not a class: "
                            f"run `-only-testing:<Target>/{cls}` (GameCore: `--filter {cls}`) and write the result.")
-    if body is not None and strict_swift and any("-warnings-as-errors" not in m for m in SWIFT_TEST.findall(body)):
+    if body is not None and strict_swift and any(f.endswith(".swift") for f in changed_files) and any("-warnings-as-errors" not in m for m in SWIFT_TEST.findall(body)):
         out.append("A `swift test` run in the PR body has no `-Xswiftc -warnings-as-errors`, but scripts/gate.sh uses it. "
                    "Run the tests again with it (a warning fails main) and write that result.")
     for path, data in (image_paths or {}).items():
