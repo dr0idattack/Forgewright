@@ -10,7 +10,7 @@ class LinearReviewUnchanged(unittest.TestCase):
     def test_appone_prompt(self):
         p = review.prompt("PLA-1", "spec", 5, "body", "title")
         self.assertIn("for Linear issue PLA-1. Try to break it.", p)
-        self.assertIn("Appone creatures", p)
+        self.assertIn("Creatures (owner 2026-11-29)", p)
 
     def test_pr_body_has_no_closes_line(self):
         _, body = review.agy_pr_text("PLA-7", "Title", ["PLA-7: add thing here"], "summary", "m")

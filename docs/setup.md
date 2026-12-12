@@ -105,6 +105,21 @@ FACTORY_MAIL_FROM=<a Gmail address>
 FACTORY_SMTP_PASSWORD=<a Gmail app password>    # without it, mail stays in mail-queue.json
 ```
 
+Name your install in the same file. The code holds no project names. Each name has a placeholder default:
+
+```sh
+FACTORY_NAME=<My Factory>                 # status page, mail sender; also the factory's Linear user name
+FACTORY_BOT_LOGIN=<myfactory>             # the factory's tracker handle (@myfactory) and branch prefix (myfactory/)
+FACTORY_PRIMARY=<Shop>                    # primary project: runs the shared jobs; launchd labels com.<shop>.*
+FACTORY_APP=<ShopApp>                     # primary app's Xcode name: ShopApp.xcodeproj, ShopApp/ sources
+FACTORY_LOCAL_BOX=<gpubox>                # local-model host: model id gpubox/gpubox-model, reviewer name
+FACTORY_TMP_PREFIXES=<shop,shopapp>       # /tmp folders agents leave, cleaned after a day
+FACTORY_LINEAR_OWNER_KEYCHAIN=<factory-linear-owner>   # Mac keychain item with the owner's Linear key
+FACTORY_SUPERVISE_REPOS=<shopapp:state.json,other:state-other.json>   # mac/supervise.py: repo:state-file per lane
+```
+
+A lane whose repo runs tests in its own way sets `FACTORY_TARGETED_TESTS` (or `targeted_tests` in its project file).
+
 ## 7. Put the work into GitHub Issues
 
 Write a task board, `TASKS.md`, in the product repo. Put one row for each task under `## ` section headings:

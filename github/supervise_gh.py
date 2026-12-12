@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 import gh_issues  # noqa: E402
 import ghstatus
 import head
+import localcfg
 import phone_push
 import projectcfg
 
@@ -205,7 +206,7 @@ def wake(cfg, prompt, project):
 
 def main(project):
     cfg = projectcfg.load(project) if hasattr(projectcfg, "load") else {}
-    repo = cfg.get("repo") or f"example-owner/{project}"
+    repo = cfg.get("repo") or f"{localcfg.get('FACTORY_OWNER_LOGIN', 'example-owner')}/{project}"
     home = os.path.expanduser(cfg.get("home") or f"~/.forgewright/{project}")
     brand = cfg.get("display_name") or project
     lock = open(os.path.join(home, "supervise.lock"), "w")

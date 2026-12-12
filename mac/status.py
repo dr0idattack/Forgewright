@@ -6,14 +6,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
+import localcfg  # noqa: E402
 from localcfg import get  # noqa: E402
 
 REPO = get("FACTORY_REPO", "owner/repo")
 
 HOME = Path.home() / ".cyrus"
 FACTORY = HOME / "factory"
-SERVICES = ["com.appone.cyrus", "com.appone.factory.tunnel",
-            "com.appone.factory.review", "com.appone.factory.nightly"]
+_LD = "com." + localcfg.PRIMARY.lower()  # launchd label prefix
+SERVICES = [f"{_LD}.cyrus", f"{_LD}.factory.tunnel", f"{_LD}.factory.review", f"{_LD}.factory.nightly"]
 # (executable path must contain, allowed first arguments or () for any, agent name).
 # Codex: match the native binary only (its node wrapper is named "node"), so one row per session.
 KINDS = [("claude-agent-sdk", (), "claude"), ("agy", (), "antigravity"),
@@ -456,7 +457,7 @@ def _refresh_project():
                                   "--json", "state,mergedAt,closedAt", timeout=30) or "[]")
     except ValueError:
         pass
-    src = Path.home() / ".cyrus/repos/appone"
+    src = Path.home() / ".cyrus/repos" / localcfg.APP.lower()
     n = run("git", "-C", str(src), "rev-list", "--count", "origin/main").strip()
     d["local"] = n if n.isdigit() else "?"
     try:
@@ -592,7 +593,7 @@ def builder_rows(rows, st, oc_states, tiers, now=None, log=None):
         if b == "opencode":
             up = any(t == "ok" for t in oc_states.values())
             detail = " · ".join(f"{m.split('/')[-1]} {t}" for m, t in oc_states.items())
-            local = next((m for m in oc_states if m.startswith("linuxbox/")), None)
+            local = next((m for m in oc_states if m.startswith(localcfg.BOX + "/")), None)
             lead = []
             if local and log is not None:
                 passed, reviewed = first_pass(log, local)
@@ -726,8 +727,8 @@ def page():
                else f"<table>{pr_rows}</table>" if pr_rows else '<div class="empty">No open PRs</div>')
 
     return f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<meta http-equiv=refresh content=5><title>Example Factory</title>{STYLE}
-<header><h1>Example Factory</h1>{pills}<a class="pill" href="/tests">model tests</a><span class="clock">{time.strftime('%H:%M:%S')}</span></header>
+<meta http-equiv=refresh content=5><title>{html.escape(localcfg.NAME)}</title>{STYLE}
+<header><h1>{html.escape(localcfg.NAME)}</h1>{pills}<a class="pill" href="/tests">model tests</a><span class="clock">{time.strftime('%H:%M:%S')}</span></header>
 <main>
 <section class="tiles">{tiles}</section>
 {tests_heading(runs)}{tests_html}

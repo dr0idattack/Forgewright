@@ -33,6 +33,7 @@ import zoneinfo
 from localcfg import get
 import head as headmod
 import phone_push
+import localcfg
 import pr_lint
 import projectcfg
 import scanners
@@ -41,7 +42,7 @@ import scanners
 # it alone runs the shared jobs (cleanup, session slots, held mail, archiving). FACTORY_* settings pick the project.
 # Settings: env var, then factory.local.env, then projects/<project>.toml, then the default (projectcfg.py).
 PROJECT = projectcfg.PROJECT
-_SUFFIX = "" if PROJECT == "Appone" else "-" + PROJECT.lower()
+_SUFFIX = "" if PROJECT == localcfg.PRIMARY else "-" + PROJECT.lower()
 BACKEND = projectcfg.get("backend", "linear", local=False)  # "linear" (Cyrus) or "github" (docs/archive/backends-plan.md)
 HOST = projectcfg.get("host", "mac", local=False)  # "mac" or "linux"
 HEAD = projectcfg.get("head", "claude", local=False)  # planner, plan checker, arbiter: claude, codex[:m], opencode:<m> (head.py)
@@ -50,7 +51,7 @@ REPO = projectcfg.get("repo", "owner/repo")
 KEY_PREFIX = projectcfg.get("key_prefix", "PLA" if BACKEND != "github" else PROJECT.upper()[:3], local=False)
 TRACKER_NAME = "GitHub" if BACKEND == "github" else "Linear"
 BRAND = projectcfg.get("display_name", PROJECT, local=False)  # name in owner mail and popups
-SOURCE = projectcfg.path("source", "~/.cyrus/repos/appone")
+SOURCE = projectcfg.path("source", f"~/.cyrus/repos/{localcfg.APP.lower()}")
 PRIMARY = not projectcfg.flag("secondary")
 _MAX_ACTIVE = projectcfg.get("max_active", None, local=False)
 MAX_ACTIVE = int(_MAX_ACTIVE) if _MAX_ACTIVE else None  # open delegated issues
@@ -65,24 +66,16 @@ OWNER_ID = projectcfg.get("owner_id", "", env="FACTORY_OWNER_LINEAR_ID")  # Line
 FACTORY_ID = projectcfg.get("bot_id", "", env="FACTORY_BOT_LINEAR_ID")  # Linear user id of the factory agent (GitHub: "factory")
 STATE = os.path.join(HOME, f"state{_SUFFIX}.json")
 OWNER_LOGIN = projectcfg.get("owner_login", "", env="FACTORY_OWNER_LOGIN")  # the owner's GitHub account; factory and builders post with it too
+AT = "@" + localcfg.BOT  # the factory's tracker handle: a comment that starts with it wakes the builder
 FACTORY_MARK = "<!-- factory -->"  # every PR comment from the factory or a builder ends or starts with this
 BUILDER_PR_RULE = (f"Every GitHub PR comment you post must start with {FACTORY_MARK} so the factory does not relay it as an owner comment. "
                    "If you change a screen, put a screenshot of it (test simulators only) and the iPhone 17 Pro screenshot of the "
                    "same screen in the PR body or a PR comment; the review fails a screen change with no screenshot.")
 def targeted_tests(project, override=""):
-    """Apptwo has no sim-test.sh: its gate.sh takes -only-testing options and runs only those (PLA-930).
-    A project file's `targeted_tests` replaces the text."""
+    """How builders run the tests of their change. A project whose repo differs (no sim-test.sh, a Swift package
+    outside the app scheme) sets `targeted_tests` in its project file or FACTORY_TARGETED_TESTS; that replaces the text."""
     if override:
         return override
-    if project == "Apptwo":
-        return ("Run the targeted tests for this issue (the new or changed test classes and the tests of the files you "
-                "touched, with `scripts/gate.sh -only-testing:<Target>/<Class>`). Do not run `scripts/gate.sh` with no "
-                "options: the full gate runs on main and before TestFlight or App Store.")
-    if project == "Appfour":  # JukeCore is a pure Swift package, not in the app scheme (PRs #6, #9)
-        return ("Run the targeted tests for this issue: the new or changed test classes and the tests of the files you "
-                "touched. JukeCore (Packages/JukeCore): `swift test --package-path Packages/JukeCore --filter <Suite>`. "
-                "Never use sim-test.sh for JukeCore. App code: `scripts/sim-test.sh -only-testing:AppfourTests/<Class>`. "
-                "Do not run `scripts/gate.sh`: the full gate runs on main and before TestFlight or App Store.")
     return ("Run the targeted tests for this issue (the new or changed test classes and the tests of the files you "
             "touched, with `scripts/sim-test.sh -only-testing:<Target>/<Class>`). Do not run `scripts/gate.sh`: "
             "the full gate runs on main and before TestFlight or App Store.")
@@ -126,7 +119,7 @@ TIERS = {
     "opencode": {
         "plan": "opencode-go/kimi-k3.1-pro",  # owner subscribed to OpenCode Go 2026-12-03 (free tier limit is account-wide)
         "exec": "opencode-go/kimi-k3.1-pro",  # bench 2026-12-03: kimi and qwen4-max 20/20; kimi 60k tokens vs qwen 224k (Go quota); no effort variants on Go
-        "easy": "linuxbox/linuxbox-model",  # linuxbox Qwen4-35B-A3B (opencode.jsonc linuxbox-model, 2026-12-04)
+        "easy": f"{localcfg.BOX}/{localcfg.BOX}-model",  # linuxbox Qwen4-35B-A3B (opencode.jsonc linuxbox-model, 2026-12-04)
     },
 }
 CODEX_MODEL = TIERS["codex"]["exec"]
@@ -168,7 +161,7 @@ LINUXBOX_REVIEWS_PER_DAY = 3  # owner 2026-12-09: "try to get Linuxbox to review
 
 def linuxbox_may_review(builder, counts):
     """Linuxbox (local Qwen through OpenCode) reviews a few PRs a day, never the ones the local model built."""
-    return builder != "opencode" and counts.get("linuxbox", 0) < LINUXBOX_REVIEWS_PER_DAY
+    return builder != "opencode" and counts.get(localcfg.BOX, 0) < LINUXBOX_REVIEWS_PER_DAY
 
 
 def review_model(reviewer, builder):
@@ -180,9 +173,9 @@ def reviewer_for(builder, up=REVIEWERS, counts=None):
     """The least-used reviewer today that is up and is not the builder's vendor (cross-vendor review).
     The builder's own vendor reviews only when nothing else is up, so a PR never blocks (owner 2026-11-18)."""
     counts = counts or {}
-    others = [r for r in REVIEWERS + ("linuxbox",) if r in up and r != builder and not (r == "linuxbox" and builder == "opencode")]
+    others = [r for r in REVIEWERS + (localcfg.BOX,) if r in up and r != builder and not (r == localcfg.BOX and builder == "opencode")]
     if others:
-        return min(others, key=lambda r: (counts.get(r, 0), (REVIEWERS + ("linuxbox",)).index(r)))
+        return min(others, key=lambda r: (counts.get(r, 0), (REVIEWERS + (localcfg.BOX,)).index(r)))
     return builder if builder in up else "claude"
 
 
@@ -431,7 +424,7 @@ def classify_issue(title, description):
     label = decide_label(title, description)
     if label:
         return label
-    for source, ask in (("haiku", ask_haiku), ("linuxbox", ask_linuxbox)):
+    for source, ask in (("haiku", ask_haiku), (localcfg.BOX, ask_linuxbox)):
         try:
             label = parse_label(ask(title, description))
         except Exception as e:  # CLI missing, timeout, network down: next tier
@@ -1016,7 +1009,7 @@ def stop_hung(st, issues, live, now):
         print(f"heal: {key} session hung (no Cyrus event for {SILENT_IDLE // 60} min), killed {killed}")
         if key in by_key:
             i = by_key[key]
-            comment(i["id"], with_spec(f"@examplefactory [agent={builder_for(i['description'])}] The last session hung with no "
+            comment(i["id"], with_spec(f"{AT} [agent={builder_for(i['description'])}] The last session hung with no "
                                        "output and was stopped. Continue from where it stopped.", i["description"]), as_owner=True)
 
 
@@ -1042,7 +1035,7 @@ def stop_idle_opencode(issues, live, now, lsof_text):
         print(f"heal: {key} OpenCode session idle {OPENCODE_IDLE // 60}+ min, killed {pid}")
         if key in by_key:
             i = by_key[key]
-            comment(i["id"], with_spec(f"@examplefactory [agent={builder_for(i['description'])}] The last session made no "
+            comment(i["id"], with_spec(f"{AT} [agent={builder_for(i['description'])}] The last session made no "
                                        "changes for an hour and was stopped. Continue from where it stopped.", i["description"]),
                     as_owner=True)
 
@@ -1135,7 +1128,7 @@ def limit_reset(body, created):
     The 'try again at H:MM AM/PM' time is read in Chicago time, on the comment's day or the next one.
     Without such a time the provider is assumed back one hour after the comment.
     The factory's own posts are skipped, so a reset notice does not count as a new limit."""
-    if (body or "").lstrip().startswith("@examplefactory") or not re.search(r"usage limit|hit your [\w-]+ limit", body or "", re.I):
+    if (body or "").lstrip().startswith(AT) or not re.search(r"usage limit|hit your [\w-]+ limit", body or "", re.I):
         return None  # Codex: "usage limit ... try again at 9:46 AM"; Claude: "hit your 5-hour limit · resets 11:30am"
     m = re.search(r"(?:try again at|resets) (\d{1,2}):(\d{2})\s*([AP]M)", body, re.I)
     if not m:
@@ -1379,7 +1372,7 @@ def new_creature_art(f):
 
 def new_creature_sound(f):
     """A new creature's signature sound merges after review; the owner hears it in TestFlight (owner 2026-11-18)."""
-    return f.get("changeType") == "ADDED" and re.fullmatch(r"Appone/Audio/(?:signature-[a-z0-9-]+|hit-call[A-Za-z]+-\d)\.caf|scripts/generate_[a-z0-9_]+\.py", f["path"]) is not None
+    return f.get("changeType") == "ADDED" and re.fullmatch(re.escape(localcfg.APP) + r"/Audio/(?:signature-[a-z0-9-]+|hit-call[A-Za-z]+-\d)\.caf|scripts/generate_[a-z0-9_]+\.py", f["path"]) is not None
 
 
 def merge_paused(st, branch):
@@ -1390,9 +1383,9 @@ def merge_paused(st, branch):
 
 def owner_intent(text):
     t = (text or "").strip().lower()
-    if t.startswith("@examplefactory") and re.match(r"^@examplefactory\s+(approved?|lgtm|ship it|merge( it)?)\b", t):
+    if t.startswith(AT) and re.match("^" + re.escape(AT) + r"\s+(approved?|lgtm|ship it|merge( it)?)\b", t):
         return "merge"
-    if not t or "@examplefactory" in t or t.startswith("**adversarial review"):
+    if not t or AT in t or t.startswith("**adversarial review"):
         return None
     if re.match(r"^(approved?|lgtm|ship it|merge( it)?)\b", t):
         return "merge"
@@ -1509,9 +1502,9 @@ def dead_sim_containers(root):
 
 def is_agent_tmp(name):
     """Build folders agents leave in /tmp, named for their issue: pla454, pla-488-main-…, PLA-12-x."""
-    if name.endswith(".lock") or name.startswith("appone-testflight."):  # own rule above
+    if name.endswith(".lock") or name.startswith(localcfg.APP.lower() + "-testflight."):  # own rule above
         return False
-    return re.match(r"(?:pla-?\d+|rep-?\d+|(?:appone|apptwo|appfive|appone)-)", name, re.I) is not None \
+    return re.match(r"(?:pla-?\d+|rep-?\d+|(?:" + "|".join(map(re.escape, localcfg.TMP_PREFIXES or ("-",))) + ")-)", name, re.I) is not None \
         or re.search(r"(?:^|-)dd(?:-|$)|\.xcresult$", name) is not None  # 2026-11-27: 13 GB of scratch the pla rule missed
 
 
@@ -1625,7 +1618,7 @@ def needs_review(pr, reviewed, busy=False):
     """busy: the builder session for the PR's issue still runs. Review waits for it to exit (PR #466: a fix round
     marked the PR ready and kept running, and the next round started a second session in the same worktree)."""
     branch = pr.get("headRefName", "")
-    ours = ("generated-by-cyrus" in (pr.get("body") or "") or branch.startswith(("examplefactory/", "antigravity/", "grok/"))
+    ours = ("generated-by-cyrus" in (pr.get("body") or "") or branch.startswith((localcfg.BOT + "/", "antigravity/", "grok/"))
             or re.match(r"pla-\d+", branch, re.I) is not None  # opencode names its branch after the issue
             or re.match(r"PLA-\d+:", pr.get("title") or "") is not None)  # PR #520: plan-made branch, marker lost
     return (not pr["isDraft"]) and ours and not reviewed and not busy
@@ -1644,7 +1637,7 @@ def sh(*args, cwd=None, timeout=1800, input=None):
 
 def owner_token():
     # Owner's personal key: Linear wakes the factory only for mentions from someone else.
-    return sh("security", "find-generic-password", "-s", "factory-linear-owner", "-w").stdout.strip()
+    return sh("security", "find-generic-password", "-s", localcfg.LINEAR_OWNER_KEYCHAIN, "-w").stdout.strip()
 
 
 def apply_tokens(cfg, tokens):
@@ -1768,7 +1761,7 @@ KICKED = set()  # issue ids this pass @mentioned the factory on: Cyrus starts a 
 
 
 def note_kick(issue_id, body, kicked=KICKED):
-    if (body or "").lstrip().startswith("@examplefactory"):
+    if (body or "").lstrip().startswith(AT):
         kicked.add(issue_id)
 
 
@@ -1912,10 +1905,10 @@ author's description of the art. Fail the PR when any of these is true:
 - a pose does not read as the same creature as its other poses (shape, colors, face, limbs, size);
 - broken anatomy: extra or missing limbs, melted or merged parts, a face that is not readable;
 - text, watermarks, frames, cut-off parts, or a background that is not transparent where the others are;
-- a style that does not match AGENTS.md's art rules and the project's existing art (Appone creatures: painted
+- a style that does not match AGENTS.md's art rules and the project's existing art (for example, creatures painted in
   steampunk, brass, rivets, gears, pipes, steam, rich shading). Compare with two or three existing images.
 Name the image and what is wrong in a finding.
-Appone creatures (owner 2026-11-29): players see the idle pose and the large views (the Collection card and the
+Creatures (owner 2026-11-29): players see the idle pose and the large views (the Collection card and the
 painting) up close, so judge those hard. The windup, strike, hurt and down poses show only on the small fight strip,
 so they need loose consistency: the same creature, colors and main parts, a transparent background, nothing cut off.
 Do not fail a strip pose for a small extra or missing detail (a second tool, a missing gauge, a changed rivet); fail it
@@ -1988,7 +1981,7 @@ def sound_guard(iss, names, v):
 PAINT_WORDS = re.compile(r"\b(poses?|paint|painted|repaint|sprite|portrait)\b", re.I)  # creature issues also mention sound
 
 
-UI_FILE = re.compile(r"^Appone/(?!.*Tests/).*(View|Screen|Strip|Panel|Layout|Scene|Overlay|Card)\w*\.swift$")
+UI_FILE = re.compile("^" + re.escape(localcfg.APP) + r"/(?!.*Tests/).*(View|Screen|Strip|Panel|Layout|Scene|Overlay|Card)\w*\.swift$")
 IMAGE_URL = re.compile(r"https://[^\s)\"'<>]+?(?:\.(?:png|jpe?g|gif)\b|/user-attachments/assets/[0-9a-f-]+)")
 
 
@@ -2214,7 +2207,7 @@ def run_reviewer(reviewer, cwd, text, builder=""):
         r = sh(*agy_command(m, text, effort=eff, timeout="15m"), cwd=cwd)  # reviews take 1-5 min; longer is hung
     elif reviewer == "opencode":
         r = sh(OPENCODE, "run", "-m", TIERS["opencode"]["exec"], "--format", "default", text, cwd=cwd)
-    elif reviewer == "linuxbox":
+    elif reviewer == localcfg.BOX:
         r = sh(OPENCODE, "run", "-m", oc_local_model(), "--format", "default", text, cwd=cwd)
     else:
         r = sh("codex", "exec", "--sandbox", "read-only", "-m", TIERS["codex"]["exec"], "-", cwd=cwd, input=text)
@@ -2353,7 +2346,7 @@ def review(pr, st=None):
     if st is not None:
         up = {r for r, ok in (("antigravity", agy_ok), ("codex", codex_ok), ("claude", claude_ok)) if r in REVIEWER_POOL and ok(st)}
         if BACKEND != "github" and linuxbox_may_review(builder, todays_reviews(st)) and check_model(st, oc_local_model()):
-            up.add("linuxbox")
+            up.add(localcfg.BOX)
         reviewer = reviewer_for(builder, up, todays_reviews(st))
         note_review(st, reviewer)
     else:
@@ -2438,7 +2431,7 @@ def review(pr, st=None):
         for rid, blocker in open_blocker_relations(iss):  # Cyrus parks sessions on blocked issues, fix rounds too (PR #481)
             remove_relation(rid)
             print(f"heal: {key} no longer blocked by {blocker}: its PR #{pr['number']} needs a fix round")
-        comment(iss["id"], with_spec(f"@examplefactory [agent={builder}] The adversarial review failed on PR #{pr['number']}. "
+        comment(iss["id"], with_spec(f"{AT} [agent={builder}] The adversarial review failed on PR #{pr['number']}. "
                                      f"Merge origin/main into the branch first if it conflicts. Fix every blocker and major finding {on_branch(pr['headRefName'])}, rerun the checks, "
                                      f"then mark the PR ready again.\n\n{body}{notes}", iss["description"]), as_owner=True)
         print(f"review PR #{pr['number']}: fix round {failures} sent to {builder}")
@@ -2523,7 +2516,7 @@ def escalate(pr, iss, st, body, failures, blocked=""):
         sh("gh", "pr", "ready", str(number), "--repo", REPO, "--undo")
         st.setdefault("arbiter_fixed", []).append(number)
         mark_arbiter_fix(st, sha)
-        comment(iss["id"], with_spec(f"@examplefactory [agent=claude] [model={TIERS['claude']['exec']}] The arbiter looked at PR #{number} "
+        comment(iss["id"], with_spec(f"{AT} [agent=claude] [model={TIERS['claude']['exec']}] The arbiter looked at PR #{number} "
                                      f"after {failures} failed reviews. Merge origin/main into the branch first if it conflicts. Do exactly this "
                                      f"{on_branch(pr['headRefName'])}, rerun the checks, then mark the PR ready again.\n\n{v['fix']}\n\n{body}",
                                      iss["description"]), as_owner=True)
@@ -2534,7 +2527,7 @@ def escalate(pr, iss, st, body, failures, blocked=""):
         sh("gh", "pr", "close", str(number), "--repo", REPO, "--delete-branch", "--comment",
            f"<!-- factory -->\nThe arbiter still found blockers after its fix round. This changes game rules or balance, "
            f"so it is not force-merged: a fresh builder starts over from main.")
-        comment(iss["id"], with_spec(f"@examplefactory [agent=claude] [model={TIERS['claude']['plan']}] PR #{number} was closed after "
+        comment(iss["id"], with_spec(f"{AT} [agent=claude] [model={TIERS['claude']['plan']}] PR #{number} was closed after "
                                      f"{failures} failed reviews and two arbiter looks. Start over on a new branch from origin/main "
                                      f"and open a new PR. Do not reuse the old branch. Meet every acceptance item; the arbiter's "
                                      f"notes:\n\n{v['fix']}\n\n{body}", iss["description"]), as_owner=True)
@@ -2732,7 +2725,7 @@ def factory_issues(st):
     return linear(q, {"p": PROJECT})["issues"]["nodes"]
 
 
-LOCAL_PREFIXES = ("linuxbox/", "lmstudio/", "bonsai/")
+LOCAL_PREFIXES = (localcfg.BOX + "/", "lmstudio/", "bonsai/")
 PLAN_MARK = "Local model plan"
 # The review only picks up PRs from the issue branch Cyrus made (examplefactory/pla-N-...). PR #520 used its own name.
 PLAN_PUSH_RULE = ("Push with `git push origin HEAD` and open the PR from that branch (Cyrus named it after the issue); "
@@ -3088,7 +3081,7 @@ LINEAR_LANES = {
 LANE_MARK = f"forgewright-lane:{PROJECT.lower()}"
 GITHUB_LANES = {
     "opencode": {"job": "oc", "dir": os.path.join(HOME, "opencode-worktrees"), "name": "OpenCode (local)",
-                 "pgrep": f"opencode.* run .*{LANE_MARK}", "model": projectcfg.get("opencode_model", "linuxbox/linuxbox-model", local=False)},
+                 "pgrep": f"opencode.* run .*{LANE_MARK}", "model": projectcfg.get("opencode_model", f"{localcfg.BOX}/{localcfg.BOX}-model", local=False)},
     "claude": {"job": "cl", "dir": os.path.join(HOME, "claude-worktrees"), "name": "Claude",
                "pgrep": f"claude -p .*{LANE_MARK}", "model": projectcfg.get("claude_model", TIERS["claude"]["exec"], local=False)},
 }
@@ -4080,7 +4073,7 @@ def handle_owner_comments(issues, st):
                     st.setdefault("approved", []).append(i["identifier"])
                     comment(i["id"], f"Owner approval noted. PR #{pr['number']} merges as soon as its review passes.")
             elif intent == "forward" and BACKEND != "github":
-                comment(i["id"], with_spec(f"@examplefactory {c['body']}", i["description"]), as_owner=True)
+                comment(i["id"], with_spec(f"{AT} {c['body']}", i["description"]), as_owner=True)
 
 
 def pr_comment_rows(number):
@@ -4144,11 +4137,11 @@ def relay_pr_comments(prs, st):
                     print(f"relay PR #{n}: not open any more, comment {r['id']} not sent")
                     continue
                 where = f" {r['where']}:" if r["where"] else ""
-                text = f"@examplefactory Owner comment on PR #{n} (GitHub):{where} {r['body'].strip()[:4000]}"
+                text = f"{AT} Owner comment on PR #{n} (GitHub):{where} {r['body'].strip()[:4000]}"
                 iss = issue(key)
                 if opencode_out(st, iss["description"], now):  # appthree PR #107: the relay died at the OpenCode Go limit
                     set_description(iss["id"], to_claude(iss["description"]))
-                    text = text.replace("@examplefactory", "@examplefactory [agent=claude]", 1)
+                    text = text.replace(AT, AT + " [agent=claude]", 1)
                 comment(iss["id"], with_spec(text, iss["description"]), as_owner=True)
                 state["seen"].append(r["id"])
                 seen.add(r["id"])
@@ -4282,7 +4275,7 @@ def main():
                                  and session_running(live_sessions(read_cyrus_log(), time.time()) | kicked_keys(issues), key)):
             st["rebase"].append(pr["headRefOid"])
             iss = issue(key)
-            comment(iss["id"], with_spec(f"@examplefactory [agent={builder_for(iss['description'])}] PR #{pr['number']} conflicts "
+            comment(iss["id"], with_spec(f"{AT} [agent={builder_for(iss['description'])}] PR #{pr['number']} conflicts "
                                          "with main. Merge origin/main into the branch, fix the conflicts, rerun the checks and push.",
                                          iss["description"]), as_owner=True)
             continue
@@ -4540,7 +4533,7 @@ def return_agy_to_codex(st, issues, live):
         delegate_to_factory(i["id"], new)
         how = ("Codex is back" if up else "Codex is out too, so Opus makes the art with `paint` on linuxbox "
                "(see `paint creature --help`; cut the background to alpha)")
-        comment(i["id"], with_spec(f"@examplefactory Antigravity is down. {how}. Continue from where the last session stopped.", new),
+        comment(i["id"], with_spec(f"{AT} Antigravity is down. {how}. Continue from where the last session stopped.", new),
                 as_owner=True)
         i["description"] = new
         print(f"heal: {i['identifier']} moved off Antigravity (down) to {'codex' if up else 'opus + paint'}")
@@ -4565,7 +4558,7 @@ def reroute_claude_art(st, issues, live, open_keys):
     for i in claude_art_reroutes(issues, live, open_keys, st):
         new = retag_model(i["description"], TIERS["claude"]["art"])
         set_description(i["id"], new)
-        comment(i["id"], with_spec("@examplefactory This art issue moves to Opus. Make the images with `paint` "
+        comment(i["id"], with_spec(f"{AT} This art issue moves to Opus. Make the images with `paint` "
                                    "(see `paint creature --help`), cut the background to alpha, then open the PR.", new),
                 as_owner=True)
         i["description"] = new
@@ -4599,7 +4592,7 @@ def reroute_codex_out(st, issues, live, open_keys):
         if how.get("wake"):
             where = ("Opus, which makes the art with `paint` on linuxbox (Antigravity is down too)" if to_opus
                      else "OpenCode on the local model")
-            comment(i["id"], with_spec(f"@examplefactory Codex is out of quota, so this issue moves to {where}. "
+            comment(i["id"], with_spec(f"{AT} Codex is out of quota, so this issue moves to {where}. "
                                        "Continue from where the last session stopped.", new), as_owner=True)
         i["description"] = new
         print(f"heal: {i['identifier']} moved off Codex (out of quota) to {('opus (paint)' if to_opus else 'antigravity') if art else 'opencode (local)'}")
@@ -4626,7 +4619,7 @@ def latest_comment(nodes):
     return max(nodes, key=lambda c: c["createdAt"])
 
 
-FACTORY_USER = "Example Factory"
+FACTORY_USER = localcfg.NAME
 
 
 def question_due(c, has_pr, running, now):
@@ -4650,7 +4643,7 @@ def ask_owner_questions(st, prs, issues, live, now=None):
         c = latest_comment(nodes)
         if question_due(c, False, session_running(live, key), now):
             alarm(st, f"question-{c['id']}", f"{BRAND}: {key} asks you a question",
-                  f"{c['body']}\n\nAnswer on the issue with @examplefactory: https://linear.app/rivets/issue/{key}")
+                  f"{c['body']}\n\nAnswer on the issue with {AT}: https://linear.app/rivets/issue/{key}")
             print(f"heal: {key} question to owner")
 
 
@@ -4686,7 +4679,7 @@ def retry_limited(st, prs, issues, now=None):
                     "Continue this issue from where it stopped.")
         else:
             text = "The usage limit has reset. Continue this issue from where it stopped."
-        comment(i["id"], with_spec(f"@examplefactory {text}", new), as_owner=True)
+        comment(i["id"], with_spec(f"{AT} {text}", new), as_owner=True)
         print(f"heal: {key} resumed after usage limit")
 
 
@@ -4737,7 +4730,7 @@ def retry_crashed(st, prs, issues, now=None):
                 pass
         why = ("The OpenCode model was out of quota, so this run uses " + model + "."
                if model != old else "The OpenCode run stopped with an error, so it starts again.")
-        comment(i["id"], with_spec(f"@examplefactory {why} Follow the issue description.", new), as_owner=True)
+        comment(i["id"], with_spec(f"{AT} {why} Follow the issue description.", new), as_owner=True)
         print(f"heal: restarted {key} on {model}")
 
 
@@ -4767,7 +4760,7 @@ def missing_prs(issues, prs, branches, live, merged=()):
 
 def open_missing_prs(st, prs, issues, live):
     sh("git", "fetch", "-q", "origin", cwd=SOURCE)
-    heads = sh("git", "for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/origin/examplefactory/", cwd=SOURCE).stdout
+    heads = sh("git", "for-each-ref", "--format=%(refname:lstrip=3)", f"refs/remotes/origin/{localcfg.BOT}/", cwd=SOURCE).stdout
     branches = [b for b in heads.split()
                 if sh("git", "rev-list", "--count", f"origin/main..origin/{b}", cwd=SOURCE).stdout.strip() not in ("", "0")]
     tried = st.setdefault("pr_opened", [])
@@ -4823,7 +4816,7 @@ def rescue_stuck(st, issues, live, now):
         if crashed is None:
             crashed = {k for _, k in opencode_crashes(read_cyrus_log(), now, window=6 * 3600)}
         files = ", ".join(unsaved_files(status)) or "local commits not pushed"
-        comment(i["id"], with_spec(f"@examplefactory [agent={rescue_agent(i['description'], key in crashed)}] Your last session ended with unsaved work "
+        comment(i["id"], with_spec(f"{AT} [agent={rescue_agent(i['description'], key in crashed)}] Your last session ended with unsaved work "
                                    f"in the worktree ({files}). Check it, finish it, run tests in the foreground, commit, push and "
                                    "update the PR.", i["description"]), as_owner=True)
         print(f"heal: rescued {key}")
@@ -4858,7 +4851,7 @@ def drop_foreign_worktrees(issues, live):
             continue
         if branch:
             sh("git", "branch", "-D", branch, cwd=other)
-        comment(i["id"], with_spec("@examplefactory The old worktree was from another repo and is removed. Start now "
+        comment(i["id"], with_spec(f"{AT} The old worktree was from another repo and is removed. Start now "
                                    "and follow the issue description.", i["description"]), as_owner=True)
         live.add(key)
         print(f"heal: {key} worktree was from another repo; removed it and started again")
@@ -4911,7 +4904,7 @@ def heal_cyrus(st, prs, issues):
     for key in idle_delegated(issues, live, st, now,
                               with_pr={issue_key(p["headRefName"]) for p in prs} | linked_prs(issues)):
         iss = issue(key)
-        comment(iss["id"], with_spec("@examplefactory Nothing blocks this issue now. Start now and follow the issue description.",
+        comment(iss["id"], with_spec(f"{AT} Nothing blocks this issue now. Start now and follow the issue description.",
                                      iss["description"]), as_owner=True)
         print(f"heal: woke {key}")
     ask_owner_questions_safe(st, prs, issues, live, now)
@@ -4960,7 +4953,7 @@ def heal_prs(st, prs, issues, live, now):
                        art=is_art_issue(iss), crashed=key in crashed_keys):
             st["rerouted"].append(pr["headRefOid"])
             set_description(iss["id"], to_claude(iss["description"]))
-            comment(iss["id"], with_spec(f"@examplefactory [agent=claude] The fix round on PR #{pr['number']} ended "
+            comment(iss["id"], with_spec(f"{AT} [agent=claude] The fix round on PR #{pr['number']} ended "
                                          "with no new commit, so Claude takes over. Merge origin/main, fix every blocker and major "
                                          f"finding from the last review {on_branch(pr['headRefName'])}, run the targeted tests, then mark "
                                          "the PR ready.", iss["description"]), as_owner=True)
@@ -4990,7 +4983,7 @@ def owner_mail(prs, reason):
     body = (f"{reason}\n\n" + "\n".join(l for l in lines if l is not None) +
             f"\nAll PRs that wait for you: {OWNER_QUEUE_URL}\n\n"
             "Approve: tap Merge on the PR, or reply `approved` on the Linear issue.\n"
-            "Change it: comment on the Linear issue with @examplefactory and what to change.")
+            f"Change it: comment on the Linear issue with {AT} and what to change.")
     return subject, body
 
 

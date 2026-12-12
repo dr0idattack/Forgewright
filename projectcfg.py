@@ -18,7 +18,7 @@ except ImportError:
 import localcfg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROJECT = os.environ.get("FACTORY_PROJECT", "Appone")
+PROJECT = os.environ.get("FACTORY_PROJECT", localcfg.PRIMARY)
 
 
 def project_file(project, root=HERE):

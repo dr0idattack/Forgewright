@@ -11,6 +11,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # run from a worktree: localcfg sits next to this file
+import localcfg  # noqa: E402
+
 try:
     from PIL import Image
 except ImportError:
@@ -22,7 +25,7 @@ GATE = re.compile(r"gate\.sh|gradlew|gradle|swift test|xcodebuild|sim-test\.sh",
 ATTRIBUTION = re.compile(r"co-authored-by|generated with|\U0001F916", re.I)
 SCRATCH = re.compile(r"(^|/)(output_art|tmp|\.factory|DerivedData|pr-evidence)/|^/tmp/|\.log$", re.I)
 XCODEPROJ = re.compile(r"\.xcodeproj/")
-TRACKED_XCODEPROJ = "Appone.xcodeproj/"  # the one project the repos track
+TRACKED_XCODEPROJ = localcfg.APP + ".xcodeproj/"  # the one project the repos track
 CONTACT = re.compile(r"(contact|sheet)[^/]*\.(png|jpe?g|heic)$", re.I)
 EVIDENCE = re.compile(r"(^|/)(docs|screenshots|marketing|store)/", re.I)
 CREATURE_ART = re.compile(r"\.png$", re.I)
@@ -90,7 +93,7 @@ def new_app_text_literal(diff_text):
     for line in diff_text.splitlines():
         if line.startswith("+++ "):
             path = line[6:] if line.startswith("+++ b/") else ""
-        elif line.startswith("+") and path.startswith("Appone/") and 'Text("' in line:
+        elif line.startswith("+") and path.startswith(localcfg.APP + "/") and 'Text("' in line:
             return True
     return False
 
@@ -150,8 +153,8 @@ def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, 
     if mergeable == "CONFLICTING" or any(MARKER.match(l) for l in diff_text.splitlines()):
         out.append("Merge conflict with main (or conflict markers in the diff). Merge origin/main and fix it.")
     if body is not None and "CatalogKeyTests" not in body and new_app_text_literal(diff_text):
-        out.append("New Text(\"...\") literal in Appone/. Add its key to Localizable.xcstrings, run "
-                   "`scripts/sim-test.sh -only-testing:ApponeTests/CatalogKeyTests` and write the result.")
+        out.append(f"New Text(\"...\") literal in {localcfg.APP}/. Add its key to Localizable.xcstrings, run "
+                   f"`scripts/sim-test.sh -only-testing:{localcfg.APP}Tests/CatalogKeyTests` and write the result.")
     if body is not None and not WHOLE_TARGET.search(body):
         for cls in new_test_classes(diff_text, sources or {}):
             if not re.search(rf"\b{cls}\b", body):

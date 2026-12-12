@@ -4685,12 +4685,11 @@ class CreaturePoseWeightTests(unittest.TestCase):
         self.assertIn("do not fail", text.lower())
 
 
-def test_apptwo_targeted_tests_use_its_gate_script():
+def test_targeted_tests_project_setting_replaces_the_default():
     # PLA-930, 2026-11-29: Apptwo has no scripts/sim-test.sh; the builder stopped with "the wrapper does not exist".
-    # Its only simulator entry is scripts/gate.sh, which takes -only-testing options.
-    apptwo = _review.targeted_tests("Apptwo")
-    assert "scripts/gate.sh -only-testing:<Target>/<Class>" in apptwo
-    assert "sim-test.sh" not in apptwo
+    # Such a project sets targeted_tests (project file or FACTORY_TARGETED_TESTS); it replaces the default text.
+    own = "Run `scripts/gate.sh -only-testing:<Target>/<Class>`."
+    assert _review.targeted_tests("Apptwo", own) == own
     assert "scripts/sim-test.sh -only-testing:<Target>/<Class>" in _review.targeted_tests("Appone")
 
 
@@ -4944,16 +4943,6 @@ class MailSubjectProjectTests(unittest.TestCase):
             self.assertTrue(subject.startswith("Appfour: PR #1"), subject)
             subject, _ = review.owner_mail([{"number": 1, "headRefName": "a"}, {"number": 2, "headRefName": "b"}], "r")
             self.assertTrue(subject.startswith("Appfour: 2 PRs"), subject)
-
-
-class TargetedTestsAppfourTests(unittest.TestCase):
-    def test_appfour_core_uses_swift_test_not_sim_test(self):
-        # 2026-12-04: Appfour PRs #6 and #9: Codex ran sim-test.sh on JukeCoreTests (not in the app scheme),
-        # it failed before tests, and Codex left the PR a draft.
-        from review import targeted_tests
-        t = targeted_tests("Appfour")
-        self.assertIn("swift test --package-path Packages/JukeCore --filter", t)
-        self.assertIn("AppfourTests", t)
 
 
 class FixBranchTest(unittest.TestCase):

@@ -22,3 +22,13 @@ _LOCAL = _read()
 
 def get(key, default=""):
     return os.environ.get(key) or _LOCAL.get(key) or default
+
+
+# Install names. The defaults are the public placeholders; an install sets its own in factory.local.env.
+PRIMARY = get("FACTORY_PRIMARY", "Appone")  # the primary project: it alone runs the shared jobs
+APP = get("FACTORY_APP", "Appone")  # the primary app's Xcode name: APP.xcodeproj, APP/ sources, ~/.cyrus/repos/<app>
+BOT = get("FACTORY_BOT_LOGIN", "examplefactory")  # the factory's tracker handle (@BOT) and branch prefix (BOT/)
+NAME = get("FACTORY_NAME", "Example Factory")  # display name; also the factory's Linear user name
+BOX = get("FACTORY_LOCAL_BOX", "linuxbox")  # the local-model host: model id BOX/BOX-model, reviewer and label name
+TMP_PREFIXES = tuple(p for p in get("FACTORY_TMP_PREFIXES", "appone,apptwo,appfive").split(",") if p)  # agent /tmp dirs
+LINEAR_OWNER_KEYCHAIN = get("FACTORY_LINEAR_OWNER_KEYCHAIN", "factory-linear-owner")  # keychain item: owner's Linear key

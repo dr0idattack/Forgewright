@@ -11,9 +11,10 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
+import localcfg  # noqa: E402
 from localcfg import get  # noqa: E402
 
-SOURCE = os.path.expanduser("~/.cyrus/repos/appone")
+SOURCE = os.path.expanduser(f"~/.cyrus/repos/{localcfg.APP.lower()}")
 STATE = os.path.expanduser("~/.cyrus/factory/phone.json")
 BUILD = os.path.expanduser("~/.cyrus/factory/phone-build")
 DEVICE = get("FACTORY_PHONE_DEVICE")
@@ -56,14 +57,14 @@ def install(sha):
     sh("git", "worktree", "add", "--detach", tree, sha, cwd=SOURCE)
     try:
         sh("xcodegen", "generate", "-q", cwd=tree)
-        r = sh("xcodebuild", "-quiet", "-project", "Appone.xcodeproj", "-scheme", "Appone",
+        r = sh("xcodebuild", "-quiet", "-project", f"{localcfg.APP}.xcodeproj", "-scheme", localcfg.APP,
                "-configuration", "Debug", "-destination", f"id={DEVICE}", "-derivedDataPath", BUILD,
                "-allowProvisioningUpdates", "build", cwd=tree, timeout=1800)
         if r.returncode:
             return f"build failed: {(r.stdout + r.stderr)[-400:]}"
     finally:
         sh("git", "worktree", "remove", "--force", tree, cwd=SOURCE)
-    app = os.path.join(BUILD, "Build/Products/Debug-iphoneos/Appone.app")
+    app = os.path.join(BUILD, f"Build/Products/Debug-iphoneos/{localcfg.APP}.app")
     for _ in range(3):  # the phone sometimes answers "Busy" once
         r = sh("xcrun", "devicectl", "device", "install", "app", "--device", DEVICE, app, timeout=600)
         if r.returncode == 0:

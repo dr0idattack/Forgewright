@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 
+import localcfg
 from localcfg import get
 
 REPO = get("FACTORY_REPO", "owner/repo")
@@ -15,7 +16,7 @@ FACTORY = os.path.expanduser("~/.cyrus/factory")
 
 
 def build_report(day, merged, owner, working, nightly, phone="", spend=()):
-    subject = f"Appone factory, {day}: {len(merged)} merged" + (f", {len(owner)} needs you" if owner else "")
+    subject = f"{localcfg.PRIMARY} factory, {day}: {len(merged)} merged" + (f", {len(owner)} needs you" if owner else "")
     out = [f"Built and merged in the last 24 hours ({len(merged)}):"]
     out += [f"- #{p['number']} {p['title']} (+{p['additions']}/-{p['deletions']})\n  {p['url']}" for p in merged] \
         or ["- Nothing merged."]
@@ -90,7 +91,7 @@ def recipient():
 
 
 FACTORY_FROM = get("FACTORY_MAIL_FROM")
-SMTP_KEYCHAIN = "appone-factory-smtp"
+SMTP_KEYCHAIN = localcfg.PRIMARY.lower() + "-factory-smtp"
 
 
 def smtp_password():
@@ -105,7 +106,7 @@ def smtp_send(to, subject, body, password, smtp=None):
     import smtplib
     from email.message import EmailMessage
     msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = f"Example Factory <{FACTORY_FROM}>", to, subject
+    msg["From"], msg["To"], msg["Subject"] = f"{localcfg.NAME} <{FACTORY_FROM}>", to, subject
     msg.set_content(body)
     with (smtp or smtplib.SMTP_SSL)("smtp.gmail.com", 465, timeout=60) as s:
         s.login(FACTORY_FROM, password)
@@ -125,12 +126,12 @@ def send(to, subject, body):
     # and the queued retry sends a fresh copy. The long timeout makes that rare.
     script = '''on run argv
   tell application "Mail"
-    set m to make new outgoing message with properties {sender:"Example Factory <" & item 4 of argv & ">", subject:item 2 of argv, content:item 3 of argv, visible:false}
+    set m to make new outgoing message with properties {sender:item 5 of argv & " <" & item 4 of argv & ">", subject:item 2 of argv, content:item 3 of argv, visible:false}
     tell m to make new to recipient at end of to recipients with properties {address:item 1 of argv}
     send m
   end tell
 end run'''
-    subprocess.run(["osascript", "-e", script, to, subject, body, FACTORY_FROM], check=True, timeout=300)
+    subprocess.run(["osascript", "-e", script, to, subject, body, FACTORY_FROM, localcfg.NAME], check=True, timeout=300)
 
 
 if __name__ == "__main__":

@@ -14,11 +14,14 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
 import head  # noqa: E402
-from localcfg import get
+import localcfg  # noqa: E402
+from localcfg import get  # noqa: E402
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # factory root: logs and state files live there
-REPOS = {"appone": "state.json", "apptwo": "state-apptwo.json", "appthree": "state-appfour.json"}
-OWNER = "example-owner"
+# repo:state-file pairs, one per lane; the lane's log is the state file's name with review for state (state-x.json: review-x.log)
+REPOS = dict(p.split(":", 1) for p in get("FACTORY_SUPERVISE_REPOS",
+             "appone:state.json,apptwo:state-apptwo.json,appthree:state-appfour.json").split(",") if ":" in p)
+OWNER = get("FACTORY_OWNER_LOGIN", "example-owner")
 STALE = 30 * 60
 LONG_RUN = 60 * 60  # owner 2026-12-03: a builder past an hour may be hung
 QUIET = 20 * 60  # PLA-1231: a long builder is hung only with no Cyrus event and no worktree change for this long
@@ -30,7 +33,7 @@ OWNER_REWAKE = 24 * 3600
 SEEN = os.path.join(HERE, "supervise-seen.json")
 LOG = os.path.join(HERE, "supervise.log")
 CLAUDE = os.path.expanduser("~/.local/bin/claude")
-WORKDIR = os.path.expanduser("~/dev/appone")
+WORKDIR = os.path.expanduser(f"~/dev/{localcfg.APP.lower()}")
 CYRUS_LOG = os.path.expanduser("~/.cyrus/cyrus.log")
 WORKTREES = os.path.expanduser("~/.cyrus/worktrees")
 
@@ -223,7 +226,7 @@ def main():
     prs = [p for repo in REPOS for p in gh_prs(repo)]
     log_age = loop_age([os.path.join(HERE, f) for f in ("review.log", "state.json")], now)
     lines = []
-    for f in ("review.log", "review-apptwo.log", "review-appfour.log"):
+    for f in [p.replace("state", "review", 1).replace(".json", ".log") for p in REPOS.values()]:
         try:
             lines += open(os.path.join(HERE, f)).read().splitlines()[-3000:]
         except OSError:

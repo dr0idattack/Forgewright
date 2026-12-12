@@ -480,3 +480,12 @@ appthree #141 changed only WAVs and a Python script, but the pre-check failed it
   by making every run longer. Each run keeps agent seconds (always known) and tokens (only when the tool
   prints them, so a token average uses only issues whose every run reported tokens). Agent minutes decide
   "costly"; tokens are shown for context. No change to how builders run.
+
+## 2026-12-12: install names are settings, not code
+
+Forgewright is now the code the owner's factory runs (no private fork). The public copy had project, app, bot and
+host names written into the code, so a real install could not run it unchanged. Each name is now a setting in
+factory.local.env or env (FACTORY_NAME, FACTORY_BOT_LOGIN, FACTORY_PRIMARY, FACTORY_APP, FACTORY_LOCAL_BOX,
+FACTORY_TMP_PREFIXES, FACTORY_LINEAR_OWNER_KEYCHAIN, FACTORY_SUPERVISE_REPOS). The defaults are the old placeholders,
+so tests and a fresh install see no change. Per-project test hints moved to FACTORY_TARGETED_TESTS / targeted_tests.
+Test: tests/test_install_names.py.
