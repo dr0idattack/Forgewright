@@ -1,5 +1,6 @@
 """The xcodebuild wrapper runs one Xcode job at a time on this Mac, and a nested call does not wait."""
 import os
+import shutil
 import subprocess
 import time
 import unittest
@@ -7,6 +8,7 @@ import unittest
 WRAPPER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mac", "xcodebuild")
 
 
+@unittest.skipUnless(shutil.which("lockf"), "the wrapper uses lockf, a macOS tool")
 class XcodebuildLockTests(unittest.TestCase):
     def setUp(self):
         import tempfile

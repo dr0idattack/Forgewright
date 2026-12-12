@@ -4103,6 +4103,15 @@ class ClaudeLimitRetryTests(unittest.TestCase):
     nothing restarted them: the parser knew only Codex wording, and issues with an open PR (fix rounds) were skipped."""
     CHI = zoneinfo.ZoneInfo("America/Chicago")
 
+    def setUp(self):
+        # No real CLI probe and no live sibling state files: a Linux box had no cached probe, so probe_cached ran
+        # a real command and the test guard fired (2026-12-12).
+        import review
+        for name, fake in (("probe", lambda *a, **k: (True, "")), ("sibling_states", lambda *a, **k: [])):
+            patcher = mock.patch.object(review, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def at(self, hour, minute=0):
         return datetime.datetime(2026, 11, 19, hour, minute, tzinfo=self.CHI).timestamp()
 
