@@ -497,3 +497,12 @@ and mac/supervise.py runs a daily retro per lane (one lane a pass, only when no 
 file comes from FACTORY_LESSONS_FILE (each lane's plist and the supervise plist); empty turns it off. Verdicts
 already keep the lessons version, so the A/B score works for Linear lanes. Builders are Cyrus sessions, so each
 product repo's AGENTS.md tells them to read the lessons file. Tests: tests/test_mac_learning.py.
+
+## 2026-12-12: the harness, not AGENTS.md, carries factory rules to builders
+
+Owner: "Why is this AGENTS.md driven and not by virtue of running in the Forgewright harness?" Two changes:
+- .factory/ISSUE.md (written for each Cyrus worktree) now ends with the "For builders" lessons. Product repos
+  need no "read docs/lessons.md" line, and any install gets it for free.
+- Each main gate result goes on the commit as a GitHub status (context factory/main-gate, with the test totals).
+  Agents no longer get "run the gate on main and record it" tasks; the factory's own gate is the record.
+Tests: tests/test_mac_learning.py (BuilderLessonsInIssueFile, MainGateStatus).

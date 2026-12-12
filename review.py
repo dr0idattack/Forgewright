@@ -1825,6 +1825,15 @@ def our_statuses(out):
     return [s for s in data if isinstance(s, dict) and s.get("context") == STATUS] if isinstance(data, list) else []
 
 
+GATE_TOTALS = re.compile(r"Executed \d+ tests?, with [^()\n]*?failures?")
+
+
+def gate_summary(state, log):
+    """One line for the main gate's commit status: the result and the last test totals in its log."""
+    totals = GATE_TOTALS.findall(log or "")
+    return f"main gate {state}" + (f": {totals[-1].strip()}" if totals else "")
+
+
 def set_status(sha, state, text):
     sh("gh", "api", f"repos/{REPO}/statuses/{sha}", "-f", f"state={state}",
        "-f", f"context={STATUS}", "-f", f"description={text[:140]}")
@@ -2683,7 +2692,7 @@ WORKTREE_ROOTS = [os.path.expanduser("~/.cyrus/worktrees"), os.path.expanduser("
                   os.path.expanduser("~/.cyrus/grok-worktrees")]
 
 
-def issue_markdown(i):
+def issue_markdown(i, lessons=""):
     """The issue as a file for the agent, so no agent ever needs Linear."""
     desc = (i.get("description") or "").replace("\\[", "[").replace("\\]", "]")
     notes = sorted((i.get("comments") or {}).get("nodes", []), key=lambda c: c["createdAt"])
@@ -2694,12 +2703,15 @@ def issue_markdown(i):
     if notes:
         md += ["## Comments (oldest first)", ""]
         md += [f"### {c['createdAt'][:16].replace('T', ' ')}\n\n{c['body'].strip()}\n" for c in notes]
+    if lessons.strip():  # the harness hands builders the lessons; product repos need no AGENTS.md line for it
+        md += ["## Lessons from earlier failed reviews", "", lessons.strip(), ""]
     return "\n".join(md) + "\n"
 
 
 def write_issue_files(issues, roots=WORKTREE_ROOTS):
     """Write .factory/ISSUE.md into each issue worktree that exists. Returns the paths written."""
     written = []
+    lessons = lessons_text(("builder",), "Follow each lesson that fits this issue.") if issues else ""
     for i in issues:
         for root in roots:
             tree = os.path.join(root, i["identifier"])
@@ -2707,7 +2719,7 @@ def write_issue_files(issues, roots=WORKTREE_ROOTS):
                 continue
             path = os.path.join(tree, ".factory", "ISSUE.md")
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            text = issue_markdown(i)
+            text = issue_markdown(i, lessons)
             if not os.path.exists(path) or open(path).read() != text:
                 with open(path, "w") as f:
                     f.write(text)
@@ -5298,6 +5310,10 @@ def main_gate(st, issues, now=None):
         if os.path.exists(MAIN_GATE_DONE):
             os.remove(MAIN_GATE_DONE)
     elif state in ("green", "red"):
+        if not gate.get("status_set"):  # the result lives on the commit: no agent needs to record gate runs
+            sh("gh", "api", f"repos/{REPO}/statuses/{gate['sha']}", "-f", f"state={'success' if state == 'green' else 'failure'}",
+               "-f", "context=factory/main-gate", "-f", f"description={gate_summary(state, read_text(MAIN_GATE_LOG) or '')[:140]}")
+            gate["status_set"] = True
         if state == "red":
             if issues is None:
                 return  # Linear is down: try again next run

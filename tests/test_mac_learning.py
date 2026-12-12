@@ -37,3 +37,39 @@ class MacRetro(unittest.TestCase):
         r = subprocess.run([sys.executable, "-c", "import sys; sys.path[:0]=['mac']; import supervise; print(supervise.PROMPT)"],
                            cwd=root, capture_output=True, text=True, env={**os.environ, "FACTORY_BOT_LOGIN": "shopbot"})
         self.assertIn("@shopbot [agent=claude]", r.stdout, r.stderr[-300:])
+
+
+class BuilderLessonsInIssueFile(unittest.TestCase):
+    """Builders started by Cyrus get the lessons from the harness (.factory/ISSUE.md), not from the repo's AGENTS.md."""
+
+    def test_issue_file_has_builder_lessons(self):
+        import os
+        import tempfile
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, "PLA-9"))
+        issue = {"identifier": "PLA-9", "title": "t", "description": "d", "comments": {"nodes": []}}
+        with mock.patch.object(review, "lessons_text", lambda roles=(), intro="": f"\n{intro}\nLESSON {roles}\n"):
+            path = review.write_issue_files([issue], roots=(root,))[0]
+        text = open(path).read()
+        self.assertIn("LESSON ('builder',)", text)
+
+    def test_no_lessons_no_section(self):
+        import os
+        import tempfile
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, "PLA-9"))
+        issue = {"identifier": "PLA-9", "title": "t", "description": "d", "comments": {"nodes": []}}
+        with mock.patch.object(review, "lessons_text", lambda roles=(), intro="": ""):
+            path = review.write_issue_files([issue], roots=(root,))[0]
+        self.assertNotIn("Lessons", open(path).read())
+
+
+class MainGateStatus(unittest.TestCase):
+    """The factory records each main gate result on the commit (a GitHub status), so no agent records gate runs."""
+
+    def test_summary_has_totals(self):
+        log = "Test Suite 'All tests' passed\n Executed 75 tests, with 1 test skipped and 0 failures (0 unexpected)\n"
+        self.assertEqual(review.gate_summary("green", log), "main gate green: Executed 75 tests, with 1 test skipped and 0 failures")
+
+    def test_summary_without_totals(self):
+        self.assertEqual(review.gate_summary("red", "boom"), "main gate red")
