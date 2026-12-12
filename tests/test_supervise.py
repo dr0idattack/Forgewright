@@ -214,3 +214,18 @@ class QueuedSessionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class RetroImportTests(unittest.TestCase):
+    def test_ghstatus_imports_without_tomllib(self):
+        """The Mac supervisor runs /usr/bin/python3 (3.9, no tomllib); the daily retro imports ghstatus there."""
+        import importlib
+        import sys
+        from unittest import mock
+        github = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "github")
+        with mock.patch.dict(sys.modules, {"tomllib": None}), mock.patch.object(sys, "path", [github] + sys.path):
+            sys.modules.pop("ghstatus", None)
+            ghstatus = importlib.import_module("ghstatus")
+            sys.modules.pop("ghstatus", None)
+        self.assertTrue(callable(ghstatus.trend_line))

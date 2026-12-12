@@ -18,7 +18,10 @@ import shutil
 import subprocess
 import sys
 import time
-import tomllib
+try:
+    import tomllib  # Python 3.11+; the Mac supervisor's retro imports this module on /usr/bin/python3 (3.9)
+except ImportError:
+    tomllib = None
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo root (projects/)
 STAGES = ["fx:plan", "fx:plan-review", "fx:ready", "fx:building", "fx:review", "fx:approved", "fx:merging",
