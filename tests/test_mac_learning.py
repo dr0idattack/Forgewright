@@ -73,3 +73,10 @@ class MainGateStatus(unittest.TestCase):
 
     def test_summary_without_totals(self):
         self.assertEqual(review.gate_summary("red", "boom"), "main gate red")
+
+
+class SupervisorKeepsForgewrightClean(unittest.TestCase):
+    def test_prompt_says_forgewright_is_public(self):
+        # 2026-12-12: a woken supervisor merged Forgewright PR #1 with the owner's email as author and a private project name.
+        self.assertIn("Forgewright is a public repo", supervise.PROMPT)
+        self.assertIn("noreply", supervise.PROMPT)
