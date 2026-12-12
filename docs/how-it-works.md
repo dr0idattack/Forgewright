@@ -149,6 +149,12 @@ failed reviews:
    newest and the version before each have 5 finished issues, it compares them. If the newest is worse, the
    retro must revert that lessons change. Tests in `tests/test_learning.py` (ScoreMath) check the math against
    a hand-worked case and a second, plain implementation on random data.
+8. **Fixed and broken kinds.** Each failed review also keeps its fail kinds: tests, ui, sound, security, docs,
+   build, pre-check or other. Fixed words in the blocker and major findings give the kind, so no model runs.
+   For each kind, the factory compares its share of reviews under the newest lessons version with the version
+   before. A rise of 10 points or more (with at least 3 fails) is "broken"; a drop like that is "fixed". The
+   retro removes or narrows the lesson behind each broken kind, and keeps the lessons behind fixed kinds.
+   This is the reflection step of AutoSaddler (Microsoft research), without the cost of replays.
 
 ## 1. One pass (`review.py main()`)
 

@@ -424,6 +424,33 @@ def lessons_verdict(scores):
     return "better" if a > b else "worse" if a < b else "same"
 
 
+MIN_FAILS = 3  # fails of one kind before a change in that kind counts as real, not noise
+
+
+def kind_changes(rows):
+    """Kinds of failure (review.fail_kinds) whose share of reviews rose ("broken") or fell ("fixed") by 10
+    points or more from the lessons version before to the newest one; each version needs MIN_ISSUES reviews."""
+    order, per = [], {}
+    for r in sorted(rows, key=lambda r: r[0]):
+        if len(r) < 5:
+            continue  # rows from before kinds were kept
+        if r[3] not in per:
+            order.append(r[3])
+        per.setdefault(r[3], []).append(r[4])
+    out = {"broken": [], "fixed": []}
+    if len(order) < 2 or min(len(per[v]) for v in order[-2:]) < MIN_ISSUES:
+        return out
+    old, new = per[order[-2]], per[order[-1]]
+    for kind in sorted({k for ks in old + new for k in ks}):
+        a, b = (sum(kind in ks for ks in got) for got in (old, new))
+        pa, pb = round(100 * a / len(old)), round(100 * b / len(new))
+        if pb - pa >= 10 and b >= MIN_FAILS:
+            out["broken"].append((kind, pa, pb))
+        elif pa - pb >= 10 and a >= MIN_FAILS:
+            out["fixed"].append((kind, pa, pb))
+    return out
+
+
 VERDICT_TEXT = {
     "better": "The newest lessons are better than the version before.",
     "worse": "The newest lessons are WORSE than the version before: revert the last lessons change.",
@@ -432,10 +459,15 @@ VERDICT_TEXT = {
 }
 
 
-def score_lines(scores):
+def score_lines(scores, rows=()):
     lines = [f"Lessons {s['version']}: {s['issues']} issues, {s['first_try']}% passed the first review, "
              f"{s['rounds']} review rounds on average." for s in scores[-3:]]
-    return "\n".join(lines + [VERDICT_TEXT[lessons_verdict(scores)]])
+    lines.append(VERDICT_TEXT[lessons_verdict(scores)])
+    c = kind_changes(rows)
+    for name, label in (("broken", "Broken since the last lessons change"), ("fixed", "Fixed")):
+        if c[name]:
+            lines.append(f"{label}: " + ", ".join(f"{k} ({a}% to {b}% of reviews)" for k, a, b in c[name]) + ".")
+    return "\n".join(lines)
 
 
 def snapshot(project):
@@ -465,7 +497,7 @@ def snapshot(project):
         "issues": iss,
         "prs": prs(repo),
         "learning": {"trend": trend_line(review_trend(st.get("reviews") or [], now)),
-                     "scores": score_lines(lessons_scores(st.get("reviews") or [])),
+                     "scores": score_lines(lessons_scores(st.get("reviews") or []), st.get("reviews") or []),
                      "lessons_file": cfg.get("lessons_file") or ""},
         "alarms": [{"key": k, "at": v} for k, v in sorted((st.get("alarmed") or {}).items(), key=lambda kv: -kv[1])][:10],
         "log": [l for l in log if not re.match(r"^\s*$", l)],

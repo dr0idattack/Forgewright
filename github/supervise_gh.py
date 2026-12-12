@@ -66,7 +66,8 @@ learning from failures?"). Make the factory better at its next cards:
    Score of each lessons version (the A/B test on real reviews):
 {scores}
    If it says WORSE, revert the last change to {lessons} first (git revert of that commit, in the PR of step 5),
-   then make a smaller change.
+   then make a smaller change. For each kind under "Broken since the last lessons change", find the lesson in
+   that change that caused it (git log -p {lessons}) and remove or narrow it. Keep the lessons behind "Fixed".
 2. Group the findings by cause. A cause seen on two or more cards, or one that cost three or more review rounds,
    is a lesson. Skip one-off bugs.
 3. Update {lessons}: one line per lesson with the guard to apply and the PR numbers as evidence. Merge duplicates,
@@ -248,7 +249,8 @@ def main(project):
         log.write(f"{stamp} daily retro\n")
         log.flush()
         trend = ghstatus.trend_line(ghstatus.review_trend(st.get("reviews") or [], now))
-        scores = ghstatus.score_lines(ghstatus.lessons_scores(st.get("reviews") or []))
+        rows = st.get("reviews") or []
+        scores = ghstatus.score_lines(ghstatus.lessons_scores(rows), rows)
         r = wake(cfg, RETRO.format(project=project, home=home, repo=repo, lessons=lessons, trend=trend,
                                    scores=scores), project)
         log.write(f"{time.strftime('%m-%d %H:%M')} retro: {(r.stdout or r.stderr).strip()[-1500:]}\n")

@@ -473,3 +473,6 @@ appthree #141 changed only WAVs and a Python script, but the pre-check failed it
   now keeps the lessons file's git hash; ghstatus scores each version (first-try pass %, review rounds) and
   compares the newest with the one before after 5 finished issues each. "Worse" tells the retro to revert.
   Real reviews are the benchmark: no extra model runs, no cost.
+- Fixed and broken kinds per lessons version (2026-12-12). From AutoSaddler's reflection step: one score per
+  version hides a lesson that fixed one kind of failure and broke another. Kinds come from fixed keywords,
+  not a model, so they are free and stable. We did not take AutoSaddler itself: it replays benchmarks offline.

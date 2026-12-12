@@ -2404,7 +2404,7 @@ def review(pr, st=None):
     set_status(sha, "success" if ok else "failure", f"{reviewer}: {v['verdict']}")
     print(f"review PR #{pr['number']} ({key}): {v['verdict']} by {reviewer}")
     if CURRENT.get("st") is not None:  # GitHub projects: the pass state, saved at the end of the pass
-        record_review(CURRENT["st"], key, v["verdict"], time.time(), lessons_version())
+        record_review(CURRENT["st"], key, v["verdict"], time.time(), lessons_version(), fail_kinds(v, reviewer))
     failures = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
                   "--jq", '[.comments[].body | select(startswith("**Adversarial review") and contains(": FAIL"))] | length').stdout.strip()
     if ok:
@@ -2813,12 +2813,38 @@ def lessons_text(roles=LESSONS_FOR, intro=PLAN_INTRO):
 REVIEW_PERIOD = 28 * 24 * 3600  # the review verdicts kept for the weekly fail rate (ghstatus.review_trend)
 
 
-def record_review(st, key, verdict, now, version=""):
+FAIL_KINDS = (  # first match wins per finding; fixed words, no model call, so the counts are cheap and stable
+    ("security", r"secur|secret|credential|inject|xss|api key"),
+    ("tests", r"\btests?\b|coverage|unit test|test case"),
+    ("ui", r"\bui\b|screenshot|layout|overlap|button|screen|visual|font|colou?r"),
+    ("sound", r"sound|audio|\.wav\b|volume"),
+    ("docs", r"\bdocs?\b|readme"),
+    ("build", r"build|compile|warning|lint|crash"),
+)
+
+
+def fail_kinds(v, reviewer):
+    """The kinds of the blocker and major findings of a failed review, sorted: ghstatus.kind_changes compares
+    them between lessons versions to show which kinds a lessons change fixed or broke."""
+    if v.get("verdict") != "fail":
+        return []
+    if reviewer == "pre-check":
+        return ["pre-check"]
+    kinds = set()
+    for f in v.get("findings") or []:
+        if f.get("severity") not in ("blocker", "major"):
+            continue
+        text = f"{f.get('file') or ''} {f.get('text') or ''}".lower()
+        kinds.add(next((k for k, rx in FAIL_KINDS if re.search(rx, text)), "other"))
+    return sorted(kinds or {"other"})
+
+
+def record_review(st, key, verdict, now, version="", kinds=()):
     """Keep each pass/fail verdict for 4 weeks, with the lessons version that was live: the fail rate and the
     score of each lessons version (ghstatus.lessons_scores) show if the lessons work."""
     rows = [r for r in st.get("reviews", []) if now - r[0] < REVIEW_PERIOD]
     if verdict in ("pass", "fail"):
-        rows.append([int(now), key, verdict, version])
+        rows.append([int(now), key, verdict, version, list(kinds)])
     st["reviews"] = rows
 
 

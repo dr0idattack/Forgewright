@@ -61,7 +61,7 @@ class Trend(unittest.TestCase):
         st = {"reviews": [[NOW - 40 * DAY, "DR-0", "fail"]]}
         r.record_review(st, "DR-1", "fail", NOW)
         r.record_review(st, "DR-1", "error", NOW)  # no verdict: not counted
-        self.assertEqual(st["reviews"], [[NOW, "DR-1", "fail", ""]])
+        self.assertEqual(st["reviews"], [[NOW, "DR-1", "fail", "", []]])
 
     def test_weekly_fail_rate(self):
         rows = [[NOW - 1 * DAY, "A", "fail"], [NOW - 2 * DAY, "A", "pass"], [NOW - 3 * DAY, "B", "pass"],
@@ -98,7 +98,7 @@ class LessonsVersions(unittest.TestCase):
         r = load_review("demogame")
         st = {}
         r.record_review(st, "DR-1", "fail", NOW, "abc1234")
-        self.assertEqual(st["reviews"], [[NOW, "DR-1", "fail", "abc1234"]])
+        self.assertEqual(st["reviews"], [[NOW, "DR-1", "fail", "abc1234", []]])
 
     def test_lessons_version_is_the_blob_hash_or_empty(self):
         r = load_review("demogame")
@@ -210,3 +210,53 @@ class ScoreMath(unittest.TestCase):
         self.assertEqual(g.lessons_verdict([s("a", 5, 60, 1.5), s("b", 5, 60, 1.5)]), "same")
         self.assertEqual(g.lessons_verdict([s("a", 5, 40, 2.0), s("b", 4, 99, 1.0)]), "too early")
         self.assertEqual(g.lessons_verdict([s("a", 9, 40, 2.0)]), "too early")
+
+
+class FailKinds(unittest.TestCase):
+    """Fixed and broken kinds of failure per lessons version (the AutoSaddler reflection step, made cheap)."""
+
+    def test_kinds_come_from_the_findings(self):
+        r = load_review("demogame")
+        v = {"verdict": "fail", "findings": [
+            {"severity": "blocker", "text": "No test covers the new parser"},
+            {"severity": "major", "file": "ui/Menu.swift", "text": "The button overlaps the title in the screenshot"},
+            {"severity": "minor", "text": "Docs typo"}]}  # minor findings do not count
+        self.assertEqual(r.fail_kinds(v, "codex"), ["tests", "ui"])
+        self.assertEqual(r.fail_kinds({"verdict": "fail", "findings": [{"severity": "blocker", "text": "x"}]}, "pre-check"),
+                         ["pre-check"])
+        self.assertEqual(r.fail_kinds({"verdict": "fail", "findings": [{"severity": "blocker", "text": "odd"}]}, "codex"),
+                         ["other"])
+        self.assertEqual(r.fail_kinds({"verdict": "pass", "findings": []}, "codex"), [])
+
+    def test_record_keeps_the_kinds(self):
+        r = load_review("demogame")
+        st = {}
+        r.record_review(st, "DR-1", "fail", NOW, "abc1234", ["ui"])
+        self.assertEqual(st["reviews"], [[NOW, "DR-1", "fail", "abc1234", ["ui"]]])
+
+    def rows(self, version, start, kinds):
+        """kinds: one entry per review: a list of fail kinds, or None for a pass."""
+        return [[start + 60 * n, f"{version}{n}", "pass" if k is None else "fail", version, k or []]
+                for n, k in enumerate(kinds)]
+
+    def test_broken_and_fixed_kinds(self):
+        old = self.rows("a", NOW - 9 * DAY, [["tests"], ["tests"], ["tests"], None, None, None, None, None, None, None])
+        new = self.rows("b", NOW - 2 * DAY, [["ui"], ["ui"], ["ui"], ["tests"], None, None, None, None, None, None])
+        c = ghstatus.kind_changes(old + new)
+        self.assertEqual(c["broken"], [("ui", 0, 30)])
+        self.assertEqual(c["fixed"], [("tests", 30, 10)])
+        text = ghstatus.score_lines(ghstatus.lessons_scores(old + new), old + new)
+        self.assertIn("Broken since the last lessons change: ui (0% to 30% of reviews)", text)
+        self.assertIn("Fixed: tests (30% to 10% of reviews)", text)
+
+    def test_small_or_noisy_changes_are_not_reported(self):
+        old = self.rows("a", NOW - 9 * DAY, [["ui"], None, None, None, None, None, None, None, None, None])
+        new = self.rows("b", NOW - 2 * DAY, [["ui"], ["ui"], None, None, None, None, None, None, None, None])
+        self.assertEqual(ghstatus.kind_changes(old + new), {"broken": [], "fixed": []})  # +10 points but only 2 fails
+        few = self.rows("b", NOW - 2 * DAY, [["ui"], ["ui"], ["ui"]])
+        self.assertEqual(ghstatus.kind_changes(old + few), {"broken": [], "fixed": []})  # under 5 reviews
+        self.assertEqual(ghstatus.kind_changes([[NOW, "X", "fail", "a"]]), {"broken": [], "fixed": []})  # old rows
+
+    def test_retro_acts_on_broken_kinds(self):
+        self.assertIn("broken", s_retro().lower())
+        self.assertIn("{scores}", s_retro())
