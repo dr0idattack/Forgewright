@@ -1,0 +1,46 @@
+#!/bin/sh
+# adb wrapper: agents never touch a physical Android device (owner rule: real devices take store or beta builds only).
+# Device actions (install, shell, push, ...) pass only when every target is an emulator (serial emulator-*).
+# `adb devices`, `adb version`, help and server start/stop always pass. The owner's own tools may set FACTORY_PHONE_OK=1.
+# Install: put this folder first in PATH, also for non-interactive SSH (top of ~/.bashrc), before platform-tools.
+# Limit: Gradle's installDebug/connectedCheck call the SDK's adb directly and do not pass through here.
+real="${REAL_ADB:-${ANDROID_HOME:-$HOME/Android/sdk}/platform-tools/adb}"
+[ "$FACTORY_PHONE_OK" = "1" ] && exec "$real" "$@"
+
+refuse() {
+  echo "adb: refused: agents never install, run or test anything on a physical device ($1). Use an emulator (emulator-*)." >&2
+  exit 3
+}
+
+serial="$ANDROID_SERIAL" want=""
+skip=0 cmd=""
+for a in "$@"; do
+  if [ $skip = 1 ]; then skip=0; continue; fi
+  if [ "$prev" = "-s" ]; then serial="$a"; prev=""; continue; fi
+  case "$a" in
+    -s) prev="-s" ;;
+    -e) want=emu ;;
+    -d) want=usb ;;
+    -t|-H|-P|-L) skip=1 ;;
+    -a) ;;
+    -*) ;;
+    *) cmd="$a"; break ;;
+  esac
+done
+
+case "$cmd" in
+  ""|devices|version|help|start-server|kill-server|reconnect|keygen) exec "$real" "$@" ;;
+esac
+
+[ "$want" = usb ] && refuse "-d picks a USB device"
+case "$serial" in
+  emulator-*) exec "$real" "$@" ;;
+  "") ;;
+  *) refuse "target $serial" ;;
+esac
+[ "$want" = emu ] && exec "$real" "$@"
+
+# No target given: adb picks the only device. Allow only when every attached device is an emulator.
+others=$("$real" devices 2>/dev/null | awk 'NR>1 && NF>=2 && $1 !~ /^emulator-/ {print $1}')
+[ -n "$others" ] && refuse "a non-emulator device is attached; pass -s emulator-NNNN"
+exec "$real" "$@"

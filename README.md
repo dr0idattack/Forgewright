@@ -38,6 +38,7 @@ To run the tests: `python3 -m pytest -q`.
 | `~/.cyrus/factory` | The live copy on the Mac (Linear projects). |
 | `projects/<project>.toml` | The settings for one project (`projectcfg.py`). An env var overrides a setting. |
 | `mac/` | The scripts for the Mac only: supervisor, status page, App Store Connect, iPhone install, Claude cost, `xcodebuild` lock. |
+| `linux/` | The guard for a Linux build host: `adb` refuses physical devices. |
 | `github/` | The scripts for the GitHub backend only: supervisor, status data, dashboard. |
 | `tests/` | The tests (`python3 -m pytest -q` runs them all). |
 | `systemd/` | The Linux timers for the pass and the supervisor, and the dashboard service. |
