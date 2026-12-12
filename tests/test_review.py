@@ -2685,6 +2685,14 @@ class AutoMergeTests(unittest.TestCase):
 
 
 class ArbiterTests(unittest.TestCase):
+    def test_unreadable_answer_keeps_the_output_tail(self):
+        """Two PRs (Dec 12): the arbiter failed in 5 s on every head and the log said only
+        "gave no answer", so nobody could see why (AGENTS.md: a check that cannot run must say so)."""
+        from review import parse_arbiter, ARBITER_OWNER
+        v = parse_arbiter("Error: hit your weekly limit")
+        self.assertTrue(v["reason"].startswith(ARBITER_OWNER["reason"]))
+        self.assertIn("hit your weekly limit", v["reason"])
+
     def test_parse_good_json_takes_the_last_object(self):
         from review import parse_arbiter
         text = 'Thinking {"decision": "fix"} more.\n{"decision": "merge", "reason": "minor", "followups": [{"title": "T", "text": "x"}], "fix": ""}'

@@ -2281,7 +2281,8 @@ def parse_arbiter(text):
         if isinstance(v, dict) and v.get("decision") in ("merge", "fix", "owner"):
             found = v
     if not found or (found["decision"] == "fix" and not (found.get("fix") or "").strip()):
-        return dict(ARBITER_OWNER)
+        tail = " ".join(text.split())[-300:]
+        return dict(ARBITER_OWNER, reason=ARBITER_OWNER["reason"] + (f" Output: {tail}" if tail else ""))
     return {"decision": found["decision"], "reason": str(found.get("reason") or ""),
             "followups": [f for f in found.get("followups") or [] if isinstance(f, dict) and f.get("title")],
             "fix": str(found.get("fix") or "")}
@@ -2520,7 +2521,7 @@ def escalate(pr, iss, st, body, failures, blocked=""):
     except Exception as e:  # an arbiter crash: try again next pass before the owner hears of it
         v = dict(ARBITER_OWNER, reason=f"The arbiter crashed: {e}")
     if v.get("reason", "").startswith(("The arbiter crashed", ARBITER_OWNER["reason"])) and arbiter_retry(st, sha):
-        print(f"PR {number}: arbiter gave no answer, retry next pass")
+        print(f"PR {number}: arbiter gave no answer, retry next pass: {v['reason'][-300:]}")
         return
     if v["decision"] == "fix":
         sh("gh", "pr", "ready", str(number), "--repo", REPO, "--undo")
