@@ -506,3 +506,8 @@ Owner: "Why is this AGENTS.md driven and not by virtue of running in the Forgewr
 - Each main gate result goes on the commit as a GitHub status (context factory/main-gate, with the test totals).
   Agents no longer get "run the gate on main and record it" tasks; the factory's own gate is the record.
 Tests: tests/test_mac_learning.py (BuilderLessonsInIssueFile, MainGateStatus).
+
+## 2026-12-12: Shared modules stay importable on Python 3.9
+The Mac supervisor runs /usr/bin/python3 (3.9). Its daily retro imports github/ghstatus.py, whose top-level
+`import tomllib` (3.11+) crashed every retro tick. Any module the Mac jobs import makes tomllib optional, as
+projectcfg.py does. Test: tests/test_supervise.py (RetroImportTests).
