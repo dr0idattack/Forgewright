@@ -1831,7 +1831,9 @@ GATE_TOTALS = re.compile(r"Executed \d+ tests?, with [^()\n]*?failures?")
 def gate_summary(state, log):
     """One line for the main gate's commit status: the result and the last test totals in its log."""
     totals = GATE_TOTALS.findall(log or "")
-    return f"main gate {state}" + (f": {totals[-1].strip()}" if totals else "")
+    failing = [t for t in totals if not re.search(r"with 0 failures|and 0 failures", t)]
+    pick = (failing or totals)[-1:] if totals else []  # a failing suite outranks a later green one
+    return f"main gate {state}" + (f": {pick[0].strip()}" if pick else "")
 
 
 def set_status(sha, state, text):

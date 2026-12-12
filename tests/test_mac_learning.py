@@ -71,6 +71,12 @@ class MainGateStatus(unittest.TestCase):
         log = "Test Suite 'All tests' passed\n Executed 75 tests, with 1 test skipped and 0 failures (0 unexpected)\n"
         self.assertEqual(review.gate_summary("green", log), "main gate green: Executed 75 tests, with 1 test skipped and 0 failures")
 
+    def test_summary_shows_failing_totals_over_later_green_ones(self):
+        # 2026-12-12: unit tests failed 1, then a later UI suite passed 6; the status said "6 tests, with 0 failures".
+        log = (" Executed 453 tests, with 1 test skipped and 1 failure (0 unexpected) in 171.6 seconds\n"
+               " Executed 6 tests, with 0 failures (0 unexpected) in 56.0 seconds\n")
+        self.assertEqual(review.gate_summary("red", log), "main gate red: Executed 453 tests, with 1 test skipped and 1 failure")
+
     def test_summary_without_totals(self):
         self.assertEqual(review.gate_summary("red", "boom"), "main gate red")
 
