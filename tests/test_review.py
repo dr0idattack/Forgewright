@@ -1634,6 +1634,15 @@ class HealTest(unittest.TestCase):
         d = followup_description({"text": "Turn the winch. Confirm with the owner which gear they meant."}, 819)
         self.assertIn("Do not ask the owner", d)
 
+    def test_followup_commands_become_its_acceptance(self):
+        # A follow-up named its failing command only in prose, had no Acceptance section, so the factory ran
+        # only the default checks and the review failed three rounds on "command missing from factory output".
+        from review import followup_description, acceptance_commands
+        d = followup_description({"text": "`~/tools/godot --path . -- --shot party` fails with 'FAIL: 2'. Fix the "
+                                          "`shot_runner.gd` threshold."}, 418)
+        self.assertEqual(acceptance_commands(d), ["~/tools/godot --path . -- --shot party"])
+        self.assertNotIn("## Acceptance", followup_description({"text": "Redo the owl poses."}, 209))
+
     def test_followups_say_the_pr_is_merged_and_work_starts_from_main(self):
         # 2026-12-09: PLA-1277's arbiter fix text said "at head 5e3e27cf" and "rewrite the PR body" of PR #878,
         # which was already merged. The builder chased the merged PR, opened no PR and ended twice.
