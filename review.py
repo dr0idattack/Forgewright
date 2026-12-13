@@ -4459,7 +4459,14 @@ def rereview_due(pr, status, age, done, text=""):
         return False
     if status == "pending" and text.endswith(" reviewing"):
         return age > 7200 and pr["headRefOid"] + ":stale" not in done
-    return status == "failure" and age > 600 and pr["headRefOid"] not in done
+    return status == "failure" and age > 600 and rereview_key(pr, text) not in done
+
+
+def rereview_key(pr, text=""):
+    """A pre-check fail is fixed in the PR body alone, with no new commit: key it on the body too."""
+    if text.startswith("pre-check"):
+        return pr["headRefOid"] + ":body:" + hashlib.sha1((pr.get("body") or "").encode()).hexdigest()[:8]
+    return pr["headRefOid"]
 
 
 def on_branch(branch):
@@ -4966,7 +4973,8 @@ def heal_prs(st, prs, issues, live, now):
         state = ps[0]["state"]
         age = now - calendar.timegm(time.strptime(ps[0]["updated_at"], "%Y-%m-%dT%H:%M:%SZ"))
         if rereview_due(pr, state, age, st.setdefault("rereviewed", []), ps[0].get("description") or ""):
-            st["rereviewed"].append(pr["headRefOid"] + (":stale" if state == "pending" else ""))
+            st["rereviewed"] += ([pr["headRefOid"] + ":stale"] if state == "pending"
+                                 else [pr["headRefOid"], rereview_key(pr, ps[0].get("description") or "")])
             print(f"heal: review PR #{pr['number']} again")
             review(pr, st)
             continue

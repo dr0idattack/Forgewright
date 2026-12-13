@@ -1567,6 +1567,17 @@ class HealTest(unittest.TestCase):
         self.assertFalse(rereview_due(pr, "failure", age=60, done=[]), "reviewed in this same run")
         self.assertFalse(rereview_due(dict(pr, labels=[{"name": "needs-owner"}]), "failure", age=900, done=[]))
 
+    def test_pre_check_fail_is_reviewed_again_when_the_body_changes(self):
+        # A fix round fixed only the PR body after a pre-check fail; the head stayed, so no review came again.
+        pr = {"isDraft": False, "headRefOid": "abc", "body": "old"}
+        done = []
+        self.assertTrue(rereview_due(pr, "failure", age=900, done=done, text="pre-check: fail"))
+        import review as rr
+        done.append(rr.rereview_key(pr, "pre-check: fail"))
+        self.assertFalse(rereview_due(pr, "failure", age=900, done=done, text="pre-check: fail"))
+        self.assertTrue(rereview_due(dict(pr, body="new"), "failure", age=900, done=done, text="pre-check: fail"))
+        self.assertFalse(rereview_due(dict(pr, body="new"), "failure", age=900, done=["abc"], text="codex: fail"))
+
     def test_review_cut_off_mid_run_is_started_again_once(self):
         # appthree PR #138: a network outage killed the re-review; "antigravity reviewing" stayed pending for 2 days.
         pr = {"isDraft": False, "headRefOid": "abc"}
