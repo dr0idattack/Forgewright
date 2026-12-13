@@ -205,6 +205,16 @@ class AntigravityTests(unittest.TestCase):
         args = sh.call_args[0]
         self.assertEqual(args[args.index("--print-timeout") + 1], "15m")
 
+    def test_local_review_gives_up_after_20_minutes_and_falls_back(self):
+        # A local-model review hit the 30-min shell limit, raised, and left the PR pending with no fallback.
+        import review
+        def hang(*a, **k):
+            raise subprocess.TimeoutExpired(a, k.get("timeout"))
+        with mock.patch.object(review, "sh", side_effect=hang) as sh:
+            out = review.run_reviewer(review.localcfg.BOX, "/tmp", "review it")
+        self.assertEqual(sh.call_args[1].get("timeout"), 1200)
+        self.assertEqual(fallback_reviewer("claude", review.localcfg.BOX, out), "antigravity")
+
     def test_agy_command_is_headless_with_model(self):
         cmd = agy_command("gemini-4-argon-high", "do it")
         self.assertEqual(cmd[0], "agy")

@@ -1395,7 +1395,7 @@ def owner_intent(text):
 def fallback_reviewer(builder, reviewer, output, agy_up=True, tried=()):
     """When the reviewer is out of quota, pick the next provider that did not build the PR and was not tried.
     Last resort: the builder's own provider reviews. A weaker check beats a PR that never merges."""
-    if not re.search(r"usage limit|rate limit|quota|5-hour limit|free-limit", output, re.I):
+    if not re.search(r"usage limit|rate limit|quota|5-hour limit|free-limit|reviewer timed out", output, re.I):
         return None
     skip = {reviewer, *tried}
     for cand in ["antigravity" if agy_up else None, "codex", "claude", "opencode"]:
@@ -2220,7 +2220,10 @@ def run_reviewer(reviewer, cwd, text, builder=""):
     elif reviewer == "opencode":
         r = sh(OPENCODE, "run", "-m", TIERS["opencode"]["exec"], "--format", "default", text, cwd=cwd)
     elif reviewer == localcfg.BOX:
-        r = sh(OPENCODE, "run", "-m", oc_local_model(), "--format", "default", text, cwd=cwd)
+        try:  # the local host is shared; a review past 20 min is hung, so let another reviewer take the PR
+            r = sh(OPENCODE, "run", "-m", oc_local_model(), "--format", "default", text, cwd=cwd, timeout=1200)
+        except subprocess.TimeoutExpired:
+            return "local reviewer timed out after 20 min"
     else:
         r = sh("codex", "exec", "--sandbox", "read-only", "-m", TIERS["codex"]["exec"], "-", cwd=cwd, input=text)
     return r.stdout + "\n" + r.stderr[-2000:]
