@@ -1424,6 +1424,14 @@ class HealTest(unittest.TestCase):
         self.assertTrue(review.owner_held({"title": "Android (paused): MusicTable.kt must read the music.json 'maps' key"}))
         self.assertFalse(review.owner_held({"title": "Show a paused banner on the pause screen"}))
 
+    def test_human_play_test_is_owner_held(self):
+        """2026-12-12: a "Human play-test: ..." follow-up was dispatched and woken; each builder rightly stopped with
+        no PR because only a person on a real phone can play it."""
+        import review
+        self.assertTrue(review.owner_held({"title": "Human play-test: win rate and minutes per level"}))
+        self.assertTrue(review.owner_held({"title": "Human playtest of level 3"}))
+        self.assertFalse(review.owner_held({"title": "Add a play-test button to the debug menu"}))
+
     def test_pr_linked_in_another_repo_counts_as_a_pr(self):
         """PLA-1140 (2026-12-05): its PR was forgewright #8, not a appone PR, so the factory woke it twice."""
         import review
