@@ -4659,6 +4659,19 @@ def question_due(c, has_pr, running, now):
             and c["body"].rstrip().endswith("?") and now - epoch(c["createdAt"]) >= 600)
 
 
+def open_question(nodes):
+    """True when the newest comment is a factory agent's question that nobody has answered yet."""
+    if not nodes:
+        return False
+    c = latest_comment(nodes)
+    return (c.get("user") or {}).get("name") == FACTORY_USER and c["body"].rstrip().endswith("?")
+
+
+def awaits_answer(issue_id):
+    """A wake must not send a builder back to work while its question to the owner is open (PLA-1363)."""
+    return open_question(issue_comments(issue_id, with_user=True))
+
+
 def ask_owner_questions(st, prs, issues, live, now=None):
     """Mail the owner once when a factory agent stopped to ask a question and left no PR."""
     now = now or time.time()
@@ -4842,6 +4855,8 @@ def rescue_stuck(st, issues, live, now):
         state = f"{zlib.crc32((status + head).encode()):08x}"
         if now - newest < RESCUE_IDLE or st.setdefault("rescued", {}).get(key) == state:
             continue
+        if awaits_answer(i["id"]):
+            continue
         st["rescued"][key] = state
         if crashed is None:
             crashed = {k for _, k in opencode_crashes(read_cyrus_log(), now, window=6 * 3600)}
@@ -4934,6 +4949,9 @@ def heal_cyrus(st, prs, issues):
     for key in idle_delegated(issues, live, st, now,
                               with_pr={issue_key(p["headRefName"]) for p in prs} | linked_prs(issues)):
         iss = issue(key)
+        if awaits_answer(iss["id"]):
+            print(f"heal: {key} waits for an answer to its question; not woken")
+            continue
         comment(iss["id"], with_spec(f"{AT} Nothing blocks this issue now. Start now and follow the issue description.",
                                      iss["description"]), as_owner=True)
         print(f"heal: woke {key}")
