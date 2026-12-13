@@ -528,3 +528,8 @@ A builder checking audio ran `xcrun devicectl ... process launch` on the owner's
 - mac/iphone_install.py (hourly Debug installs on the owner's phone) is removed: phones take store or beta builds only.
 An issue that needs a real-device check goes to the owner, never to an agent.
 Tests: tests/test_physical_device_guard.py.
+
+## 2026-12-12: "Human play-test" issues are owner-held
+A follow-up titled "Human play-test: ..." went to a builder twice (dispatch, then idle wake). Only a person on a
+real phone can play it, so each builder stopped with no PR and the supervisor saw a stuck builder. `owner_held`
+now matches "human play-test"/"playtest" titles: never dispatched, never woken. Test: test_human_play_test_is_owner_held.
