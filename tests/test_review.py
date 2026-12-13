@@ -5142,3 +5142,45 @@ class ForeignWorktreeTests(unittest.TestCase):
                 mock.patch.object(_review, "comment", _no_side_effects):
             _review.drop_foreign_worktrees(issues, set())
         self.assertFalse([c for c in calls if c[1] == "worktree"])
+
+
+class OpenQuestionWakeTests(unittest.TestCase):
+    """2026-12-13: a builder asked the owner which rule to relax, and the rescue and idle wakes sent it back
+    to work twice with no answer; each session asked again and ended with no PR."""
+    def run_rescue(self, newest):
+        import review, tempfile
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "PLA-9"))
+        open(os.path.join(tmp, "PLA-9", "a.json"), "w").close()
+        out = {"status": " M a.json\n", "rev-list": "0\n", "rev-parse": "abc\n"}
+        saved = review.WORKTREES, review.sh, review.comment, review.issue_comments
+        calls = []
+        review.WORKTREES = tmp
+        review.sh = lambda *a, **k: type("R", (), {"stdout": next((v for k2, v in out.items() if k2 in a), ""), "returncode": 0})()
+        review.comment = lambda *a, **k: calls.append(a)
+        review.issue_comments = lambda i, with_user=False: [newest]
+        try:
+            i = {"identifier": "PLA-9", "id": "x", "priority": 2, "delegate": {"name": "bot"},
+                 "state": {"type": "started"}, "description": ""}
+            review.rescue_stuck({}, [i], set(), 10**10)
+        finally:
+            review.WORKTREES, review.sh, review.comment, review.issue_comments = saved
+        return calls
+
+    def test_rescue_waits_while_the_builder_question_is_open(self):
+        import review
+        q = {"id": "c", "createdAt": "2026-12-13T10:00:00Z", "body": "Which rule should change?",
+             "user": {"name": review.FACTORY_USER}}
+        self.assertEqual(self.run_rescue(q), [])
+
+    def test_rescue_runs_after_the_owner_answers(self):
+        a = {"id": "c", "createdAt": "2026-12-13T10:00:00Z", "body": "Use 2.5% gaps.", "user": {"name": "Owner"}}
+        self.assertEqual(len(self.run_rescue(a)), 1)
+
+    def test_open_question(self):
+        import review
+        me = {"name": review.FACTORY_USER}
+        self.assertTrue(review.open_question([{"createdAt": "1", "body": "x"}, {"createdAt": "2", "body": "Which one?\n", "user": me}]))
+        self.assertFalse(review.open_question([{"createdAt": "2", "body": "Which one?", "user": me},
+                                               {"createdAt": "3", "body": "Use A.", "user": {"name": "Owner"}}]))
+        self.assertFalse(review.open_question([]))
