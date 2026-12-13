@@ -4836,11 +4836,12 @@ def unsaved_work(git_status_text, ahead_count):
     return bool(changed_paths(git_status_text)) or ahead_count > 0
 
 
-def rescue_agent(desc, crashed):
+def rescue_agent(desc, crashed, rescued_before=False):
     """Who finishes a stopped session's work. An OpenCode session that crashed goes to Claude (2026-11-30:
-    PLA-983 crashed twice on the free model)."""
+    PLA-983 crashed twice on the free model). A second rescue goes to Claude: the builder already left
+    work unsaved once (2026-12-13: Codex stopped twice with no PR)."""
     builder = builder_for(desc)
-    return "claude" if crashed and builder == "opencode" else builder
+    return "claude" if rescued_before or (crashed and builder == "opencode") else builder
 
 
 def rescue_stuck(st, issues, live, now):
@@ -4864,11 +4865,12 @@ def rescue_stuck(st, issues, live, now):
             continue
         if awaits_answer(i["id"]):
             continue
+        rescued_before = key in st["rescued"]
         st["rescued"][key] = state
         if crashed is None:
             crashed = {k for _, k in opencode_crashes(read_cyrus_log(), now, window=6 * 3600)}
         files = ", ".join(unsaved_files(status)) or "local commits not pushed"
-        comment(i["id"], with_spec(f"{AT} [agent={rescue_agent(i['description'], key in crashed)}] Your last session ended with unsaved work "
+        comment(i["id"], with_spec(f"{AT} [agent={rescue_agent(i['description'], key in crashed, rescued_before)}] Your last session ended with unsaved work "
                                    f"in the worktree ({files}). Check it, finish it, run tests in the foreground, commit, push and "
                                    "update the PR.", i["description"]), as_owner=True)
         print(f"heal: rescued {key}")
