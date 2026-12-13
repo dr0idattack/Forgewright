@@ -2120,7 +2120,14 @@ def followup_description(f, number):
     """No builder tag: the router picks the builder, so art follow-ups reach Codex Terra."""
     return (f"PR #{number} is merged. Start from origin/main and open a new PR; skip steps that only edit "
             f"PR #{number} or its old head.\n\n{f.get('text', '')}\n\nDo not ask the owner which reading they meant: pick the most likely one, "
-            f"build it, and say your pick in the PR.\n\nFollow-up from PR #{number}")
+            f"build it, and say your pick in the PR.\n\nFollow-up from PR #{number}{followup_acceptance(f.get('text', ''))}")
+
+
+def followup_acceptance(text):
+    """An Acceptance section from the commands the follow-up names, so the factory runs them on the new PR."""
+    cmds = [c.strip() for c in re.findall(r"`([^`\n]+)`", text or "") if ACCEPTANCE_COMMANDS.match(c.strip())]
+    cmds = list(dict.fromkeys(cmds))
+    return ("\n\n## Acceptance\n" + "\n".join(f"- `{c}`" for c in cmds)) if cmds else ""
 
 
 FOLLOWUP_STOP = {"the", "a", "an", "on", "in", "of", "to", "for", "with", "after", "and", "is", "main", "fails", "fail", "pr"}
@@ -3854,7 +3861,7 @@ PLAYTEST_RECORD = projectcfg.get("playtest_record", {}, local=False) or {}  # {c
 PLAYTEST_RELEASE = "playtest-media"
 PLAYTEST_TIMEOUT = 900
 ACCEPTANCE_TIMEOUT = 600  # seconds per command
-ACCEPTANCE_COMMANDS = re.compile(r"^(uv|timeout|python3?|bash|sh|grep|git|test|ls|\./|~/|tools/)")
+ACCEPTANCE_COMMANDS = re.compile(r"^((uv|timeout|python3?|bash|sh|grep|git|test|ls)\b|\./|~/|tools/)")  # \b: `shot_runner.gd` is no command
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\[[0-9;]*m")
 
 
