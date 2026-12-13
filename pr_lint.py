@@ -30,6 +30,8 @@ CONTACT = re.compile(r"(contact|sheet)[^/]*\.(png|jpe?g|heic)$", re.I)
 EVIDENCE = re.compile(r"(^|/)(docs|screenshots|marketing|store)/", re.I)
 CREATURE_ART = re.compile(r"\.png$", re.I)
 CREATURE_PATH = re.compile(r"(pose|creature|idle|sprite)", re.I)
+# UV texture maps of a 3D model are opaque by design: no cut-out check
+TEXTURE_MAP = re.compile(r"(^|/)models/|_(base_?color|albedo|diffuse|emissive|emission|normal|roughness|metal(lic)?|orm|ao|height)\.png$", re.I)
 MARKER = re.compile(r"^\+(<{7}|>{7})(\s|$)")
 TEST_CLASS = re.compile(r"^\s*(?:@\w+\s+)*(?:final\s+)?class\s+(\w+)")
 NEW_TEST = re.compile(r"^\+\s*func\s+(test\w*)\(")
@@ -164,7 +166,7 @@ def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, 
         out.append("A `swift test` run in the PR body has no `-Xswiftc -warnings-as-errors`, but scripts/gate.sh uses it. "
                    "Run the tests again with it (a warning fails main) and write that result.")
     for path, data in (image_paths or {}).items():
-        if EVIDENCE.search(path) or not CREATURE_ART.search(path) or not CREATURE_PATH.search(path):
+        if EVIDENCE.search(path) or TEXTURE_MAP.search(path) or not CREATURE_ART.search(path) or not CREATURE_PATH.search(path):
             continue
         if not has_alpha(data):
             out.append(f"{path} has no alpha channel. Cut the background to transparent alpha.")

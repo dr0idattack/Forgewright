@@ -117,6 +117,15 @@ class LintTests(unittest.TestCase):
         for path in ["docs/screenshots/a.png", "Appone/Assets.xcassets/bg.imageset/bg.png"]:
             self.assertEqual(run(changed_files=[path], image_paths={path: png(2)}), [], path)
 
+    def test_3d_texture_maps_not_checked(self):
+        # UV texture maps of a 3D model are opaque by design; only cut-out sprites need alpha
+        for path in ["assets/models/creatures/moth/moth_emissive.png",
+                     "assets/models/creatures/moth/moth_base_color.png",
+                     "assets/models/creatures/moth/moth_normal.png"]:
+            with mock.patch.object(pr_lint, "corners_opaque", return_value=True):
+                self.assertEqual(run(changed_files=[path], image_paths={path: png(2)}), [], path)
+                self.assertEqual(run(changed_files=[path], image_paths={path: png(6)}), [], path)
+
     def test_opaque_corners_flagged_when_pillow_present(self):
         path = "Appone/Assets.xcassets/x-pose-idle.imageset/x.png"
         with mock.patch.object(pr_lint, "corners_opaque", return_value=True):
