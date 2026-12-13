@@ -249,3 +249,10 @@ class StrictSwiftTest(unittest.TestCase):
                 fh.write("swift test -c release --package-path P -Xswiftc -warnings-as-errors\n")
             self.assertTrue(pr_lint.strict_swift_gate(d))
             self.assertFalse(pr_lint.strict_swift_gate(os.path.join(d, "scripts")))
+
+
+def test_node_test_command_counts_as_test_result():
+    """A Workers/Node project PR (`npm test -- test/x.test.ts` at head) failed pre-check for 'No test result'."""
+    body = "- `npm test -- test/branding.test.ts` at head `abc1234def`: Tests 2 passed (2)."
+    out = pr_lint.lint(body, "abc1234def", ["src/x.ts", "test/x.test.ts"], "", "MERGEABLE")
+    assert not [f for f in out if "test result" in f], out

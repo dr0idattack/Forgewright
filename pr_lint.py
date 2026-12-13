@@ -21,7 +21,7 @@ except ImportError:
 
 CLAIM = re.compile(r"\b(pending|todo|tbd)\b", re.I)
 SHA = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b", re.I)
-GATE = re.compile(r"gate\.sh|gradlew|gradle|swift test|xcodebuild|sim-test\.sh", re.I)
+GATE = re.compile(r"gate\.sh|gradlew|gradle|swift test|xcodebuild|sim-test\.sh|npm (run )?test|vitest", re.I)
 ATTRIBUTION = re.compile(r"co-authored-by|generated with|\U0001F916", re.I)
 SCRATCH = re.compile(r"(^|/)(output_art|tmp|\.factory|DerivedData|pr-evidence)/|^/tmp/|\.log$", re.I)
 XCODEPROJ = re.compile(r"\.xcodeproj/")
