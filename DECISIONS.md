@@ -538,3 +538,8 @@ now matches "human play-test"/"playtest" titles: never dispatched, never woken. 
 A builder asked the owner which rule to relax. The rescue wake ("unsaved work") and the idle wake sent it back
 to work with no answer, so each session asked again and ended with no PR. `awaits_answer` now skips both wakes
 while the newest comment is the factory agent's question. Test: OpenQuestionWakeTests.
+
+## 2026-12-13: A second rescue goes to Claude
+A Codex session left unsaved work, was rescued, and stopped again with the work still uncommitted and no PR.
+The rescue sent it back to Codex each time. Now the second rescue of an issue goes to Claude.
+Test: RescueAgentTests.test_second_rescue_goes_to_claude.

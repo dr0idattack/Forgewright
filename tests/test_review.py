@@ -4897,6 +4897,14 @@ class RescueAgentTests(unittest.TestCase):
         self.assertEqual(rescue_agent(d, crashed=False), "opencode")
         self.assertEqual(rescue_agent("[agent=codex]", crashed=True), "codex")
 
+    def test_second_rescue_goes_to_claude(self):
+        """2026-12-13: a Codex session left unsaved work twice and ended with no PR each time; the second
+        rescue went back to Codex, which stopped again. A second rescue goes to Claude."""
+        from review import rescue_agent
+        self.assertEqual(rescue_agent("[agent=codex]", crashed=False, rescued_before=False), "codex")
+        self.assertEqual(rescue_agent("[agent=codex]", crashed=False, rescued_before=True), "claude")
+        self.assertEqual(rescue_agent("[agent=opencode]", crashed=False, rescued_before=True), "claude")
+
 
 class ClaudeLimitProbeTests(unittest.TestCase):
     """2026-11-30: "You've hit your 5-hour limit · resets 1:20am" emailed the owner "claude CLI is broken"."""
