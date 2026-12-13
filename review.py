@@ -4362,7 +4362,9 @@ def owner_held(i):
     # "Decide ..." asks the owner to choose (PLA-587); a builder must not choose for them.
     decide = re.match(r"^(?:[a-z]+-\d+\s*[—-]\s*)?decide\b", t) is not None
     # "Android (paused): ..." waits for the owner to lift a pause (PLA-1137).
-    return t.endswith("(owner)") or "do not build" in t or "(paused)" in t or decide
+    # A "Human play-test" needs a person on a real phone; a builder can only stop with no PR (2026-12-12).
+    human = re.search(r"\bhuman play-?test", t) is not None
+    return t.endswith("(owner)") or "do not build" in t or "(paused)" in t or decide or human
 
 
 PR_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
