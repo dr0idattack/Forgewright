@@ -256,3 +256,34 @@ def test_node_test_command_counts_as_test_result():
     body = "- `npm test -- test/branding.test.ts` at head `abc1234def`: Tests 2 passed (2)."
     out = pr_lint.lint(body, "abc1234def", ["src/x.ts", "test/x.test.ts"], "", "MERGEABLE")
     assert not [f for f in out if "test result" in f], out
+
+
+def test_waiting_text_in_body_flagged():
+    """A review failed: the PR body still said tests were 'waiting for the Xcode lock' after the green result."""
+    out = run(body=GOOD + "\nRe-running the tests now (waiting for the Mac Xcode lock).\n")
+    assert [f for f in out if "waiting for" in f.lower()], out
+
+
+class AndroidGateTest(unittest.TestCase):
+    """A review failed: the PR changed android/ but the body had no android-gate.sh result."""
+    FILES = ["android/app/src/main/java/x/Creatures.kt"]
+
+    def test_android_change_without_android_gate_flagged(self):
+        out = run(changed_files=self.FILES, android_gate=True)
+        self.assertTrue(any("android-gate.sh" in f for f in out), out)
+
+    def test_android_gate_result_ok(self):
+        body = GOOD + "- `scripts/android-gate.sh`: ANDROID GATE PASS at `eb0cba8e`.\n"
+        self.assertEqual(run(body=body, changed_files=self.FILES, android_gate=True), [])
+
+    def test_no_android_change_or_no_script_not_flagged(self):
+        self.assertEqual(run(android_gate=True), [])
+        self.assertEqual(run(changed_files=self.FILES), [])
+
+    def test_android_gate_read_from_repo(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(pr_lint.has_android_gate(d))
+            os.makedirs(os.path.join(d, "scripts"))
+            open(os.path.join(d, "scripts", "android-gate.sh"), "w").close()
+            self.assertTrue(pr_lint.has_android_gate(d))

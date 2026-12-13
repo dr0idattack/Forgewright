@@ -2078,7 +2078,7 @@ def pre_check(pr, tree, body):
                 images[n] = fh.read()
     body = None if BACKEND == "github" else body  # the body rules (SHA, gate script names) are Appone's PR format
     return pr_lint.lint(body, pr["headRefOid"], names, diff, None, images,  # conflicts: the rebase handler
-                        pr_lint.read_sources(names, tree), pr_lint.strict_swift_gate(tree))
+                        pr_lint.read_sources(names, tree), pr_lint.strict_swift_gate(tree), pr_lint.has_android_gate(tree))
 
 
 def scan_pr(tree):

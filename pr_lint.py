@@ -19,7 +19,7 @@ try:
 except ImportError:
     Image = None
 
-CLAIM = re.compile(r"\b(pending|todo|tbd)\b", re.I)
+CLAIM = re.compile(r"\b(pending|todo|tbd|waiting for)\b", re.I)
 SHA = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b", re.I)
 GATE = re.compile(r"gate\.sh|gradlew|gradle|swift test|xcodebuild|sim-test\.sh|npm (run )?test|vitest", re.I)
 ATTRIBUTION = re.compile(r"co-authored-by|generated with|\U0001F916", re.I)
@@ -141,7 +141,13 @@ def strict_swift_gate(root="."):
         return False
 
 
-def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, sources=None, strict_swift=False):
+def has_android_gate(root="."):
+    """True when the repo has scripts/android-gate.sh."""
+    return os.path.isfile(os.path.join(root, "scripts", "android-gate.sh"))
+
+
+def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, sources=None, strict_swift=False,
+         android_gate=False):
     """Short finding strings. body None means no PR yet: body checks are skipped."""
     docs_only = bool(changed_files) and all(f.lower().endswith(".md") for f in changed_files)  # no tests to run
     site_only = bool(changed_files) and all(f.startswith("site/") or f == "scripts/test_site.py" for f in changed_files)
@@ -163,6 +169,9 @@ def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, 
     if body is not None and strict_swift and any(f.endswith(".swift") for f in changed_files) and any("-warnings-as-errors" not in m for m in SWIFT_TEST.findall(body)):
         out.append("A `swift test` run in the PR body has no `-Xswiftc -warnings-as-errors`, but scripts/gate.sh uses it. "
                    "Run the tests again with it (a warning fails main) and write that result.")
+    if body is not None and android_gate and any(f.startswith("android/") for f in changed_files) \
+            and "android-gate.sh" not in body:
+        out.append("The diff changes android/, but the PR body has no `scripts/android-gate.sh` result. Run it and write its result line.")
     for path, data in (image_paths or {}).items():
         if EVIDENCE.search(path) or not CREATURE_ART.search(path) or not CREATURE_PATH.search(path):
             continue
@@ -205,7 +214,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     sha, files, diff, mergeable, images, sources = collect_local()
     body = pr_body(args.pr, args.repo) if args.pr and args.repo else None
-    findings = lint(body, sha, files, diff, mergeable, images, sources, strict_swift_gate())
+    findings = lint(body, sha, files, diff, mergeable, images, sources, strict_swift_gate(), has_android_gate())
     for f in findings:
         print(f"- {f}")
     return 1 if findings else 0
