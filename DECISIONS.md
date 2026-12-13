@@ -533,3 +533,8 @@ Tests: tests/test_physical_device_guard.py.
 A follow-up titled "Human play-test: ..." went to a builder twice (dispatch, then idle wake). Only a person on a
 real phone can play it, so each builder stopped with no PR and the supervisor saw a stuck builder. `owner_held`
 now matches "human play-test"/"playtest" titles: never dispatched, never woken. Test: test_human_play_test_is_owner_held.
+
+## 2026-12-13: No wake while a builder question is open
+A builder asked the owner which rule to relax. The rescue wake ("unsaved work") and the idle wake sent it back
+to work with no answer, so each session asked again and ended with no PR. `awaits_answer` now skips both wakes
+while the newest comment is the factory agent's question. Test: OpenQuestionWakeTests.
