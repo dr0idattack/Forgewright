@@ -4157,6 +4157,31 @@ class AgyPushBehindTests(unittest.TestCase):
         self.assertTrue(review.push_branch(self.b, "fix", replace=True))
         self.assertEqual(self.run("git", "show", "fix:base.txt", cwd=self.origin).stdout, "new work")
 
+    def test_fix_round_that_rewrote_its_branch_replaces_it(self):
+        """Dec 14: the arbiter told a fix round to reset its branch to main; the push could not fast-forward,
+        the merge conflicted, and the finished work went to the owner. Nobody else had moved the branch."""
+        import review
+        open(os.path.join(self.b, "base.txt"), "w").write("stray")
+        self.run("git", "commit", "-qam", "stray", cwd=self.b)
+        self.run("git", "push", "-q", "origin", "HEAD:refs/heads/fix", cwd=self.b)
+        start = self.run("git", "rev-parse", "HEAD", cwd=self.b).stdout.strip()  # the PR head the round starts from
+        self.run("git", "reset", "-q", "--hard", "HEAD~1", cwd=self.b)
+        open(os.path.join(self.b, "base.txt"), "w").write("redo")
+        self.run("git", "commit", "-qam", "redo", cwd=self.b)
+        self.assertTrue(review.push_branch(self.b, "fix", lease=start))
+        self.assertEqual(self.run("git", "show", "fix:base.txt", cwd=self.origin).stdout, "redo")
+
+    def test_lease_does_not_overwrite_a_branch_someone_else_moved(self):
+        import review
+        start = self.run("git", "rev-parse", "HEAD", cwd=self.b).stdout.strip()
+        open(os.path.join(self.a, "base.txt"), "w").write("theirs")
+        self.run("git", "commit", "-qam", "theirs", cwd=self.a)
+        self.run("git", "push", "-q", "origin", "HEAD:refs/heads/fix", cwd=self.a)
+        open(os.path.join(self.b, "base.txt"), "w").write("ours")
+        self.run("git", "commit", "-qam", "ours", cwd=self.b)
+        self.assertFalse(review.push_branch(self.b, "fix", lease=start))
+        self.assertEqual(self.run("git", "show", "fix:base.txt", cwd=self.origin).stdout, "theirs")
+
 
 class AgyJobQuotaTests(unittest.TestCase):
     """Nov 19: a job hit "Individual quota reached ... Resets in 126h58m23s"; only the 30-min probe would notice."""
