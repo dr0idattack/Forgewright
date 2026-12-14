@@ -48,6 +48,13 @@ class LintTests(unittest.TestCase):
         self.assertTrue(any("todo" in f.lower() for f in run(body=GOOD + "\nTODO: tests\n")))
         self.assertTrue(any("tbd" in f.lower() for f in run(body=GOOD + "\ngate TBD\n")))
 
+    def test_pending_as_a_code_word_is_not_a_result(self):
+        # two PRs failed pre-check for prose: "a pending `play()` call", "any pending recovery offer"
+        self.assertEqual(run(body=GOOD + "\nStop could stop a player before its pending `play()` call.\n"), [])
+        self.assertEqual(run(body=GOOD + "\nOpen keeps any pending recovery offer.\n"), [])
+        for status in ("Acceptance remains pending.", "Status: pending", "Merge pending review.", "Tests pending CI run."):
+            self.assertTrue(any("pending" in f.lower() for f in run(body=GOOD + f"\n{status}\n")), status)
+
     def test_running_result_flagged(self):
         # a test still running is no result: a merged PR with "--filter SolverTests: running." broke main
         self.assertTrue(any("running" in f.lower() for f in run(body=GOOD + "\n- `swift test --filter SolverTests`: running.\n")))

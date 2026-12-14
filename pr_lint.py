@@ -19,7 +19,9 @@ try:
 except ImportError:
     Image = None
 
-CLAIM = re.compile(r"\b(pending|todo|tbd|waiting for)\b|(?<=:)\s*(still )?running\b", re.I)
+# "pending" before a noun ("a pending `play()` call") is code talk, not a result; before a check word it is a result.
+CLAIM = re.compile(r"\bpending\b(?!\s+(?!(?:review|results?|runs?|checks?|tests?|ci|gate|approval|merge|acceptance)\b)[`\w])"
+                   r"|\b(todo|tbd|waiting for)\b|(?<=:)\s*(still )?running\b", re.I)
 SHA = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b", re.I)
 GATE = re.compile(r"gate\.sh|gradlew|gradle|swift test|xcodebuild|sim-test\.sh|npm (run )?test|vitest", re.I)
 ATTRIBUTION = re.compile(r"co-authored-by|generated with|\U0001F916", re.I)
