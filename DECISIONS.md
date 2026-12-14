@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-14: no "all done" mail when only docs changed
+
+**Why:** a lessons-file commit sent "all done, ask Claude for a TestFlight build" twice in one day (two lanes). The
+owner asked for TestFlight, and the app had not changed.
+**Change:** `done_mail` skips the mail (and moves the marker on) when every path changed since the last notice is
+under `docs/` or `.factory/`, or ends in `.md`.
+**Undo:** remove the `app_changed` check in `done_mail`.
+
 ## 2026-12-14: the retro learns from every failure, and shares lessons across lanes
 
 **Why:** the owner asked the factory to learn more. The retro read only failed reviews. A night's real failures

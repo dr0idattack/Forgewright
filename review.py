@@ -4404,7 +4404,21 @@ def merged_since(old, new):
     return "\n".join(f"- {l}" for l in r.stdout.splitlines())
 
 
-def done_mail(st, issues, prs, send=None, log=merged_since):
+def changed_files(old, new):
+    """Paths changed on main from old to new (None when old is unknown)."""
+    r = sh("git", "diff", "--name-only", f"{old}..{new}", cwd=SOURCE)
+    return None if r.returncode else r.stdout.split()
+
+
+def app_changed(paths):
+    """False when only docs and agent notes changed: the app is the same, so no TestFlight is needed (PLA-1437)."""
+    if paths is None:
+        return True
+    docs = lambda p: p.startswith(("docs/", ".factory/")) or p.endswith(".md")
+    return any(not docs(p) for p in paths)
+
+
+def done_mail(st, issues, prs, send=None, log=merged_since, changed=changed_files):
     """Owner 2026-12-03: mail once when the asked work is done and main is green, so the owner can ask for TestFlight.
     Done: no open PR, no delegated issue in work, no Todo issue waiting to start, main gate idle and green on the newest main."""
     sha = st.get("main_checked")
@@ -4419,6 +4433,9 @@ def done_mail(st, issues, prs, send=None, log=merged_since):
         st["done_mailed"] = sha
         return
     if st["done_mailed"] == sha:
+        return
+    if not app_changed(changed(st["done_mailed"], sha)):
+        st["done_mailed"] = sha  # docs only: the app is the same, so no "ask for TestFlight" mail
         return
     body = (f"All the {BRAND} work you asked for is done. Main {sha[:7]} passed the gate.\n\n"
             f"Merged since the last notice:\n{log(st['done_mailed'], sha)}\n\n"

@@ -5034,10 +5034,11 @@ class DoneMailTests(unittest.TestCase):
     def st(self, **kw):
         return {"main_checked": self.SHA, "main_gate": None, "main_red": None, "done_mailed": "old", **kw}
 
-    def run_it(self, st, issues=(), prs=()):
+    def run_it(self, st, issues=(), prs=(), files=("App/Board.swift",)):
         import review
         sent = []
-        review.done_mail(st, list(issues), list(prs), send=lambda s, b: sent.append((s, b)), log=lambda a, b: "- #68 Move the board up")
+        review.done_mail(st, list(issues), list(prs), send=lambda s, b: sent.append((s, b)), log=lambda a, b: "- #68 Move the board up",
+                         changed=lambda a, b: list(files))
         return sent
 
     def test_mails_once_when_all_done_and_green(self):
@@ -5063,6 +5064,13 @@ class DoneMailTests(unittest.TestCase):
 
     def test_owner_held_todo_does_not_block(self):
         self.assertEqual(len(self.run_it(self.st(), [self.issue("unstarted", delegate=False, title="Pick art (owner)")])), 1)
+
+    def test_no_mail_when_only_docs_changed(self):
+        """Owner 2026-12-14: a lessons-only commit mailed "ask for TestFlight" for an unchanged app (PLA-1437)."""
+        st = self.st()
+        self.assertEqual(self.run_it(st, files=["docs/lessons.md", "AGENTS.md", "CLAUDE.md", ".factory/x"]), [])
+        self.assertEqual(st["done_mailed"], self.SHA)
+        self.assertEqual(len(self.run_it(self.st(), files=["docs/lessons.md", "App/Board.swift"])), 1)
 
     def test_first_run_records_without_mail(self):
         st = self.st()
