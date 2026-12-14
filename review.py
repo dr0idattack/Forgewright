@@ -3312,10 +3312,13 @@ def side_quota_hit(lane, st, key, log):
     return True
 
 
-def push_branch(tree, branch):
+def push_branch(tree, branch, replace=False):
     """Push HEAD to branch; when the branch moved on meanwhile, merge it first. False on a conflict (PLA-357, Nov 19);
-    None when the remote cannot be reached, so the caller retries instead of calling the owner (Dec 9)."""
+    None when the remote cannot be reached, so the caller retries instead of calling the owner (Dec 9).
+    replace: new work with no open PR overwrites a branch a closed PR left behind (Dec 14)."""
     if sh("git", "push", "origin", f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
+        return True
+    if replace and sh("git", "push", "--force", "origin", f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
         return True
     if sh("git", "ls-remote", "--exit-code", "origin", "HEAD", cwd=tree).returncode not in (0, 2):
         return None  # the remote is down, not ahead
@@ -3419,7 +3422,7 @@ def run_side(lane, issues, st, prs):
         if action == "drop":
             comment(iid, f"{NAME} finished a fix round, but its PR was merged or closed meanwhile, so the work was dropped.\n\n```\n{log}\n```")
         elif action:
-            pushed = push_branch(tree, job["branch"])
+            pushed = push_branch(tree, job["branch"], replace=action == "create")
             if pushed is None:
                 print(f"{NAME} job on {key}: push failed, the remote is unreachable; retrying next pass")
                 return  # keep the job and its worktree

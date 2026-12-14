@@ -4145,6 +4145,17 @@ class AgyPushBehindTests(unittest.TestCase):
         self.run("git", "remote", "set-url", "origin", "/nonexistent/origin.git", cwd=self.b)
         self.assertIsNone(review.push_branch(self.b, "fix"))
 
+    def test_new_work_replaces_a_branch_left_by_a_closed_pr(self):
+        """Dec 14: a card restarted from main after its PR closed; the old branch blocked the push and it went to the owner."""
+        import review
+        open(os.path.join(self.a, "base.txt"), "w").write("old closed-PR work")
+        self.run("git", "commit", "-qam", "old", cwd=self.a)
+        self.run("git", "push", "-q", "origin", "HEAD:refs/heads/fix", cwd=self.a)
+        open(os.path.join(self.b, "base.txt"), "w").write("new work")
+        self.run("git", "commit", "-qam", "new", cwd=self.b)
+        self.assertTrue(review.push_branch(self.b, "fix", replace=True))
+        self.assertEqual(self.run("git", "show", "fix:base.txt", cwd=self.origin).stdout, "new work")
+
 
 class AgyJobQuotaTests(unittest.TestCase):
     """Nov 19: a job hit "Individual quota reached ... Resets in 126h58m23s"; only the 30-min probe would notice."""
