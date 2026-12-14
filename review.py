@@ -3279,6 +3279,7 @@ def start_agy(key, iid, branch, base, text, st, model=None, effort=None, lane="a
     r = sh("git", "worktree", "add", "--detach", tree, base, cwd=SOURCE)
     if r.returncode:
         raise RuntimeError(f"worktree for {key}: {r.stderr[-300:]}")
+    base_sha = sh("git", "rev-parse", "HEAD", cwd=tree).stdout.strip() if base != "origin/main" else None
     prompt_text = builder_prompt(key, text)
     logp = os.path.join(folder, f"{key}-{SIDE_LANES[lane]['job']}.log")
     github = BACKEND == "github" and lane in GITHUB_LANES
@@ -3286,7 +3287,8 @@ def start_agy(key, iid, branch, base, text, st, model=None, effort=None, lane="a
                             stdout=open(logp, "w"), stderr=subprocess.STDOUT, start_new_session=True,
                             env=dict(os.environ, PWD=tree) if github else None)
     st[SIDE_LANES[lane]["job"]] = {"pid": proc.pid, "tree": tree, "key": key, "issue": iid, "log": logp, "base": base, "branch": branch,
-                 "model": model, "effort": effort, "started": time.time()}
+                 "model": model, "effort": effort, "started": time.time(),
+                 "base_sha": base_sha}
     if github:  # the status page and a crashed pass see the job at once, not at the end of the pass
         with open(STATE, "w") as f:
             json.dump(st, f, indent=1)
@@ -3322,13 +3324,18 @@ def side_quota_hit(lane, st, key, log):
     return True
 
 
-def push_branch(tree, branch, replace=False):
+def push_branch(tree, branch, replace=False, lease=None):
     """Push HEAD to branch; when the branch moved on meanwhile, merge it first. False on a conflict (PLA-357, Nov 19);
     None when the remote cannot be reached, so the caller retries instead of calling the owner (Dec 9).
-    replace: new work with no open PR overwrites a branch a closed PR left behind (Dec 14)."""
+    replace: new work with no open PR overwrites a branch a closed PR left behind (Dec 14).
+    lease: the branch head the fix round started from; a round that rewrote its branch (an arbiter reset) replaces it
+    while nobody else has moved it (Dec 14)."""
     if sh("git", "push", "origin", f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
         return True
     if replace and sh("git", "push", "--force", "origin", f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
+        return True
+    if lease and sh("git", "push", f"--force-with-lease=refs/heads/{branch}:{lease}", "origin",
+                    f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
         return True
     if sh("git", "ls-remote", "--exit-code", "origin", "HEAD", cwd=tree).returncode not in (0, 2):
         return None  # the remote is down, not ahead
@@ -3432,7 +3439,7 @@ def run_side(lane, issues, st, prs):
         if action == "drop":
             comment(iid, f"{NAME} finished a fix round, but its PR was merged or closed meanwhile, so the work was dropped.\n\n```\n{log}\n```")
         elif action:
-            pushed = push_branch(tree, job["branch"], replace=action == "create")
+            pushed = push_branch(tree, job["branch"], replace=action == "create", lease=job.get("base_sha"))
             if pushed is None:
                 print(f"{NAME} job on {key}: push failed, the remote is unreachable; retrying next pass")
                 return  # keep the job and its worktree
