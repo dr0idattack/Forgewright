@@ -31,6 +31,13 @@ class MacRetro(unittest.TestCase):
         for part in ("app", "review-two.log", "docs/lessons.md", "trend", "scores"):
             self.assertIn(part, p)
 
+    def test_retro_learns_from_more_than_failed_reviews(self):
+        """Owner 2026-12-14 ("learn even more"): red mains, heal and stuck-builder events, supervisor fixes and
+        owner PR comments are failures too. Lessons seen in other lanes are shared."""
+        p = supervise.retro_prompt("app", "state-two.json", "docs/lessons.md", "trend", "scores")
+        for part in ("main is red", "heal:", "supervisor", "owner", "other lanes"):
+            self.assertIn(part, p)
+
     def test_supervisor_prompt_uses_the_install_bot_handle(self):
         import os, subprocess, sys
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

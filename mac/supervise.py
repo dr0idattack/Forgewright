@@ -52,18 +52,27 @@ from its failures too). Make the factory better at its next issues:
 1. Read {lessons} in {owner}/{repo} (main). Read the review comments of the last 24 hours that start with
    `**Adversarial review` and contain `: FAIL` (`gh pr list --repo {owner}/{repo} --state all`), and the fix rounds
    and lane moves in ~/.cyrus/factory/{log}. {trend}
+   Failed reviews are not the only failures. Also read, for the last 24 hours:
+   - every "main is red" line in {log}, its fix PR and the merged PR that broke main (what did that PR miss?);
+   - every "heal:" line and builder session that ended with no PR or with a permission denial (~/.cyrus/logs/<issue>/);
+   - supervisor fixes: PR comments and Linear comments that start with "Supervisor" or "<!-- factory -->" and
+     were not posted by the review loop, and merges or fix rounds done by hand;
+   - owner comments on PRs and issues (comments without `<!-- factory -->`): each owner correction is a lesson.
+   Read the lessons files of the other lanes too (the same path in the other repos the factory runs).
    Score of each lessons version (the A/B test on real reviews):
 {scores}
    If it says WORSE, revert the last change to {lessons} first, then make a smaller change.
 2. Group the findings by cause. A cause seen on two or more issues, or one that cost three or more review rounds,
-   is a lesson. Skip one-off bugs.
+   is a lesson. A red main, a stuck builder and an owner correction are lessons the first time.
+   Skip one-off bugs. A lesson that also fits other lanes goes into their lessons files too (one commit per repo,
+   docs only); a lesson about the factory itself (stuck sessions, routing, permissions) goes into code (step 4).
 3. Update {lessons}: one short line per lesson with the guard and the PR numbers as evidence. Merge duplicates,
    drop lessons not seen in 30 days or now enforced by a test or a factory check. Keep it under 2,500 characters.
    Sections: ## For planners, ## For builders, ## For reviewers.
 4. When code enforces a lesson better than words, patch forgewright (~/dev/forgewright) with a failing test first,
    push, and `git -C ~/.cyrus/factory pull --ff-only`. Forgewright is a public repo: commit there only as the noreply identity in its git config (git -c user.name=dr0idattack -c user.email=14115150+dr0idattack@users.noreply.github.com if none is set; never borrow another repo's identity), and never put a private name (project, repo, host, person) or an email in its code, tests or commit text.
-5. Commit only {lessons} to {owner}/{repo} main (docs only) and push. No change, no commit.
-Report in 2-4 lines: the fail rate, the new or changed lessons and what you enforced in code."""
+5. Commit only lessons files (docs only) to main of {owner}/{repo} and of any other lane you shared a lesson with, and push. No change, no commit.
+Report in 2-4 lines: the fail rate, the red mains and stuck builders, the new or changed lessons and what you enforced in code."""
 
 
 def retro_lane(repos, lessons, seen, now):

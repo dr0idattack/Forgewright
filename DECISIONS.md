@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-14: the retro learns from every failure, and shares lessons across lanes
+
+**Why:** the owner asked the factory to learn more. The retro read only failed reviews. A night's real failures
+were elsewhere: main went red twice from the same stale test, a builder could not read a file outside its
+worktree, and a leftover process blocked a review. The supervisor fixed each by hand; nothing learned from it.
+**Change:** the daily retro also reads red-main events and the PRs that broke main, `heal:` lines, builder
+sessions that ended with no PR or a permission denial, supervisor fixes, and owner comments. A red main, a stuck
+builder and an owner correction are lessons the first time. A lesson that fits other lanes goes into their lessons
+files too; a factory lesson goes into code.
+Undo: revert the RETRO prompt in `mac/supervise.py` and its test in `tests/test_mac_learning.py`.
+
 ## 2026-12-10: the blueprint PDF lives in docs/
 
 **Why:** the owner shares Forgewright (the public copy, made by `make_public.py`) with people who want to build
