@@ -19,7 +19,7 @@ try:
 except ImportError:
     Image = None
 
-CLAIM = re.compile(r"\b(pending|todo|tbd|waiting for)\b", re.I)
+CLAIM = re.compile(r"\b(pending|todo|tbd|waiting for)\b|(?<=:)\s*(still )?running\b", re.I)
 SHA = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b", re.I)
 GATE = re.compile(r"gate\.sh|gradlew|gradle|swift test|xcodebuild|sim-test\.sh|npm (run )?test|vitest", re.I)
 ATTRIBUTION = re.compile(r"co-authored-by|generated with|\U0001F916", re.I)
@@ -78,7 +78,7 @@ def body_findings(body, head_sha, docs_only=False, site_only=False):
     cmd = test_command()
     word = CLAIM.search(body)
     if word:
-        out.append(f"PR body says '{word.group(0)}'. Replace it with the real result.")
+        out.append(f"PR body says '{word.group(0).strip()}'. Replace it with the real result.")
     if "file:///" in body:
         out.append("PR body has a file:/// link. Upload the file with `gh pr comment <N> --attach <path>` and show it in the PR body.")
     shas = [s.lower() for s in SHA.findall(body)]

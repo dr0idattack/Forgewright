@@ -48,6 +48,12 @@ class LintTests(unittest.TestCase):
         self.assertTrue(any("todo" in f.lower() for f in run(body=GOOD + "\nTODO: tests\n")))
         self.assertTrue(any("tbd" in f.lower() for f in run(body=GOOD + "\ngate TBD\n")))
 
+    def test_running_result_flagged(self):
+        # a test still running is no result: a merged PR with "--filter SolverTests: running." broke main
+        self.assertTrue(any("running" in f.lower() for f in run(body=GOOD + "\n- `swift test --filter SolverTests`: running.\n")))
+        self.assertTrue(any("running" in f.lower() for f in run(body=GOOD + "\nBalance: still running\n")))
+        self.assertEqual(run(body=GOOD + "\nThe music keeps running between levels.\n"), [])
+
     def test_file_link_flagged(self):
         found = run(body=GOOD + "\nsee file:///tmp/x.png\n")
         self.assertTrue(any("file:///" in f and "--attach" in f and "docs/pr-evidence" not in f for f in found), found)
