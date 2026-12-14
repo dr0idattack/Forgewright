@@ -360,3 +360,62 @@ class LocalModelProbe(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BorrowFromLocal(unittest.TestCase):
+    """An idle Claude or Antigravity lane takes one issue from a long local queue, a few a day."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = load_review("demogame")
+
+    def queue(self, n):
+        plan = f"[agent=opencode]\n\nDo it.\n\n## {self.r.PLAN_MARK}\n\n1. step"
+        return [gh_issue(k, ["fx:ready", "owner:local"], desc=plan) for k in range(1, n + 1)]
+
+    def borrow(self, lane, issues, st, cap=2, min_backlog=3):
+        r = self.r
+        tracker = mock.Mock()
+        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "BORROW_PER_DAY", {lane: cap}), \
+             mock.patch.object(r, "BORROW_MIN_BACKLOG", min_backlog):
+            return r.borrow_from_local(lane, issues, st, today="2026-12-14"), tracker
+
+    def test_takes_the_second_local_issue_and_relabels_it(self):
+        issues, st = self.queue(4), {}
+        i, tracker = self.borrow("claude", issues, st)
+        self.assertEqual(i["identifier"], "DR-2")  # DR-1 stays the local model's next build
+        tracker.swap_label.assert_called_once_with("DR-2", "owner:local", "owner:claude")
+        self.assertEqual(self.r.github_lane(i), "claude")
+        self.assertTrue(i["description"].startswith("[agent=claude]"))
+        self.assertNotIn(self.r.PLAN_MARK, i["description"])  # the small-model step plan is not Claude's
+        self.assertEqual(st["borrowed"], {"day": "2026-12-14", "claude": 1})
+
+    def test_short_local_queue_is_left_alone(self):
+        i, tracker = self.borrow("antigravity", self.queue(2), {})
+        self.assertIsNone(i)
+        tracker.swap_label.assert_not_called()
+
+    def test_daily_cap_and_reset(self):
+        st = {"borrowed": {"day": "2026-12-14", "claude": 2}}
+        self.assertIsNone(self.borrow("claude", self.queue(5), st)[0])
+        st = {"borrowed": {"day": "2026-12-13", "claude": 2}}
+        self.assertIsNotNone(self.borrow("claude", self.queue(5), st)[0])
+        self.assertEqual(st["borrowed"], {"day": "2026-12-14", "claude": 1})
+
+    def test_off_without_a_cap_and_never_for_the_local_lane(self):
+        self.assertIsNone(self.borrow("claude", self.queue(5), {}, cap=0)[0])
+        self.assertIsNone(self.borrow("opencode", self.queue(5), {})[0])
+
+    def test_idle_claude_lane_starts_a_borrowed_issue(self):
+        r = self.r
+        tracker, st, started = mock.Mock(), {}, []
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.object(r, "BORROW_PER_DAY", {"claude": 1}), mock.patch.object(r, "BORROW_MIN_BACKLOG", 3), \
+             mock.patch.dict(r.GITHUB_LANES["claude"], {"dir": d}), \
+             mock.patch.object(r, "sh", lambda *a, **k: Done()), \
+             mock.patch.object(r.subprocess, "Popen", lambda cmd, **k: started.append(cmd) or mock.Mock(pid=77)):
+            r.start_github_work("claude", self.queue(4), st)
+        self.assertEqual(len(started), 1)
+        self.assertIn("You work on GitHub issue DR-2", started[0][4])
+        self.assertEqual(st["cl"]["key"], "DR-2")

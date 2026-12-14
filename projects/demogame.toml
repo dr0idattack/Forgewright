@@ -20,6 +20,10 @@ lane_timeout = "90m"
 agy_build_lane = true
 local_attempts = 2
 escalate_to = "antigravity"
+# Idle Claude / Antigravity lanes take issues from a long local queue: at most N a day per lane (empty = off),
+# only while the local queue holds borrow_min_backlog ready issues. The local model's next build is never taken.
+# borrow_per_day = { claude = 3, antigravity = 5 }
+# borrow_min_backlog = 6
 # Host (plan step 4)
 reviewers = ["claude", "antigravity"]   # cross-vendor: Antigravity reviews Claude builds, the least-used reviewer takes the rest
 gate_command = ""                      # no main gate until the Godot project exists (M0-03); then the Godot checks

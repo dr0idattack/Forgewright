@@ -3837,13 +3837,54 @@ def github_work_text(i, lane, model):
     return desc
 
 
+# Idle lanes help with a long local queue (owner 2026-12-14: "let Claude do a little bit more work, or the other ones
+# catch up over the speed of the local model"). Per lane: at most N issues a day; off when the table is empty.
+BORROW_PER_DAY = dict(projectcfg.get("borrow_per_day", {}, local=False) or {})
+BORROW_MIN_BACKLOG = int(projectcfg.get("borrow_min_backlog", 6, local=False))  # local fx:ready issues before lanes borrow
+OWNER_FOR_LANE = {v: k for k, v in LANE_FOR_OWNER.items()}
+
+
+def borrow_from_local(lane, issues, st, today=None):
+    """An idle Claude or Antigravity lane takes one fx:ready issue from the local queue: not the local model's next
+    one, only while the local queue holds at least BORROW_MIN_BACKLOG, and at most BORROW_PER_DAY[lane] a day.
+    Returns the moved issue (labels and description changed) or None."""
+    cap = int(BORROW_PER_DAY.get(lane, 0))
+    if lane == "opencode" or cap <= 0 or lane not in OWNER_FOR_LANE:
+        return None
+    today = today or time.strftime("%Y-%m-%d")
+    used = st.get("borrowed") or {}
+    if used.get("day") != today:
+        used = {"day": today}
+    if used.get(lane, 0) >= cap:
+        return None
+    local = [i for i in github_queue(issues) if github_lane(i) == "opencode" and not is_blocked(i)]
+    if len(local) < BORROW_MIN_BACKLOG:
+        return None
+    i = local[1]  # local[0] is the local model's next build
+    desc = re.sub(r"\[agent=opencode\]", f"[agent={lane}]", strip_plan(i["description"] or ""))
+    set_description(i["id"], desc)
+    i["description"] = desc
+    swap_owner(i["id"], "owner:local", OWNER_FOR_LANE[lane])
+    i["labels"] = [OWNER_FOR_LANE[lane] if lb == "owner:local" else lb for lb in i.get("labels", [])]
+    used[lane] = used.get(lane, 0) + 1
+    st["borrowed"] = used
+    name = SIDE_LANES[lane]["name"]
+    comment(i["id"], f"{name} was idle and the local queue holds {len(local)} ready issues, so {name} builds this one "
+                     f"({used[lane]} of {cap} today).")
+    print(f"{i['identifier']}: borrowed from the local queue by {name} ({used[lane]}/{cap} today)")
+    return i
+
+
 def start_github_work(lane, issues, st):
-    """GitHub backend: start the oldest fx:ready / fx:plan issue whose owner label picks this lane."""
+    """GitHub backend: start the oldest fx:ready / fx:plan issue whose owner label picks this lane. With none, an
+    idle Claude or Antigravity lane may borrow one from a long local queue (borrow_from_local)."""
     J, NAME = SIDE_LANES[lane]["job"], SIDE_LANES[lane]["name"]
-    for i in github_queue(issues):
+    mine = [i for i in github_queue(issues) if github_lane(i) == lane and not is_blocked(i)]
+    if not mine:
+        borrowed = borrow_from_local(lane, issues, st)
+        mine = [borrowed] if borrowed else []
+    for i in mine:
         key = i["identifier"]
-        if github_lane(i) != lane or is_blocked(i):
-            continue
         if key in st.setdefault(f"{J}_done", []):
             # The fx:ready label is the truth on GitHub: a card set back to ready (by heal, a ladder step or by hand)
             # runs again. #211 sat ready for hours because a stopped run left it in cl_done (2026-12-06).
