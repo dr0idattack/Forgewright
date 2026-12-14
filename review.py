@@ -1222,15 +1222,17 @@ def deliver(subject, body, send=report_send, queue=MAIL_QUEUE):
 def flush_mail(send=report_send, queue=MAIL_QUEUE):
     if not os.path.exists(queue):
         return
+    held = json.load(open(queue))
     left = []
-    for subject, body in json.load(open(queue)):
+    for subject, body in held:
         try:
             send(subject, body)
             print(f"sent held mail: {subject}")
         except Exception:
             left.append([subject, body])
+    now = json.load(open(queue))  # other lanes may queue mail while a slow send runs: keep it
     with open(queue, "w") as f:
-        json.dump(left, f)
+        json.dump(left + now[len(held):], f)
 
 
 def mail(subject, body):
