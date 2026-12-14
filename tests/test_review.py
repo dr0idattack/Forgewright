@@ -3,9 +3,11 @@ import datetime
 import io
 import json
 import re
+import shutil
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -1783,6 +1785,20 @@ class ListenTest(unittest.TestCase):
         self.assertEqual(posted[0][0], "iid")
         self.assertIn("https://uploads/before.m4a", posted[0][1])
         self.assertIn("https://uploads/after.m4a", posted[0][1])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+    def test_listen_files_stay_under_the_tracker_upload_limit(self):
+        # Dec 14: a PR that re-encoded 30 songs made 55 MB clips; the 10 MB upload cap failed and the owner got none.
+        src = tempfile.mkdtemp()
+        song = os.path.join(src, "song.m4a")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=120",
+                        "-c:a", "aac", "-b:a", "128k", song], check=True)
+        data = open(song, "rb").read()
+        with mock.patch.object(_review, "raw_file", return_value=data):
+            made = _review.listen_files([f"a/s{n}.m4a" for n in range(12)], "abc")
+        self.assertEqual(len(made), 2)
+        for f in made:
+            self.assertLess(os.path.getsize(f), 9_000_000)
 
     def test_listen_skips_prs_without_sound(self):
         with mock.patch.object(_review, "changed_files", return_value=["a.swift"]), \

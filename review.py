@@ -5108,10 +5108,15 @@ def raw_file(path, ref):
     return r.stdout if r.returncode == 0 else None
 
 
+LISTEN_SECONDS = 600  # 600 s at 96 kbps is about 7 MB; Linear free plan uploads stop at 10 MB (Dec 14, 30 songs)
+
+
 def listen_files(paths, head):
-    """One before.m4a (main) and one after.m4a (PR head): each changed sound, then 0.7 s of quiet."""
+    """One before.m4a (main) and one after.m4a (PR head): each changed sound, then 0.7 s of quiet.
+    Each sound is cut to its share of LISTEN_SECONDS so the file stays under the upload limit."""
     out = tempfile.mkdtemp(prefix="listen-")
     made = []
+    clip = str(max(3, LISTEN_SECONDS // max(1, len(paths))))
     for tag, ref in (("before", "main"), ("after", head)):
         parts = []
         for n, path in enumerate(paths):
@@ -5120,12 +5125,12 @@ def listen_files(paths, head):
                 continue
             src, wav = f"{out}/{tag}-{n}{os.path.splitext(path)[1]}", f"{out}/{tag}-{n}.wav"
             open(src, "wb").write(data)
-            sh("ffmpeg", "-loglevel", "error", "-y", "-i", src, "-ar", "44100", "-ac", "2", "-af", "apad=pad_dur=0.7", wav)
+            sh("ffmpeg", "-loglevel", "error", "-y", "-t", clip, "-i", src, "-ar", "44100", "-ac", "2", "-af", "apad=pad_dur=0.7", wav)
             parts.append(wav)
         if parts:
             lst = f"{out}/{tag}.txt"
             open(lst, "w").write("".join(f"file '{w}'\n" for w in parts))
-            sh("ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c:a", "aac", "-b:a", "192k", f"{out}/{tag}.m4a")
+            sh("ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c:a", "aac", "-b:a", "96k", f"{out}/{tag}.m4a")
             made.append(f"{out}/{tag}.m4a")
     return made
 
