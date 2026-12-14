@@ -102,7 +102,7 @@ Write these in `~/dev/forgewright/factory.local.env`. Git ignores this file. Use
 FACTORY_NTFY_TOPIC=<a long random topic name>   # phone pushes through ntfy.sh. Install the ntfy app and subscribe.
 REPORT_EMAIL=<you@example.com>                  # alarm mail and done mail
 FACTORY_MAIL_FROM=<a Gmail address>
-FACTORY_SMTP_PASSWORD=<a Gmail app password>    # without it, mail stays in mail-queue.json
+FACTORY_SMTP_PASSWORD=<a Gmail app password>    # without all three, mail is off (desktop popup only)
 ```
 
 Name your install in the same file. The code holds no project names. Each name has a placeholder default:

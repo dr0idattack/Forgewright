@@ -1235,12 +1235,22 @@ def flush_mail(send=report_send, queue=MAIL_QUEUE):
         json.dump(left + now[len(held):], f)
 
 
+def mail_ready():
+    import report
+    return report.mail_ready()
+
+
 def mail(subject, body):
     if HOST == "linux":  # mail is optional on linuxbox (factory.local.env); a missing setup must not stop a review or merge
-        try:
-            deliver(subject, body)
-        except Exception as e:
-            print(f"mail not sent (queued): {subject}: {e}", file=sys.stderr)
+        if not mail_ready():
+            # Not set up: do not queue. Queued mail piled up for weeks and would all go out at once after setup.
+            print(f"mail off (set REPORT_EMAIL, FACTORY_MAIL_FROM, FACTORY_SMTP_PASSWORD in factory.local.env): {subject}",
+                  file=sys.stderr)
+        else:
+            try:
+                deliver(subject, body)
+            except Exception as e:
+                print(f"mail not sent (queued): {subject}: {e}", file=sys.stderr)
         desktop_notify(subject, body)
         return
     deliver(subject, body)

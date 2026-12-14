@@ -39,6 +39,7 @@ def _local_sh(*args, **kw):
 
 
 _real_linear = _review.linear  # LinearRetry5xxTests calls it with urlopen mocked
+_real_mail = _review.mail  # LinuxMailTests calls it with its parts mocked
 _review.mail = _review.linear = _review.comment = _no_side_effects
 _review.sh = _local_sh
 
@@ -5246,3 +5247,27 @@ class OpenQuestionWakeTests(unittest.TestCase):
         self.assertFalse(review.open_question([{"createdAt": "2", "body": "Which one?", "user": me},
                                                {"createdAt": "3", "body": "Use A.", "user": {"name": "Owner"}}]))
         self.assertFalse(review.open_question([]))
+
+
+class LinuxMailTests(unittest.TestCase):
+    """Linux mail is optional. Without setup the factory queued every owner mail for weeks with a
+    misleading Mac-path error, and all of them would go out at once after setup."""
+
+    def run_mail(self, ready):
+        import review
+        delivered, notified = [], []
+        saved = review.HOST, review.mail_ready, review.deliver, review.desktop_notify
+        review.HOST, review.mail_ready = "linux", lambda: ready
+        review.deliver = lambda s, b: delivered.append(s)
+        review.desktop_notify = lambda s, b: notified.append(s)
+        try:
+            _real_mail("PR #7 waits for you", "body")
+        finally:
+            review.HOST, review.mail_ready, review.deliver, review.desktop_notify = saved
+        return delivered, notified
+
+    def test_mail_not_set_up_is_not_queued_but_still_notifies(self):
+        self.assertEqual(self.run_mail(False), ([], ["PR #7 waits for you"]))
+
+    def test_mail_set_up_is_delivered(self):
+        self.assertEqual(self.run_mail(True), (["PR #7 waits for you"], ["PR #7 waits for you"]))

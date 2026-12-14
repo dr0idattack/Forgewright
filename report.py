@@ -84,10 +84,16 @@ def gather():
 def recipient():
     if get("REPORT_EMAIL"):  # env or factory.local.env (linuxbox has no ~/.cyrus)
         return get("REPORT_EMAIL")
-    for line in open(os.path.expanduser("~/.cyrus/.env")):
+    env = os.path.expanduser("~/.cyrus/.env")
+    for line in open(env) if os.path.exists(env) else ():
         if line.startswith("REPORT_EMAIL="):
             return line.split("=", 1)[1].strip().strip('"')
-    raise SystemExit("REPORT_EMAIL missing in ~/.cyrus/.env")
+    raise SystemExit("REPORT_EMAIL is not set: add it to factory.local.env (or ~/.cyrus/.env on the Mac)")
+
+
+def mail_ready():
+    """Linux mail is optional. It is ready only when factory.local.env has all three mail settings."""
+    return bool(get("REPORT_EMAIL") and get("FACTORY_MAIL_FROM") and get("FACTORY_SMTP_PASSWORD"))
 
 
 FACTORY_FROM = get("FACTORY_MAIL_FROM")

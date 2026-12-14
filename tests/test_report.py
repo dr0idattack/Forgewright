@@ -1,4 +1,5 @@
 import unittest
+import os
 from unittest import mock
 from report import build_report
 
@@ -72,3 +73,30 @@ if __name__ == "__main__":
 def test_report_shows_agent_spend_lines():
     _, body = build_report("Dec 9", [], [], [], "", spend=["Claude agent spend: $4.50", "- PLA-2: $3.00"])
     assert "Claude agent spend: $4.50\n- PLA-2: $3.00" in body
+
+
+class MailReadyTests(unittest.TestCase):
+    def test_ready_needs_all_three_settings(self):
+        import report
+        keys = ("REPORT_EMAIL", "FACTORY_MAIL_FROM", "FACTORY_SMTP_PASSWORD")
+        saved = report.get
+        try:
+            report.get = lambda k, *a, **kw: "x" if k in keys else ""
+            self.assertTrue(report.mail_ready())
+            report.get = lambda k, *a, **kw: "x" if k in keys[:2] else ""
+            self.assertFalse(report.mail_ready())
+        finally:
+            report.get = saved
+
+    def test_recipient_without_any_setup_names_the_local_file(self):
+        import report, tempfile
+        saved = report.get, os.environ.get("HOME")
+        report.get = lambda k, *a, **kw: ""
+        os.environ["HOME"] = tempfile.mkdtemp()
+        try:
+            with self.assertRaises(SystemExit) as e:
+                report.recipient()
+            self.assertIn("factory.local.env", str(e.exception))
+        finally:
+            report.get = saved[0]
+            os.environ["HOME"] = saved[1]
