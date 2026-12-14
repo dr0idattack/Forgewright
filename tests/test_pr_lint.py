@@ -311,3 +311,17 @@ def test_missing_test_findings_name_the_lane_test_command(monkeypatch):
     text = " ".join(pr_lint.body_findings("Fixes it.", "abc1234def"))
     assert "npm test -- test/<file>.test.ts" in text
     assert "sim-test.sh" not in text
+
+
+class StraySidecarTests(unittest.TestCase):
+    """Builders staged Godot .import/.uid files that an earlier change left untracked (5 PRs in one day)."""
+
+    def test_sidecar_without_its_source_flagged(self):
+        out = pr_lint.lint(None, SHA, ["data/m.tres", "scripts/core/scale_test.gd.uid",
+                                       "assets/x/briar.glb.import"], "", "MERGEABLE")
+        self.assertEqual(2, sum("Stray sidecar" in f for f in out))
+
+    def test_sidecar_with_its_source_passes(self):
+        out = pr_lint.lint(None, SHA, ["assets/x/briar.glb", "assets/x/briar.glb.import",
+                                       "scripts/a.gd", "scripts/a.gd.uid"], "", "MERGEABLE")
+        self.assertFalse([f for f in out if "Stray sidecar" in f])

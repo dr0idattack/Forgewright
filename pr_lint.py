@@ -165,6 +165,10 @@ def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, 
         if SCRATCH.search(f) or (XCODEPROJ.search(f) and not f.startswith(TRACKED_XCODEPROJ)) \
                 or (CONTACT.search(f) and not EVIDENCE.search(f)):
             out.append(f"Scratch file in diff: {f}. Remove it from the branch.")
+    changed = set(changed_files)
+    for f in changed_files:  # Godot sidecar whose source is not in the diff: another change left it untracked
+        if f.endswith((".import", ".uid")) and f.rsplit(".", 1)[0] not in changed:
+            out.append(f"Stray sidecar in diff: {f} (its source is not in this change). Unstage it.")
     if mergeable == "CONFLICTING" or any(MARKER.match(l) for l in diff_text.splitlines()):
         out.append("Merge conflict with main (or conflict markers in the diff). Merge origin/main and fix it.")
     if body is not None and "CatalogKeyTests" not in body and new_app_text_literal(diff_text):
