@@ -1487,6 +1487,24 @@ class HealTest(unittest.TestCase):
         review.flush_mail(send=lambda s, b: sent.append(s), queue=path)
         self.assertEqual(sent, ["PR #81 needs you"])
 
+    def test_mail_queued_during_a_flush_is_kept(self):
+        """Lanes share one queue. A slow flush wrote back only what it read, so mail another lane queued
+        during the flush was lost (several owner mails, 2026-12-13)."""
+        import review, tempfile
+        path = os.path.join(tempfile.mkdtemp(), "mail-queue.json")
+        def down(s, b):
+            raise TimeoutError("Mail hung")
+        with self.assertRaises(TimeoutError):
+            review.deliver("PR #1 needs you", "body", send=down, queue=path)
+        def other_lane_queues_while_down(s, b):
+            with self.assertRaises(TimeoutError):
+                review.deliver("PR #2 needs you", "body", send=down, queue=path)
+            raise TimeoutError("Mail hung")
+        review.flush_mail(send=other_lane_queues_while_down, queue=path)
+        sent = []
+        review.flush_mail(send=lambda s, b: sent.append(s), queue=path)
+        self.assertEqual(sent, ["PR #1 needs you", "PR #2 needs you"])
+
     def test_parked_backlog_branch_gets_no_pr(self):
         """2026-11-27: paused zone slices were saved to branches and moved to Backlog; the factory opened PRs and
         sent fix rounds, which restarted the paused work."""
