@@ -296,3 +296,12 @@ class AndroidGateTest(unittest.TestCase):
             os.makedirs(os.path.join(d, "scripts"))
             open(os.path.join(d, "scripts", "android-gate.sh"), "w").close()
             self.assertTrue(pr_lint.has_android_gate(d))
+
+
+def test_missing_test_findings_name_the_lane_test_command(monkeypatch):
+    """A web lane's pre-check told builders to run `scripts/sim-test.sh` (10 of 21 PRs failed pre-check, Dec 13).
+    The finding names the first command in the lane's FACTORY_TARGETED_TESTS."""
+    monkeypatch.setenv("FACTORY_TARGETED_TESTS", "Run only the tests for this issue, with `npm test -- test/<file>.test.ts` (Node 24).")
+    text = " ".join(pr_lint.body_findings("Fixes it.", "abc1234def"))
+    assert "npm test -- test/<file>.test.ts" in text
+    assert "sim-test.sh" not in text

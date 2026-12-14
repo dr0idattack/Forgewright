@@ -67,8 +67,15 @@ def corners_opaque(data):
     return all(im.getpixel(p)[3] == 255 for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)))
 
 
+def test_command():
+    """The lane's targeted test command: the first `command` in FACTORY_TARGETED_TESTS, else the iOS one."""
+    m = re.search(r"`([^`]+)`", os.environ.get("FACTORY_TARGETED_TESTS", ""))
+    return m.group(1) if m else "scripts/sim-test.sh -only-testing:<Target>/<Class>"
+
+
 def body_findings(body, head_sha, docs_only=False, site_only=False):
     out = []
+    cmd = test_command()
     word = CLAIM.search(body)
     if word:
         out.append(f"PR body says '{word.group(0)}'. Replace it with the real result.")
@@ -78,12 +85,12 @@ def body_findings(body, head_sha, docs_only=False, site_only=False):
     shas += re.findall(rf"\b{head_sha[:7].lower()}[0-9a-f]{{0,33}}\b", body.lower())  # an all-digit short head SHA (no hex letter)
     if not shas:
         if not docs_only:
-            out.append("No head SHA in PR body. Write the test result as `scripts/sim-test.sh -only-testing:... at <head sha>`.")
+            out.append(f"No head SHA in PR body. Write the test result as `{cmd}` ... at <head sha>.")
     elif not any(head_sha.lower().startswith(s) for s in shas):
         out.append(f"Stale PR body: no SHA matches head {head_sha[:8]}. Update the checks to the current head.")
     tested = GATE.search(body) or (site_only and "python3 scripts/test_site.py" in body)
     if not tested and not docs_only:
-        out.append("No test result in PR body. Run the targeted tests (`scripts/sim-test.sh -only-testing:<Target>/<Class>`) and write the result.")
+        out.append(f"No test result in PR body. Run the targeted tests (`{cmd}`) and write the result.")
     if ATTRIBUTION.search(body):
         out.append("Agent attribution in PR body (Co-authored-by, Generated with, robot emoji). Remove it.")
     return out
