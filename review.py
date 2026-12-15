@@ -988,7 +988,7 @@ def stop_hung(st, issues, live, now):
     by_key = {i["identifier"]: i for i in issues}
     lsof_text = sh("lsof", "-a", "-d", "cwd", "-Fpcn").stdout
     stop_idle_opencode(issues, live, now, lsof_text)
-    for key in silent_sessions(read_cyrus_log(), live, now):
+    for key in silent_sessions(read_cyrus_log(), live & set(by_key), now):  # each lane heals only its own issues
         pid, command, killed = None, "", []
         for line in lsof_text.splitlines():
             if line.startswith("p"):
