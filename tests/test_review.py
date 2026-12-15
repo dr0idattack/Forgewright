@@ -2956,6 +2956,46 @@ class StaleRedTests(unittest.TestCase):
         self.assertEqual(st["main_gate"]["sha"], "b" * 40, "the newer main gets its own gate")
 
 
+class GateHostFaultTests(unittest.TestCase):
+    # 2026-12-15: Xcode updated itself overnight and its first-launch step did not run. The gate log said
+    # "CoreSimulator is out of date", main went "red" and an Opus fix session started on code that was fine.
+    # A broken host toolchain alarms the owner once, files no issue and runs the gate again later.
+    LOG = ("CoreSimulator is out of date. Current version (1174.21.0) is older than build version (1215.3.0).\n"
+           "xcodebuild: error: Unable to find a device matching the provided destination specifier:\n")
+
+    def run_gate(self, st, now):
+        import review
+        texts = {review.MAIN_GATE_DONE: "70\n", review.MAIN_GATE_LOG: self.LOG}
+        with mock.patch.object(review, "read_text", side_effect=lambda p: texts.get(p)), \
+             mock.patch.object(review.os, "remove"), \
+             mock.patch.object(review.os, "killpg"), \
+             mock.patch.object(review, "create_issue") as create, \
+             mock.patch.object(review, "alarm") as alarm, \
+             mock.patch.object(review, "checkout_detached", return_value=True), \
+             mock.patch.object(review.os, "getloadavg", return_value=(1.0, 1.0, 1.0)), \
+             mock.patch.object(review.subprocess, "Popen") as popen, \
+             mock.patch.object(review, "sh", return_value=mock.Mock(stdout="a" * 40)):
+            review.main_gate(st, [], now=now)
+        return create, alarm, popen
+
+    def test_toolchain_fault_files_no_issue_and_alarms(self):
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": None,
+              "main_checked": "a" * 40}
+        create, alarm, popen = self.run_gate(st, now=100)
+        create.assert_not_called()
+        alarm.assert_called_once()
+        self.assertIsNone(st["main_red"])
+        popen.assert_not_called()  # no new gate at once on the same broken host
+
+    def test_gate_waits_an_hour_after_a_host_fault_then_runs(self):
+        import review
+        st = {"main_gate": None, "main_red": None, "main_checked": None, "host_fault_at": 100}
+        _, _, popen = self.run_gate(st, now=200)
+        popen.assert_not_called()
+        _, _, popen = self.run_gate(st, now=100 + review.RED_RERUN_AFTER + 1)
+        popen.assert_called_once()
+
+
 class GateLeftoverTests(unittest.TestCase):
     # 2026-12-08: main gates on d6cbe399 and 80c974dc gave up after 60 minutes. Each left its xcodebuild test
     # running without the simulator lock (parent gone, ppid 1), so the next gate and the builder tests ran on
