@@ -22,7 +22,7 @@ svg text{fill:currentColor;font-family:Inter,system-ui,sans-serif}
 h2{font:500 26px/1.15 Spectral,Georgia,serif;margin:40px 0 12px}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14.5px}
 th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}th{font-weight:600}td:first-child{font-weight:600;color:var(--acc)}
-ul{padding-left:20px;max-width:75ch}li{margin:6px 0}
+ul{padding-left:20px;max-width:75ch}li{margin:6px 0}.steps{max-width:78ch;padding-left:24px}.steps li::marker{color:var(--acc);font-weight:600}.exits{max-width:none}.small{color:var(--mute);font-size:14px}code{font-size:.92em}.cols{display:grid;gap:8px 32px}@media(min-width:900px){.cols{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}.exits{border-left:3px solid var(--acc);padding-left:22px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body><main>
 <h1>Forgewright is five loops nested inside each other</h1>
@@ -86,6 +86,79 @@ ul{padding-left:20px;max-width:75ch}li{margin:6px 0}
 <text x="755" y="694" text-anchor="middle" class="exit">PR opened → fix-round loop</text>
 <text x="755" y="710" text-anchor="middle" class="exit">2 no-PR ends in 6 h → supervisor</text>
 </svg><figcaption>Each box runs inside the one around it, at a slower tempo the further out it is. A Mac host runs this with launchd; a Linux host runs the same code with systemd.</figcaption></figure>
+<p><a href="#pass">Pass steps</a> · <a href="#fix">Fix rounds</a> · <a href="#red">Red main</a> · <a href="#heal">Heal</a></p>
+
+<h2 id="pass">The review pass, step by step</h2>
+<p class="lead">One pass is one run of <code>review.py main()</code>. It does one step for each card, saves <code>state.json</code> and stops. The next timer tick starts the next pass.</p>
+<ol class="steps">
+<li><b>Lock.</b> A file lock per project. If the last pass still runs, this one stops at once, so passes never overlap.</li>
+<li><b>Watchdog and cleanup</b> (one instance per host). Remove merged worktrees and old build data, and set the Cyrus session slots (3 to 5) from load and free memory.</li>
+<li><b>Send held mail.</b> Mail that failed earlier (for example, a hung mail app) goes out now.</li>
+<li><b>Read the PRs and issues.</b> Open PRs from GitHub, factory issues from the tracker. Each issue goes to a file (<code>.factory/ISSUE.md</code>) that the builder reads. If disk space is under 10 GB, raise an alarm and start no agents.</li>
+<li><b>Find idle issues.</b> An issue is idle when it has no live session (no process works in its worktree), no open PR, and does not wait for the owner.</li>
+<li><b>Dispatch.</b> Each idle issue gets a builder: a tag in the issue wins, else a model labels the kind and difficulty and fixed rules pick the builder. Vendor caps limit how many each vendor runs at one time (for example Claude 4, Codex 1, Antigravity 1, OpenCode 2).</li>
+<li><b>Side lanes.</b> Builders that Cyrus cannot start (Antigravity, OpenCode) run as one background job per lane. The pass checks their result and starts the next job.</li>
+<li><b>Owner comments.</b> New owner comments on issues and PRs are read and passed to the builder or used as decisions (for example "approved").</li>
+<li><b>Main gate.</b> Finish a gate that ended, or start one on a new <code>origin/main</code>. See the red-main loop below.</li>
+<li><b>Done mail.</b> When no PR is open, no issue is in work, and main is green on a new head that changed the app, mail the owner once.</li>
+<li><b>Review.</b> Each PR head that has no verdict yet gets the fix-round loop below.</li>
+<li><b>Merge.</b> PRs with conflicts go back to their builder to merge <code>origin/main</code>. PRs that passed merge when main is green and no risky files are in the diff. Relay new PR comments to the builder. Merge PRs the owner approved.</li>
+<li><b>Heal, then stall check.</b> See the heal loop below. Last, look for work that has not moved and raise an alarm (mail, popup, phone push).</li>
+<li><b>Save state.</b> Write <code>state.json</code> with a "now" line for the status page. End.</li>
+</ol>
+<p class="small">Each step has its own error trap: a crash in one step is logged and the pass goes on to the next.</p>
+
+<h2 id="fix">Loop 5a: fix rounds (one PR)</h2>
+<div class="cols">
+<ol class="steps">
+<li><b>Builder pushes</b> a PR head. The status shows "pending, &lt;reviewer&gt; reviewing".</li>
+<li><b>Free scanners</b> run on the tree. A secret leak blocks; the others only add notes.</li>
+<li><b>Pre-check</b> (no model): PR rules from <code>pr_lint</code>, a body with no "pending" or "TODO", test results with the head SHA. On GitHub projects also the acceptance checks the factory ran at this head. A check that fails on main too does not block.</li>
+<li><b>Adversarial review</b> by a different vendor than the builder, told to try to break it, with screenshots and previews. If that reviewer gives no answer, a fallback reviewer runs. UI, sound and motion guards can still turn a pass into a fail.</li>
+<li><b>Verdict</b> goes on the PR as a comment and a commit status.</li>
+</ol>
+<ul class="exits">
+<li><b>Pass:</b> merge now, or wait for green main. Risky files or a "do not merge" issue go to the owner instead.</li>
+<li><b>Fail, round 1 or 2:</b> the PR goes back to draft and the same builder gets a fix round with every finding and the other PR comments. Image findings go to a model that can see.</li>
+<li><b>Fail a third time, a taste-only call, or a blocked build:</b> the arbiter (head model, read-only) decides: merge and file follow-ups, send one more fix plan (2 hours), or ask the owner.</li>
+<li><b>No readable verdict:</b> status "error"; the review runs again on a later pass.</li>
+</ul>
+</div>
+
+<h2 id="red">Loop 5b: red main (each merge)</h2>
+<div class="cols">
+<ol class="steps">
+<li><b>New main.</b> After a merge, the pass sees a new <code>origin/main</code> head.</li>
+<li><b>Wait for load.</b> If the 5-minute load is over 40, the gate waits: timing tests fail on a busy host, and a false red stops all merges.</li>
+<li><b>Run the gate</b> (the project's full test script, or a cloud check run). It has one hour; then it gives up.</li>
+<li><b>Record</b> the result as a <code>factory/main-gate</code> commit status, so no agent has to track gate runs.</li>
+</ol>
+<ul class="exits">
+<li><b>Green:</b> close the red-main issue, close its fix PR if it is not needed, release the waiting merges.</li>
+<li><b>Red:</b> file an urgent "main is red" issue with the failing tests and a log extract. A builder fixes it through its own fix-round loop. The gate runs one more time on the same head to catch a flaky test.</li>
+<li><b>Red, but main moved on:</b> no issue; the newer head's gate decides.</li>
+<li><b>While red:</b> other passed PRs wait ("merge waits for green main").</li>
+</ul>
+</div>
+
+<h2 id="heal">Loop 5c: heal (every pass)</h2>
+<div class="cols">
+<ol class="steps">
+<li><b>Retry</b> sessions that crashed or hit a usage limit, one time.</li>
+<li><b>Stop</b> duplicate, parked and hung sessions (no log event and no file change for a long time).</li>
+<li><b>Re-route</b> when a vendor is out: Codex work to another builder, Antigravity work back, art away from builders that cannot draw.</li>
+<li><b>Close</b> issues a builder found already fixed with no code change.</li>
+<li><b>Wake</b> delegated issues that nothing blocks, unless they wait for an answer to a question.</li>
+<li><b>Rescue</b> sessions that ended with unsaved work: tell the builder to finish, commit and push. Open a PR for a pushed branch that has none.</li>
+<li><b>Per PR:</b> mark a finished draft ready; review a stale head again; give a fix round that ended with no commit to Claude; send a PR that cannot pass to the arbiter.</li>
+</ol>
+<ul class="exits">
+<li><b>Healed work</b> goes back into the fix-round loop.</li>
+<li><b>Two no-PR ends in 6 hours</b> on one issue, or a builder past an hour with no change, climb out to the supervision loop.</li>
+<li><b>Owner questions</b> a builder asks go to the owner by mail or phone push.</li>
+</ul>
+</div>
+
 <h2>Each loop, its tempo, and what it closes</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Loop</th><th>Runs</th><th>What it does</th><th>Guard or feedback</th></tr></thead><tbody><tr><td>1</td><td>Owner</td><td>days</td><td>You play a TestFlight build, file an issue or comment, and the factory turns it into work.</td><td>Owner corrections become lessons the first time (retro reads them).</td></tr><tr><td>2</td><td>Learning (retro)</td><td>every 24 h per lane</td><td>supervise.py starts a retro that reads failed reviews, red mains, heal lines, no-PR sessions, hand fixes and owner comments, then rewrites docs/lessons.md.</td><td>Lessons go into every builder ISSUE.md and reviewer prompt; each lessons version gets an A/B score. Lessons that fit other lanes are shared.</td></tr><tr><td>3</td><td>Supervision</td><td>15 min script + hourly check</td><td>supervise.py checks red mains, hung builders, quiet sessions and no-PR repeats; it wakes a fresh Claude only for new problems. The hourly check merges passed PRs and unsticks the rest.</td><td>Factory fixes go to Forgewright with a test and a DECISIONS.md entry.</td></tr><tr><td>4</td><td>Review pass</td><td>every 120 s per lane</td><td>Read issues and PRs, dispatch builders inside vendor caps, run the main gate, review, merge, heal, check for stalls, send held mail.</td><td>One file lock per lane: a pass never overlaps itself.</td></tr><tr><td>5a</td><td>Fix round</td><td>each PR head</td><td>Pre-check (pr_lint, acceptance) then an adversarial review by another vendor. Fail sends a fix round, at most 2; then the arbiter, then the owner.</td><td>Merge only on pass, only on green main; risky files get needs-owner.</td></tr><tr><td>5b</td><td>Red main</td><td>each merge</td><td>Full gate on main; red gets one rerun, then a &#x27;main is red&#x27; issue goes to a builder.</td><td>Other passed PRs wait until main is green again.</td></tr><tr><td>5c</td><td>Heal</td><td>each pass</td><td>Finds sessions that ended with no PR or unsaved work, drafts left ready, orphan processes; posts a rescue comment or re-routes the builder.</td><td>Two no-PR ends in 6 h escalate to the supervisor.</td></tr><tr><td>5d</td><td>Slots</td><td>each pass</td><td>Load and free memory move Cyrus slots between 3 and 5.</td><td>Heavy test runs lower the slots instead of stalling the Mac.</td></tr></tbody></table></div>
 <h2>Where the loops feed each other</h2>
