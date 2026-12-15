@@ -562,3 +562,9 @@ while the newest comment is the factory agent's question. Test: OpenQuestionWake
 A Codex session left unsaved work, was rescued, and stopped again with the work still uncommitted and no PR.
 The rescue sent it back to Codex each time. Now the second rescue of an issue goes to Claude.
 Test: RescueAgentTests.test_second_rescue_goes_to_claude.
+
+## 2026-12-15 — Usage report says "subscription, no charge"
+
+The owner read "Claude agent spend (API price)" in the daily report as API billing. The factory runs Claude on the
+claude.ai subscription; no API key is set. The line now reads "Claude usage, last 24 hours: N sessions, worth $X at
+API prices (subscription, no charge)". Undo: revert the label in `mac/cost.py`.

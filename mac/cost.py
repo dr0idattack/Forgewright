@@ -36,7 +36,7 @@ def issue_costs(root=LOGS, since=0):
 def report_lines(costs, top=5):
     usd = sum(c["usd"] for c in costs.values())
     n = sum(c["sessions"] for c in costs.values())
-    lines = [f"Claude agent spend, last 24 hours (API price): ${usd:.2f} in {n} sessions"]
+    lines = [f"Claude usage, last 24 hours: {n} sessions, worth ${usd:.2f} at API prices (subscription, no charge)"]
     for issue, c in list(costs.items())[:top]:
         lines.append(f"- {issue}: ${c['usd']:.2f} ({c['sessions']} session{'s' if c['sessions'] != 1 else ''})")
     return lines

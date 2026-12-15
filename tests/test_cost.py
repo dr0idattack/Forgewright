@@ -25,5 +25,5 @@ def test_cost_per_issue_takes_each_sessions_last_total(tmp_path):
 
 def test_report_lines_show_total_and_top_issues():
     lines = cost.report_lines({"PLA-2": {"usd": 3.0, "sessions": 1}, "PLA-1": {"usd": 1.5, "sessions": 2}}, top=1)
-    assert lines[0] == "Claude agent spend, last 24 hours (API price): $4.50 in 3 sessions"
+    assert lines[0] == "Claude usage, last 24 hours: 3 sessions, worth $4.50 at API prices (subscription, no charge)"
     assert lines[1:] == ["- PLA-2: $3.00 (1 session)"]
