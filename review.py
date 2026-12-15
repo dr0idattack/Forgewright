@@ -3139,8 +3139,8 @@ LANE_TIMEOUT = projectcfg.get("lane_timeout", "90m", local=False)
 LANE_FOR_OWNER = {"owner:local": "opencode", "owner:claude": "claude"} | ({"owner:agy": "antigravity"} if AGY_BUILD_LANE else {})
 
 
-# A cloud OpenCode model that builds owner:local work while the local model is down (owner 2026-12-15: DeepSeek as
-# backup). Empty: off. It never replaces a local model that is up, and the local step plans stay as they are.
+# An optional cloud OpenCode model for the local lane while the local model is down. Empty: off. It never replaces
+# a local model that is up, and the local step plans stay as they are.
 OPENCODE_BACKUP = projectcfg.get("opencode_backup_model", "", local=False) or ""
 
 
