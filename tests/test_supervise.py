@@ -6,7 +6,7 @@ import time
 import calendar
 
 from supervise import (find_problems, last_events, loop_age, new_problems, no_pr_counts, queued_only, queued_sessions,
-                       session_starts)
+                       review_issues, session_starts)
 
 NOW = 1_000_000.0
 MIN = 60
@@ -48,6 +48,15 @@ class FindProblemsTests(unittest.TestCase):
         """appthree#51 (2026-12-05): review.py waits while the builder session runs (it was recording a motion
         video); a hung builder is reported by its own LONG_RUN line."""
         self.assertEqual(find_problems({}, [pr(7, 31)], live={"PLA-7": 10 * MIN}, log_age=0, now=NOW), [])
+
+    def test_ready_pr_waits_for_running_review(self):
+        """2026-12-15: a fix round pushed, then a slow local-model re-review ran for 8 min with its cwd in
+        review-worktrees; the check called the PR untouched 36 min and woke a supervisor for nothing."""
+        self.assertEqual(find_problems({}, [pr(7, 36)], live={}, log_age=0, now=NOW, reviewing={"PLA-7"}), [])
+
+    def test_review_issues_reads_review_worktree_cwds(self):
+        out = "p1\nfcwd\nn/h/factory/review-worktrees/PLA-7-ab12cd\np2\nfcwd\nn/h/factory/review-worktrees/plan-x1\n"
+        self.assertEqual(review_issues(out), {"PLA-7"})
 
     def test_needs_owner_pr(self):
         self.assertEqual(find_problems({}, [pr(7, 40, labels=["needs-owner"])], live=set(), log_age=0, now=NOW),
