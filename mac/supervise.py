@@ -93,11 +93,11 @@ def retro_prompt(repo, state_file, lessons, trend, scores):
 
 
 
-def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=()):
+def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=(), reviewing=()):
     """Problems a supervisor should look at. red: {repo: main_red}; live: {issue key: builder seconds};
     no_pr: {issue key: sessions today that ended with no PR}; quiet: {issue key: seconds since its last
     Cyrus event or worktree change} (a key not in it counts as quiet); queued: issue keys that wait in the Cyrus
-    queue (no builder yet, so not hung)."""
+    queue (no builder yet, so not hung); reviewing: issue keys whose PR review runs now."""
     out = [f"{repo} main is red ({r.get('issue')})" for repo, r in red.items() if r]
     for p in prs:
         age = int((now - p["updated"]) // 60)
@@ -112,7 +112,7 @@ def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=(
             continue  # appthree#71: an owner chat-session branch has no PLA key; review.py never reviews it
         elif not p["isDraft"]:
             # a ready PR waits for green main (reported above) and for its live builder (review.py waits too)
-            if not red.get(p["repo"]) and key not in live:
+            if not red.get(p["repo"]) and key not in live and key not in reviewing:
                 out.append(f"{name} is ready but untouched for {age} min")
         elif key not in live:
             out.append(f"{name} draft untouched {age} min and no live builder for {key}")
@@ -245,6 +245,11 @@ def process_issues():
     return set(re.findall(r"/\.cyrus/(?:agy-)?worktrees/(PLA-\d+)", out))
 
 
+def review_issues(out):
+    """Issue keys with a live process in a review worktree (lsof -Fn cwd output): their review runs now."""
+    return set(re.findall(r"/review-worktrees/(PLA-\d+)-", out))
+
+
 def queued_only(lines, now, with_process):
     """Issue keys that wait in the Cyrus queue with no process in their worktree: no builder runs yet."""
     return set(queued_sessions(lines, now)) - set(with_process)
@@ -283,7 +288,9 @@ def main():
     cyrus = cyrus_lines()
     live = live_issues(now, cyrus)
     problems = find_problems(red, prs, live, log_age, now, no_pr_counts(lines, now), quiet_issues(live, cyrus, now),
-                             queued_only(cyrus, now, process_issues()))
+                             queued_only(cyrus, now, process_issues()),
+                             review_issues(subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True,
+                                                          text=True).stdout))
     try:
         seen = json.load(open(SEEN))
     except (OSError, ValueError):
