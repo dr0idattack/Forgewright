@@ -61,6 +61,15 @@ class LintTests(unittest.TestCase):
         self.assertTrue(any("running" in f.lower() for f in run(body=GOOD + "\nBalance: still running\n")))
         self.assertEqual(run(body=GOOD + "\nThe music keeps running between levels.\n"), [])
 
+    def test_failed_run_at_head_flagged(self):
+        # a merged PR reported "at <head>: failed, 1 test, 1 failure" for the solver test and broke main
+        line = "\n- `swift test --filter SolverTests` at eb0cba8e1234: failed, 1 test, 1 failure, 68 violations.\n"
+        self.assertTrue(any("fails at the head" in f for f in run(body=GOOD + line)))
+        self.assertTrue(any("fails at the head" in f for f in run(body=GOOD + "\n- `scripts/gate.sh` on `eb0cba8e`: TEST FAILED\n")))
+        # red-first runs on old code, and passing runs at the head, are fine
+        self.assertEqual(run(body=GOOD + "\n- On `1d0e212b` (old code) the new test failed: 1 failure.\n"), [])
+        self.assertEqual(run(body=GOOD + "\n- `swift test` at `eb0cba8e`: 12 tests, 0 failures.\n"), [])
+
     def test_file_link_flagged(self):
         found = run(body=GOOD + "\nsee file:///tmp/x.png\n")
         self.assertTrue(any("file:///" in f and "--attach" in f and "docs/pr-evidence" not in f for f in found), found)

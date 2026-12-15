@@ -39,6 +39,7 @@ TEST_CLASS = re.compile(r"^\s*(?:@\w+\s+)*(?:final\s+)?class\s+(\w+)")
 NEW_TEST = re.compile(r"^\+\s*func\s+(test\w*)\(")
 WHOLE_TARGET = re.compile(r"-only-testing:\w+(?![\w/])")
 SWIFT_TEST = re.compile(r"swift test[^`\n]*")
+FAILED_RUN = re.compile(r"\b[1-9]\d* (failures?|failed)\b|\bTEST FAILED\b|:\s*failed\b", re.I)
 
 
 def has_alpha(data):
@@ -90,6 +91,10 @@ def body_findings(body, head_sha, docs_only=False, site_only=False):
             out.append(f"No head SHA in PR body. Write the test result as `{cmd}` ... at <head sha>.")
     elif not any(head_sha.lower().startswith(s) for s in shas):
         out.append(f"Stale PR body: no SHA matches head {head_sha[:8]}. Update the checks to the current head.")
+    for line in body.splitlines():  # a merged PR with "at <head>: failed, 1 failure" broke main
+        if FAILED_RUN.search(line) and any(head_sha.lower().startswith(s) for s in SHA.findall(line.lower())):
+            out.append(f"A test fails at the head: {line.strip()[:120]}. Fix it; a failing test turns main red.")
+            break
     tested = GATE.search(body) or (site_only and "python3 scripts/test_site.py" in body)
     if not tested and not docs_only:
         out.append(f"No test result in PR body. Run the targeted tests (`{cmd}`) and write the result.")
