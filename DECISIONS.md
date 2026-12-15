@@ -580,3 +580,10 @@ the host is not a Mac and mail is not set up. The Mac still mails it. Undo: call
 A slow local-model re-review ran with no log line until it ended, so the supervise check called the PR "ready but
 untouched" and woke a supervisor for nothing. `supervise.review_issues` reads live process cwds in
 `review-worktrees/PLA-N-*`; the ready-PR check skips those keys. Undo: drop the `reviewing` argument.
+
+## 2026-12-15: A broken host toolchain is not a red main
+
+Xcode updated itself overnight and its first-launch step did not run. The main gate log said "CoreSimulator is
+out of date", so main went "red" and an Opus fix session started on code that was fine. `main_gate` now checks
+the log for `HOST_FAULTS`: on a match it alarms the owner once per commit, files no issue, sets no commit status
+and runs the gate again after `RED_RERUN_AFTER`. Undo: remove the `host_fault` branch in `main_gate`.

@@ -5410,6 +5410,14 @@ def gate_state(gate, done_text, now):
 
 RED_RERUN_AFTER = 3600
 
+# Gate log lines that mean the host cannot run tests at all (no code fault): an Xcode update before its first launch.
+HOST_FAULTS = ("CoreSimulator is out of date", "Run 'xcodebuild -runFirstLaunch'")
+
+
+def host_fault(log_text):
+    """The first gate log line that shows a broken host toolchain, or ''."""
+    return next((l.strip() for l in log_text.splitlines() if any(f in l for f in HOST_FAULTS)), "")
+
 
 def gate_rerun_due(st, issues, now=None):
     """Run the gate again on the same commit, or merges stay paused for good: at once when the fix issue
@@ -5528,6 +5536,15 @@ def main_gate(st, issues, now=None):
         st["main_gate"], st["main_checked"] = None, None
         if os.path.exists(MAIN_GATE_DONE):
             os.remove(MAIN_GATE_DONE)
+    elif state == "red" and host_fault(read_text(MAIN_GATE_LOG) or ""):
+        alarm(st, f"host-fault-{gate['sha'][:9]}", f"{REPO}: main gate cannot run, the host toolchain is broken",
+              host_fault(read_text(MAIN_GATE_LOG)) + "\nFix the host (after an Xcode update: sudo xcodebuild -runFirstLaunch). "
+              "The gate runs again each hour.")
+        print(f"main gate on {gate['sha'][:9]}: host toolchain broken, no issue filed; it runs again in an hour")
+        st["main_gate"], st["main_checked"], st["host_fault_at"] = None, None, now
+        if os.path.exists(MAIN_GATE_DONE):
+            os.remove(MAIN_GATE_DONE)
+        return
     elif state in ("green", "red"):
         if not gate.get("status_set"):  # the result lives on the commit: no agent needs to record gate runs
             sh("gh", "api", f"repos/{REPO}/statuses/{gate['sha']}", "-f", f"state={'success' if state == 'green' else 'failure'}",
@@ -5573,6 +5590,8 @@ def main_gate(st, issues, now=None):
         st["main_checked"], st["main_gate"] = sha, {"sha": sha, "started": now, "cloud": True}
         print(f"main gate: waiting for Xcode Cloud on {sha[:9]}")
         return
+    if st.get("host_fault_at") and now - st["host_fault_at"] < RED_RERUN_AFTER:
+        return  # the host toolchain was broken: a gate now fails the same way
     load = os.getloadavg()[1]
     if load > GATE_MAX_LOAD:  # timing tests fail on an overloaded host: a false red pauses merges and starts a fix
         print(f"main gate on {sha[:9]} waits: 5-minute load {load:.0f} is above {GATE_MAX_LOAD}")
