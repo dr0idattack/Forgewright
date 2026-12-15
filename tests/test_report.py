@@ -100,3 +100,22 @@ class MailReadyTests(unittest.TestCase):
         finally:
             report.get = saved[0]
             os.environ["HOME"] = saved[1]
+
+
+def test_linux_without_mail_pushes_the_report_to_the_phone():
+    """Brainiac has no mail (owner 2026-12-15): the daily report goes to ntfy instead of failing."""
+    import report
+    sent, pushed = [], []
+    with mock.patch.object(report, "mail_ready", return_value=False), mock.patch.object(report.sys, "platform", "linux"):
+        report.deliver("Appone factory, Dec 15: 2 merged", "Merged:\n- #1 a", send=lambda *a: sent.append(a),
+                       push=lambda *a, **kw: pushed.append(a))
+    assert sent == []
+    assert pushed == [("Appone factory, Dec 15: 2 merged", "Merged:\n- #1 a")]
+
+
+def test_mac_still_mails_the_report():
+    import report
+    sent, pushed = [], []
+    with mock.patch.object(report.sys, "platform", "darwin"), mock.patch.object(report, "recipient", return_value="o@x"):
+        report.deliver("S", "B", send=lambda *a: sent.append(a), push=lambda *a, **kw: pushed.append(a))
+    assert sent == [("o@x", "S", "B")] and pushed == []

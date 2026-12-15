@@ -568,3 +568,9 @@ Test: RescueAgentTests.test_second_rescue_goes_to_claude.
 The owner read "Claude agent spend (API price)" in the daily report as API billing. The factory runs Claude on the
 claude.ai subscription; no API key is set. The line now reads "Claude usage, last 24 hours: N sessions, worth $X at
 API prices (subscription, no charge)". Undo: revert the label in `mac/cost.py`.
+
+## 2026-12-15 — Daily report goes to ntfy when Linux has no mail
+
+The brainiac host cannot send mail, so `report.py` stopped at "REPORT_EMAIL is not set" and the owner got no report.
+`report.deliver` now pushes the report to the ntfy topic (FACTORY_NTFY_TOPIC, up to 4 KB, default priority) when
+the host is not a Mac and mail is not set up. The Mac still mails it. Undo: call `send(recipient(), ...)` again.

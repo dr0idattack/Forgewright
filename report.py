@@ -140,10 +140,19 @@ end run'''
     subprocess.run(["osascript", "-e", script, to, subject, body, FACTORY_FROM, localcfg.NAME], check=True, timeout=300)
 
 
+def deliver(subject, body, send=send, push=None):
+    """Mail the report. Linux without mail (brainiac, owner 2026-12-15): push it to the phone through ntfy."""
+    if sys.platform != "darwin" and not mail_ready():
+        import phone_push
+        (push or phone_push.push)(subject, body, priority="default", limit=4000)  # ntfy takes up to 4 KB
+        return
+    send(recipient(), subject, body)
+
+
 if __name__ == "__main__":
     subject, body = build_report(time.strftime("%b %-d"), *gather())
     if "--print" in sys.argv:
         print(subject, body, sep="\n\n")
     else:
-        send(recipient(), subject, body)
+        deliver(subject, body)
         print(f"sent: {subject}")
