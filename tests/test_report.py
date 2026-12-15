@@ -119,3 +119,37 @@ def test_mac_still_mails_the_report():
     with mock.patch.object(report.sys, "platform", "darwin"), mock.patch.object(report, "recipient", return_value="o@x"):
         report.deliver("S", "B", send=lambda *a: sent.append(a), push=lambda *a, **kw: pushed.append(a))
     assert sent == [("o@x", "S", "B")] and pushed == []
+
+
+class GithubBackendReportTests(unittest.TestCase):
+    """The GitHub backend has no Cyrus: agents come from the factory state, usage from merged branches and review.log."""
+
+    def test_agents_from_state(self):
+        import report
+        st = {"oc": {"key": "AB-7", "model": "box/local", "started": 1000}, "cl": None}
+        got = report.github_agents(st, {"opencode": "oc", "claude": "cl"}, now=1000 + 3720)
+        self.assertEqual(got, ["AB-7 (opencode, box/local, up 1:02)"])
+
+    def test_usage_counts_merges_by_lane_and_recent_reviews(self):
+        import report, time
+        now = time.mktime(time.strptime("2026-12-15 08:00:00", "%Y-%m-%d %H:%M:%S"))
+        merged = [{"headRefName": "opencode/ab-1"}, {"headRefName": "claude/ab-2"}, {"headRefName": "opencode/ab-3"}]
+        log = ("12-13 08:00:00 review PR #1 (AB-1): pass by codex\n"      # older than 24 hours
+               "12-15 07:00:00 review PR #2 (AB-2): fail by codex\n"
+               "12-15 07:30:00 review PR #3 (AB-3): pass by claude\n"
+               "12-15 07:31:00 heal: PR #3 to the arbiter\n")
+        self.assertEqual(report.github_usage(merged, log, now=now),
+                         ["Merged by builder, last 24 hours: opencode 2, claude 1",
+                          "Reviews, last 24 hours: claude 1, codex 1"])
+
+    def test_december_log_line_read_in_january(self):
+        import report, time
+        now = time.mktime(time.strptime("2027-01-01 01:00:00", "%Y-%m-%d %H:%M:%S"))
+        got = report.github_usage([], "12-31 23:00:00 review PR #1 (AB-1): pass by claude\n", now=now)
+        self.assertEqual(got[1], "Reviews, last 24 hours: claude 1")
+
+    def test_status_line_only_when_there_is_a_link(self):
+        _, body = build_report("Nov 10", [], [], [], "", status="")
+        self.assertNotIn("Live status", body)
+        _, body = build_report("Nov 10", [], [], [], "", status="https://dash.example/f")
+        self.assertIn("Live status: https://dash.example/f", body)

@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
-"""Daily Example Factory report, sent by email through Mail.app (the owner's Gmail account).
-launchd runs it each morning. Recipient: REPORT_EMAIL in ~/.cyrus/.env. `--print` shows it without sending."""
+"""Daily factory report: mail (Gmail SMTP or Mail.app), or on Linux without mail a phone push through ntfy.
+Run it each morning. Recipient: REPORT_EMAIL. `--print` shows it without sending. The GitHub backend reads the
+factory state and review.log; the Linear backend reads Cyrus through mac/."""
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 
 import localcfg
+import projectcfg
 from localcfg import get
 
-REPO = get("FACTORY_REPO", "owner/repo")
+BACKEND = projectcfg.get("backend", "linear", local=False)
+REPO = get("FACTORY_REPO", "") or projectcfg.get("repo", "owner/repo")  # GitHub backend: the project's own repo
 REPOS = get("FACTORY_REPORT_REPOS", REPO).split(",")  # the daily digest covers every factory project
 FACTORY = os.path.expanduser("~/.cyrus/factory")
+HOME = projectcfg.path("home", FACTORY)  # GitHub backend: state and review.log live here
+# The status page link. A link to 127.0.0.1 only works on the Mac itself; elsewhere set dashboard_url, or it is left out.
+STATUS_URL = projectcfg.get("dashboard_url", "", local=False) or ("http://127.0.0.1:3457" if sys.platform == "darwin" else "")
 
 
-def build_report(day, merged, owner, working, nightly, phone="", spend=()):
+def build_report(day, merged, owner, working, nightly, phone="", spend=(), status=None):
     subject = f"{localcfg.PRIMARY} factory, {day}: {len(merged)} merged" + (f", {len(owner)} needs you" if owner else "")
     out = [f"Built and merged in the last 24 hours ({len(merged)}):"]
     out += [f"- #{p['number']} {p['title']} (+{p['additions']}/-{p['deletions']})\n  {p['url']}" for p in merged] \
@@ -30,7 +37,9 @@ def build_report(day, merged, owner, working, nightly, phone="", spend=()):
         out += [f"Phone build: {phone}"]
     if spend:
         out += ["", *spend]
-    out += ["", "Live status: http://127.0.0.1:3457"]
+    status = STATUS_URL if status is None else status
+    if status:
+        out += ["", f"Live status: {status}"]
     return subject, "\n".join(out)
 
 
@@ -45,8 +54,8 @@ def prs_across_repos():
     merged, owner = [], []
     for repo in REPOS:
         tag = (lambda p: {**p, "title": f"{repo.split('/')[-1]}: {p['title']}"}) if len(REPOS) > 1 else (lambda p: p)
-        merged += [tag(p) for p in gh_json("pr", "list", "--state", "merged", "--search", f"merged:>={since}",
-                                           "--limit", "100", "--json", "number,title,url,additions,deletions", repo=repo)]
+        merged += [tag(p) for p in gh_json("pr", "list", "--state", "merged", "--search", f"merged:>={since}", "--limit",
+                                           "100", "--json", "number,title,url,additions,deletions,headRefName", repo=repo)]
         owner += [tag(p) for p in gh_json("pr", "list", "--label", "needs-owner", "--json", "number,title,url", repo=repo)]
     return merged, owner
 
@@ -58,8 +67,62 @@ def mac_path():
         sys.path.insert(0, mac)
 
 
+def elapsed(secs):
+    secs = max(0, int(secs))
+    return f"{secs // 3600}:{secs % 3600 // 60:02d}"
+
+
+def github_agents(st, lanes, now=None):
+    """GitHub backend: the builder job each lane runs now, from the factory state (no Cyrus, no ps)."""
+    now = now or time.time()
+    out = []
+    for lane, job in lanes.items():
+        j = st.get(job) or {}
+        if j.get("key"):
+            out.append(f"{j['key']} ({lane}, {j.get('model') or '?'}, up {elapsed(now - j.get('started', now))})")
+    return out
+
+
+def github_usage(merged, log_text, now=None):
+    """GitHub backend: merged PRs per builder lane (branch prefix) and reviews per reviewer in the last 24 hours."""
+    now = now or time.time()
+    built = {}
+    for p in merged:
+        lane = (p.get("headRefName") or "").split("/")[0] or "?"
+        built[lane] = built.get(lane, 0) + 1
+    reviews, year = {}, time.localtime(now).tm_year
+    for line in (log_text or "").splitlines():
+        m = re.match(r"(\d\d-\d\d \d\d:\d\d:\d\d) review PR #\d+ .*: \w+ by (\S+)", line)
+        if not m:
+            continue
+        t = time.mktime(time.strptime(f"{year}-{m.group(1)}", "%Y-%m-%d %H:%M:%S"))
+        if t > now + 60:
+            t = time.mktime(time.strptime(f"{year - 1}-{m.group(1)}", "%Y-%m-%d %H:%M:%S"))  # a December line read in January
+        if now - t <= 86400:
+            reviews[m.group(2)] = reviews.get(m.group(2), 0) + 1
+    fmt = lambda d: ", ".join(f"{k} {v}" for k, v in sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))) or "none"
+    return [f"Merged by builder, last 24 hours: {fmt(built)}", f"Reviews, last 24 hours: {fmt(reviews)}"]
+
+
+def gather_github(merged):
+    import review  # the lane table and state path of this project
+    try:
+        st = json.load(open(review.STATE))
+    except (OSError, ValueError):
+        st = {}
+    lanes = {lane: v["job"] for lane, v in review.GITHUB_LANES.items()}
+    try:
+        log_text = open(os.path.join(HOME, "review.log")).read()
+    except OSError:
+        log_text = ""
+    return github_agents(st, lanes), github_usage(merged, log_text)
+
+
 def gather():
     merged, owner = prs_across_repos()
+    if BACKEND == "github":
+        working, usage = gather_github(merged)
+        return merged, owner, working, "", "", usage
     mac_path()
     from status import agents, cwd_of, run
     working = [f"{a['issue'] or '?'} ({a['agent']}, up {a['elapsed']})"

@@ -82,6 +82,7 @@ bot_id = "factory"
 opencode_bin = "~/.local/bin/opencode"
 opencode_model = "lmstudio/local-model"
 opencode_backup_model = ""                 # optional cloud OpenCode model for owner:local work while the local model is down
+dashboard_url = ""                         # optional status page link for popups and the daily report
 claude_model = "sonnet"
 lane_timeout = "90m"
 reviewers = ["claude"]                     # you can add "antigravity" and "codex". With one vendor, it reviews its own builds.
