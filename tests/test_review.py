@@ -3851,6 +3851,23 @@ class CodexOutRerouteTests(unittest.TestCase):
         self.assertEqual(silent_sessions(log, {"PLA-515", "PLA-531", "PLA-9"}, now), ["PLA-515"])
         self.assertEqual(silent_sessions(log, {"PLA-515"}, epoch_of("2026-11-22T18:40:00Z")), [])
 
+    def test_hung_check_stops_only_this_lanes_sessions(self):
+        # Dec 15: the church and songed loops each killed a hung jukedrops session; the issue was not in their
+        # list, so nobody woke it and the jukedrops loop had to rescue it later. Each lane heals its own issues.
+        from unittest import mock
+        import review
+        log = "2026-12-15T06:00:00.000Z [INFO ] [EdgeWorker] {session=a, platform=linear, issue=PLA-9} [event:x]\n"
+        lsof = "p4242\ncclaude\nn/Users/x/.cyrus/worktrees/PLA-9\n"
+        killed = []
+        with mock.patch.object(review, "read_cyrus_log", return_value=log), \
+                mock.patch.object(review, "sh", return_value=mock.Mock(stdout=lsof)), \
+                mock.patch.object(review, "stop_idle_opencode"), \
+                mock.patch.object(review, "comment"), \
+                mock.patch.object(review.os, "kill", side_effect=lambda pid, sig: killed.append(pid)):
+            review.stop_hung({}, [{"identifier": "PLA-1", "id": "i1", "description": ""}], {"PLA-9"},
+                             epoch_of("2026-12-15T07:00:00Z"))
+        self.assertEqual(killed, [])
+
     def test_older_duplicate_session_in_one_worktree_is_stopped(self):
         # Nov 22: PLA-526, 531, 532 and 515 each ran two Claude sessions in one worktree after a second @mention;
         # they fight over the same files. Keep the newest, which has the latest instructions.
