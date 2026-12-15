@@ -63,6 +63,14 @@ class Commands(unittest.TestCase):
         _, body = self.r.agy_pr_text("DR-5", "Thing", ["DR-5: add"], "Not blocked. Refs #77 for context.", "m")
         self.assertTrue(body.startswith("Closes #5\n"))
 
+    def test_a_card_timeout_longer_than_the_default_is_honoured(self):
+        """Cards asked for `timeout 1800 ... --t actsweep`; the factory killed it at 600 s and four reviews
+        failed on "no result after 600 seconds"."""
+        self.assertEqual(self.r.command_timeout("timeout 1800 ~/tools/godot -- --t actsweep"), 1830)
+        self.assertEqual(self.r.command_timeout("timeout 60 uv run pytest"), self.r.ACCEPTANCE_TIMEOUT)
+        self.assertEqual(self.r.command_timeout("uv run pytest"), self.r.ACCEPTANCE_TIMEOUT)
+        self.assertEqual(self.r.command_timeout("timeout 99999 x"), self.r.ACCEPTANCE_TIMEOUT_MAX)
+
     def test_no_acceptance_section_runs_nothing(self):
         self.assertEqual(self.r.acceptance_commands("## Task\n`uv run x`"), [])
 

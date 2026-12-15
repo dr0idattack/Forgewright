@@ -3963,6 +3963,7 @@ PLAYTEST_RECORD = projectcfg.get("playtest_record", {}, local=False) or {}  # {c
 PLAYTEST_RELEASE = "playtest-media"
 PLAYTEST_TIMEOUT = 900
 ACCEPTANCE_TIMEOUT = 600  # seconds per command
+ACCEPTANCE_TIMEOUT_MAX = 3600  # a card's own `timeout N` may raise it up to this
 ACCEPTANCE_COMMANDS = re.compile(r"^((uv|timeout|python3?|bash|sh|grep|git|test|ls)\b|\./|~/|tools/)")  # \b: `shot_runner.gd` is no command
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\[[0-9;]*m")
 
@@ -4031,9 +4032,17 @@ def same_check(a, b):
     return bare(a) == bare(b)
 
 
+def command_timeout(cmd):
+    """Seconds to allow a check: the card's leading `timeout N` plus a margin when that is longer than the default
+    (cards asked for `timeout 1800 ... --t actsweep`; a 600 s kill failed four reviews on "no result")."""
+    m = re.match(r"\s*timeout (\d+)\s", cmd or "")
+    n = int(m.group(1)) + 30 if m else 0
+    return min(max(ACCEPTANCE_TIMEOUT, n), ACCEPTANCE_TIMEOUT_MAX)
+
+
 def acceptance_runner(tree):
     return lambda c: subprocess.run(["bash", "-lc", c], cwd=tree, capture_output=True, text=True,
-                                    timeout=ACCEPTANCE_TIMEOUT, env={**os.environ, "PWD": tree})
+                                    timeout=command_timeout(c), env={**os.environ, "PWD": tree})
 
 
 ACCEPTANCE_HEAD = re.compile(r"^## Acceptance \(run by the factory at ([0-9a-f]{4,40}|HEAD)\)[^\n]*\n(.*?)(?=^## |\Z)", re.S | re.M)
@@ -4120,7 +4129,7 @@ def run_acceptance(tree, desc, runner=None):
             r = runner(c)
             code, out = r.returncode, (r.stderr or "") + (r.stdout or "")  # result lines last
         except subprocess.TimeoutExpired:
-            code, out = "timeout", f"(no result after {ACCEPTANCE_TIMEOUT} s)"
+            code, out = "timeout", f"(no result after {command_timeout(c)} s)"
         lines = [ln for ln in clean_output(out, tree).splitlines() if ln.strip()][-15:]
         mark = "PASS" if code == 0 else "FAIL"
         parts += [f"**{mark}** `{c}` (exit {code})", "", "```", "\n".join(lines)[-1500:] or "(no output)", "```", ""]
