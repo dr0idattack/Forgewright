@@ -141,7 +141,7 @@ end run'''
 
 
 def deliver(subject, body, send=send, push=None):
-    """Mail the report. Linux without mail (brainiac, owner 2026-12-15): push it to the phone through ntfy."""
+    """Mail the report. Linux without mail (owner 2026-12-15): push it to the phone through ntfy."""
     if sys.platform != "darwin" and not mail_ready():
         import phone_push
         (push or phone_push.push)(subject, body, priority="default", limit=4000)  # ntfy takes up to 4 KB

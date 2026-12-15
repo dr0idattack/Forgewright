@@ -103,7 +103,7 @@ class MailReadyTests(unittest.TestCase):
 
 
 def test_linux_without_mail_pushes_the_report_to_the_phone():
-    """Brainiac has no mail (owner 2026-12-15): the daily report goes to ntfy instead of failing."""
+    """The Linux host has no mail (owner 2026-12-15): the daily report goes to ntfy instead of failing."""
     import report
     sent, pushed = [], []
     with mock.patch.object(report, "mail_ready", return_value=False), mock.patch.object(report.sys, "platform", "linux"):

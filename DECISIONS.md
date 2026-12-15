@@ -571,6 +571,6 @@ API prices (subscription, no charge)". Undo: revert the label in `mac/cost.py`.
 
 ## 2026-12-15 — Daily report goes to ntfy when Linux has no mail
 
-The brainiac host cannot send mail, so `report.py` stopped at "REPORT_EMAIL is not set" and the owner got no report.
+The Linux host cannot send mail, so `report.py` stopped at "REPORT_EMAIL is not set" and the owner got no report.
 `report.deliver` now pushes the report to the ntfy topic (FACTORY_NTFY_TOPIC, up to 4 KB, default priority) when
 the host is not a Mac and mail is not set up. The Mac still mails it. Undo: call `send(recipient(), ...)` again.
