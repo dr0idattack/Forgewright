@@ -3139,9 +3139,32 @@ LANE_TIMEOUT = projectcfg.get("lane_timeout", "90m", local=False)
 LANE_FOR_OWNER = {"owner:local": "opencode", "owner:claude": "claude"} | ({"owner:agy": "antigravity"} if AGY_BUILD_LANE else {})
 
 
+# A cloud OpenCode model that builds owner:local work while the local model is down (owner 2026-12-15: DeepSeek as
+# backup). Empty: off. It never replaces a local model that is up, and the local step plans stay as they are.
+OPENCODE_BACKUP = projectcfg.get("opencode_backup_model", "", local=False) or ""
+
+
+def opencode_lane_model(st):
+    """The model the local lane runs now: the local model when it is up, else the backup when set and up, else None."""
+    model = GITHUB_LANES["opencode"]["model"]
+    if check_model(st, model):
+        return model
+    if OPENCODE_BACKUP and OPENCODE_BACKUP != model and check_model(st, OPENCODE_BACKUP):
+        print(f"local model {model} is down: the local lane uses the backup {OPENCODE_BACKUP}", file=sys.stderr)
+        return OPENCODE_BACKUP
+    return None
+
+
+def lane_model(lane, st):
+    """The model a GitHub lane builds or fixes with now."""
+    if lane == "opencode":
+        return opencode_lane_model(st) or GITHUB_LANES["opencode"]["model"]
+    return GITHUB_LANES[lane]["model"]
+
+
 def lane_ok(lane, st):
     if lane == "opencode":
-        return check_model(st, GITHUB_LANES["opencode"]["model"])
+        return opencode_lane_model(st) is not None
     if lane == "claude":
         return claude_ok(st)
     return agy_ok(st) if lane == "antigravity" else grok_ok(st)
@@ -3510,7 +3533,7 @@ def run_side(lane, issues, st, prs):
             continue
         st[f"{J}_fixed"].append(pr["headRefOid"] + (":conflict" if kind == "conflict" else ""))
         if lane in GITHUB_LANES and BACKEND == "github":
-            fix_model, fix_effort = GITHUB_LANES[lane]["model"], ""
+            fix_model, fix_effort = lane_model(lane, st), ""
         else:
             fix_model, fix_effort = TIERS[lane]["art" if is_art_issue(i) else "exec"]
         task = (f"The arbiter looked at this PR after {fails} failed reviews. Do exactly this, then commit:\n\n{plan}\n\n"
@@ -3899,7 +3922,7 @@ def start_github_work(lane, issues, st):
             # runs again. #211 sat ready for hours because a stopped run left it in cl_done (2026-12-06).
             st[f"{J}_done"].remove(key)
             print(f"heal: {key} is fx:ready again, so {NAME} runs it again", file=sys.stderr)
-        model = GITHUB_LANES[lane]["model"]
+        model = lane_model(lane, st)
         desc = github_work_text(i, lane, model)
         if desc is None:
             return

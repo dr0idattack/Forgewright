@@ -13,6 +13,7 @@ bot_id = "factory"                     # comments carrying <!-- factory --> coun
 # Builders (plan step 3): one job at a time per lane; owner:local -> opencode, owner:claude -> claude.
 opencode_bin = "~/.local/bin/opencode"
 opencode_model = "linuxbox/qwen4-35b-a3b"
+# opencode_backup_model = "opencode/deepseek-v4.1-flash-free"  # builds owner:local work while the local model is down
 claude_model = "sonnet"
 lane_timeout = "90m"
 # PRD v2 routing (owner 2026-12-05): owner:agy issues build on Antigravity; a local build that fails twice

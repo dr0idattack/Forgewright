@@ -81,6 +81,7 @@ owner_login = "<your GitHub login>"
 bot_id = "factory"
 opencode_bin = "~/.local/bin/opencode"
 opencode_model = "lmstudio/local-model"
+opencode_backup_model = ""                 # optional cloud OpenCode model for owner:local work while the local model is down
 claude_model = "sonnet"
 lane_timeout = "90m"
 reviewers = ["claude"]                     # you can add "antigravity" and "codex". With one vendor, it reviews its own builds.

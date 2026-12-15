@@ -362,6 +362,38 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class OpencodeBackup(unittest.TestCase):
+    """Owner 2026-12-15: a cloud model builds owner:local work only while the local model is down."""
+    LOCAL, BACKUP = "linuxbox/qwen4-35b-a3b", "opencode/deepseek-v4.1-flash-free"
+
+    def run_with(self, up, backup=BACKUP):
+        with mock.patch.dict(review.GITHUB_LANES["opencode"], {"model": self.LOCAL}), \
+             mock.patch.object(review, "OPENCODE_BACKUP", backup), \
+             mock.patch.object(review, "check_model", side_effect=lambda st, m: m in up) as cm:
+            return review.opencode_lane_model({}), review.lane_ok("opencode", {}), review.lane_model("opencode", {}), cm
+
+    def test_local_up_uses_local_and_never_probes_backup(self):
+        model, ok, use, cm = self.run_with({self.LOCAL, self.BACKUP})
+        self.assertEqual((model, ok, use), (self.LOCAL, True, self.LOCAL))
+        self.assertNotIn(self.BACKUP, [c.args[1] for c in cm.call_args_list])
+
+    def test_local_down_uses_backup(self):
+        model, ok, use, _ = self.run_with({self.BACKUP})
+        self.assertEqual((model, ok, use), (self.BACKUP, True, self.BACKUP))
+
+    def test_both_down_lane_waits(self):
+        model, ok, use, _ = self.run_with(set())
+        self.assertEqual((model, ok, use), (None, False, self.LOCAL))
+
+    def test_no_backup_set_lane_waits(self):
+        model, ok, _, cm = self.run_with({self.BACKUP}, backup="")
+        self.assertEqual((model, ok), (None, False))
+        self.assertEqual({c.args[1] for c in cm.call_args_list}, {self.LOCAL})
+
+    def test_backup_gets_no_local_plan(self):
+        self.assertFalse(review.is_local_model(self.BACKUP))
+
+
 class BorrowFromLocal(unittest.TestCase):
     """An idle Claude or Antigravity lane takes one issue from a long local queue, a few a day."""
 
