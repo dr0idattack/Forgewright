@@ -119,6 +119,15 @@ class GitHubTrackerTests(unittest.TestCase):
         nodes = t.issue_comments("DR-1")
         self.assertEqual([n["user"]["id"] for n in nodes], ["me", "factory"])
 
+    def test_supervisor_merge_decision_counts_as_owner(self):
+        # the supervisor must mark every comment, yet its `merge` decision has to reach handle_owner_comments
+        t = self.tracker(raw(1, ["fx:needs-owner"], comments=[
+            {"id": "a", "body": "<!-- factory -->\nmerge\n\nonly a minor finding left", "createdAt": "t", "author": {"login": "me"}},
+            {"id": "b", "body": "<!-- factory -->\nMerge conflict on main", "createdAt": "t", "author": {"login": "me"}}]))
+        nodes = t.issue_comments("DR-1")
+        self.assertEqual([n["user"]["id"] for n in nodes], ["me", "factory"])
+        self.assertEqual(review.owner_intent(nodes[0]["body"]), "merge")
+
     def test_comment_adds_factory_mark(self):
         t = self.tracker(raw(1, ["fx:ready"]))
         t.comment("DR-1", "hello")
