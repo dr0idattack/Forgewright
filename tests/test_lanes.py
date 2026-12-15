@@ -419,3 +419,66 @@ class BorrowFromLocal(unittest.TestCase):
         self.assertEqual(len(started), 1)
         self.assertIn("You work on GitHub issue DR-2", started[0][4])
         self.assertEqual(st["cl"]["key"], "DR-2")
+
+
+class AcceptanceGate(unittest.TestCase):
+    """A PR whose factory-run acceptance checks fail at its head goes back to the builder before any LLM review,
+    unless the same check fails on main too."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = load_review("demogame")
+
+    BODY = ("Issue: DR-9 thing\n\n## Acceptance (run by the factory at abc1234)\n\n"
+            "**PASS** `timeout 120 godot --quit` (exit 0)\n\n```\nok\n```\n\n"
+            "**FAIL** `uv run pytest tools/tests` (exit 1)\n\n```\n3 failed\n```\n\n"
+            "**FAIL** `timeout 120 godot -- --smoke` (exit timeout)\n\n```\n(no result)\n```\n\n## Summary\n\nDone.")
+
+    def runner(self, failing_on_main):
+        ran = []
+        def run(c):
+            ran.append(c)
+            return Done(returncode=1 if c in failing_on_main else 0)
+        return run, ran
+
+    def gate(self, body, head, st, failing_on_main=()):
+        r = self.r
+        run, ran = self.runner(set(failing_on_main))
+        with mock.patch.object(r, "sh", lambda *a, **k: Done(stdout="main123\n")), \
+             mock.patch.object(r, "ACCEPTANCE_SETUP", ""):
+            return r.acceptance_gate(body, head, st, runner=run), ran
+
+    def test_parses_fails_at_this_head_only(self):
+        r = self.r
+        self.assertEqual(r.acceptance_fails(self.BODY, "abc1234ffff"),
+                         [("uv run pytest tools/tests", "1"), ("timeout 120 godot -- --smoke", "timeout")])
+        self.assertEqual(r.acceptance_fails(self.BODY, "def5678"), [])  # stale section: older head
+        self.assertEqual(r.acceptance_fails("no section", "abc1234"), [])
+
+    def test_fails_that_pass_on_main_send_it_back(self):
+        st = {}
+        found, ran = self.gate(self.BODY, "abc1234ff", st, failing_on_main=["uv run pytest tools/tests"])
+        self.assertEqual(len(found), 1)
+        self.assertIn("`timeout 120 godot -- --smoke`", found[0])
+        self.assertIn("passes on main", found[0])
+        self.assertEqual(st["main_fails"], {"sha": "main123", "fail": ["uv run pytest tools/tests"],
+                                            "pass": ["timeout 120 godot -- --smoke"]})
+
+    def test_main_results_are_cached_per_main_commit(self):
+        st = {"main_fails": {"sha": "main123", "fail": ["uv run pytest tools/tests"], "pass": ["timeout 120 godot -- --smoke"]}}
+        found, ran = self.gate(self.BODY, "abc1234ff", st)
+        self.assertEqual(ran, [])
+        self.assertEqual(len(found), 1)
+        st["main_fails"]["sha"] = "older"
+        found, ran = self.gate(self.BODY, "abc1234ff", st)
+        self.assertEqual(len(ran), 2)  # main moved: run again
+
+    def test_all_fails_also_on_main_do_not_block(self):
+        found, _ = self.gate(self.BODY, "abc1234ff", {}, failing_on_main=["uv run pytest tools/tests",
+                                                                          "timeout 120 godot -- --smoke"])
+        self.assertEqual(found, [])
+
+    def test_passing_pr_runs_nothing_on_main(self):
+        body = self.BODY.replace("**FAIL**", "**PASS**")
+        found, ran = self.gate(body, "abc1234ff", {})
+        self.assertEqual((found, ran), ([], []))

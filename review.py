@@ -2398,6 +2398,8 @@ def review(pr, st=None):
                                  "-q", "[.comments[].body]|join(\"\\n\")").stdout  # builders often post screenshots in comments
         found = scan_pr(tree)
         lint = pre_check(pr, tree, body) + found["block"]
+        if not lint and BACKEND == "github":
+            lint = acceptance_gate(body, sha, st)
         if lint:  # mechanical fail: skip the LLM review, post it as a fail round
             v = lint_verdict(lint)
             reviewer = "pre-check"
@@ -3992,6 +3994,71 @@ def same_check(a, b):
     return bare(a) == bare(b)
 
 
+def acceptance_runner(tree):
+    return lambda c: subprocess.run(["bash", "-lc", c], cwd=tree, capture_output=True, text=True,
+                                    timeout=ACCEPTANCE_TIMEOUT, env={**os.environ, "PWD": tree})
+
+
+ACCEPTANCE_HEAD = re.compile(r"^## Acceptance \(run by the factory at ([0-9a-f]{4,40}|HEAD)\)[^\n]*\n(.*?)(?=^## |\Z)", re.S | re.M)
+ACCEPTANCE_FAIL = re.compile(r"^\*\*FAIL\*\* `([^`\n]+)` \(exit ([^)\n]+)\)", re.M)
+
+
+def acceptance_fails(body, head_sha):
+    """[(command, exit)] the factory's Acceptance section in the PR body marks FAIL, when it was run at this head.
+    A section from an older head (or none) gives []: the reviewer then judges as before."""
+    m = ACCEPTANCE_HEAD.search(body or "")
+    if not m or (m.group(1) != "HEAD" and not (head_sha or "").startswith(m.group(1))):
+        return []
+    return ACCEPTANCE_FAIL.findall(m.group(2))
+
+
+def main_fails(cmds, st, runner=None):
+    """The commands that fail on origin/main too, cached per main commit: the branch did not break those
+    (tools/tests had failures on main, so a plain FAIL must not block every PR)."""
+    if not cmds:
+        return set()
+    sh("git", "fetch", "-q", "origin", cwd=SOURCE)
+    main = sh("git", "rev-parse", "origin/main", cwd=SOURCE).stdout.strip()
+    cache = st.get("main_fails") if st is not None else None
+    if not cache or cache.get("sha") != main:
+        cache = {"sha": main, "fail": [], "pass": []}
+    todo = [c for c in cmds if c not in cache["fail"] and c not in cache["pass"]]
+    if todo:
+        def check(tree):
+            run = runner or acceptance_runner(tree)
+            if ACCEPTANCE_SETUP:
+                try:
+                    run(ACCEPTANCE_SETUP)
+                except Exception:
+                    pass
+            for c in todo:
+                doing(f"checking `{c[:60]}` on main ({main[:7]})")
+                try:
+                    ok = run(c).returncode == 0
+                except subprocess.TimeoutExpired:
+                    ok = False
+                cache["pass" if ok else "fail"].append(c)
+        if runner:
+            check(SOURCE)
+        else:
+            with pr_tree("main", main) as tree:
+                check(tree)
+        if st is not None:
+            st["main_fails"] = cache
+    return {c for c in cmds if c in cache["fail"]}
+
+
+def acceptance_gate(body, head_sha, st, runner=None):
+    """Pre-check findings for acceptance checks that fail at the PR head but pass on main (owner 2026-12-14:
+    "send failing-test PRs back to the builder"). The builder's fix round gets them; no LLM review is spent."""
+    fails = acceptance_fails(body, head_sha)
+    if not fails:
+        return []
+    broken = main_fails([c for c, _ in fails], st, runner)
+    return [f"Acceptance check `{c}` fails at this head (exit {code}) and passes on main. Fix the branch so it passes "
+            "(the PR body's Acceptance section has its output), then commit." for c, code in fails if c not in broken]
+
+
 def run_acceptance(tree, desc, runner=None):
     """Run the spec's Acceptance commands at the branch head and return a PR-body section, or "" when the spec has
     none. The reviewer cannot run Godot or uv itself (its tools are read-only), so it relies on this observed output
@@ -4000,8 +4067,7 @@ def run_acceptance(tree, desc, runner=None):
     cmds = own + [c for c in default_commands(tree) if not any(same_check(c, o) for o in own)]  # follow-up cards often list none (owner 2026-12-04: "Need tests")
     if BACKEND != "github" or not cmds:
         return ""
-    runner = runner or (lambda c: subprocess.run(["bash", "-lc", c], cwd=tree, capture_output=True, text=True,
-                                                 timeout=ACCEPTANCE_TIMEOUT, env={**os.environ, "PWD": tree}))
+    runner = runner or acceptance_runner(tree)
     doing(f"running {len(cmds)} acceptance checks in {os.path.basename(tree)}")
     head = sh("git", "rev-parse", "--short", "HEAD", cwd=tree).stdout.strip()
     parts = [f"## Acceptance (run by the factory at {head or 'HEAD'})", ""]
