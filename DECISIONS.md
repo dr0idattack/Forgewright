@@ -574,3 +574,9 @@ API prices (subscription, no charge)". Undo: revert the label in `mac/cost.py`.
 The Linux host cannot send mail, so `report.py` stopped at "REPORT_EMAIL is not set" and the owner got no report.
 `report.deliver` now pushes the report to the ntfy topic (FACTORY_NTFY_TOPIC, up to 4 KB, default priority) when
 the host is not a Mac and mail is not set up. The Mac still mails it. Undo: call `send(recipient(), ...)` again.
+
+## 2026-12-15 — A running PR review counts as touched
+
+A slow local-model re-review ran with no log line until it ended, so the supervise check called the PR "ready but
+untouched" and woke a supervisor for nothing. `supervise.review_issues` reads live process cwds in
+`review-worktrees/PLA-N-*`; the ready-PR check skips those keys. Undo: drop the `reviewing` argument.
