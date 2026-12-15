@@ -587,3 +587,11 @@ Xcode updated itself overnight and its first-launch step did not run. The main g
 out of date", so main went "red" and an Opus fix session started on code that was fine. `main_gate` now checks
 the log for `HOST_FAULTS`: on a match it alarms the owner once per commit, files no issue, sets no commit status
 and runs the gate again after `RED_RERUN_AFTER`. Undo: remove the `host_fault` branch in `main_gate`.
+
+## 2026-12-15 — FACTORY_NO_SIM: code now, test later
+
+An Xcode update broke the simulator, and the owner could not fix the host. The owner said: skip simulator testing,
+code everything, test later. `FACTORY_NO_SIM=1` in factory.local.env puts one note in front of the lessons that every
+planner, builder (ISSUE.md too) and reviewer reads: run no simulator, UI or screenshot tests, run only tests that need
+no simulator, and do not fail a PR for missing simulator evidence. The main gate still runs each hour and still guards
+TestFlight. Undo: remove the line from factory.local.env.

@@ -46,6 +46,24 @@ class RoleLessons(unittest.TestCase):
             self.assertNotIn("Lessons", self.r.builder_prompt("DR-1", "do it"))
 
 
+class SimulatorOff(unittest.TestCase):
+    """Owner 2026-12-15: the simulator is down; code now, test later. FACTORY_NO_SIM tells every role to skip it."""
+    def setUp(self):
+        self.r = load_review("demogame")
+
+    def flag(self, on):
+        return mock.patch.object(self.r, "get", lambda k, *a, **kw: "1" if on and k == "FACTORY_NO_SIM" else "")
+
+    def test_every_role_hears_the_simulator_is_off(self):
+        with self.flag(True), mock.patch.object(self.r, "LESSONS_FILE", ""):
+            for text in (self.r.lessons_text(), self.r.github_prompt("DR-1", "d", 5), self.r.builder_prompt("DR-1", "do it")):
+                self.assertIn("simulator is off", text)
+
+    def test_no_flag_no_note(self):
+        with self.flag(False), mock.patch.object(self.r, "LESSONS_FILE", ""):
+            self.assertNotIn("simulator is off", self.r.builder_prompt("DR-1", "do it"))
+
+
 class NoClone(unittest.TestCase):
     def test_a_missing_clone_gives_no_lessons(self):
         r = load_review("demogame")

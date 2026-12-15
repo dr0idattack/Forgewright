@@ -2836,6 +2836,20 @@ def lessons_text(roles=LESSONS_FOR, intro=PLAN_INTRO):
     """The project's lessons file on origin/main, the sections for these roles ("" when there is none).
     Owner 2026-12-07: the factory must learn from failures, so the same review finding does not come back.
     Owner 2026-12-12: the reviewer and the builders get their own sections too."""
+    return sim_off_note() + project_lessons(roles, intro)
+
+
+SIM_OFF = ("The simulator is off on this host (owner: code now, test later). Do not run simulator, UI or screenshot "
+           "tests, and do not wait for them. Run only tests that need no simulator, such as package tests. Write "
+           "\"Not run: simulator off\" for the rest. Reviewers: do not fail a PR for missing simulator tests or screenshots.")
+
+
+def sim_off_note():
+    """FACTORY_NO_SIM=1 in factory.local.env, while the simulator is broken (owner 2026-12-15). Remove it to test again."""
+    return f"\n\n{SIM_OFF}\n\n" if get("FACTORY_NO_SIM") else ""
+
+
+def project_lessons(roles, intro):
     if not LESSONS_FILE:
         return ""
     try:
