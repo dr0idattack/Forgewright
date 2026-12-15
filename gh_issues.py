@@ -226,6 +226,9 @@ class GitHubTracker:
         body = c.get("body") or ""
         login = (c.get("author") or {}).get("login") or ""
         uid = self.bot_id if FACTORY_MARK in body else login
+        rest = body.replace(FACTORY_MARK, "", 1).strip()
+        if body.lstrip().startswith(FACTORY_MARK) and rest.split("\n", 1)[0].strip().lower() == "merge":
+            uid, body = login, rest  # the supervisor's merge decision: marked like every comment, acts as the owner's
         return {"id": c.get("id") or c.get("url"), "body": body, "createdAt": c.get("createdAt"),
                 "parent": None, "user": {"id": uid, "name": login}}
 
