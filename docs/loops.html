@@ -1,0 +1,99 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forgewright factory loops</title>
+<meta name="claude:search" content="A diagram of the Forgewright software factory as nested loops: owner feedback, daily learning retro, supervision, the 120-second review pass, and the fix-round, red-main, heal and slot loops inside it. Concentric rounded boxes with small cycle diagrams, and a table of each loop's period and what it closes.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--acc:light-dark(#1d2bd8,#8f98ff);--mute:light-dark(#5d6170,#a3a6b8);--line:light-dark(#d9dbe3,#2a2d40)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1160px;margin:0 auto;padding:28px 18px 60px}
+h1{font:500 clamp(30px,5vw,48px)/1.08 Spectral,Georgia,serif;margin:0 0 10px}
+.lead{max-width:68ch;color:var(--mute);margin:0 0 22px}
+figure{margin:0}svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px;max-width:80ch}
+svg text{fill:currentColor;font-family:Inter,system-ui,sans-serif}
+.l0,.l1,.l2,.l3,.card{fill:none;stroke:currentColor}.l0{stroke-opacity:.18}.l1{stroke-opacity:.26}.l2{stroke-opacity:.36}.l3{stroke:var(--acc);stroke-width:2}
+.card{stroke-opacity:.3;stroke-dasharray:4 4}
+.h2{font-size:15px;font-weight:600}.h3{font-size:13.5px;font-weight:600}.sub{font-size:12px;fill-opacity:.72}
+.acct{fill:var(--acc)}.pill{fill:var(--bg);stroke:var(--acc);stroke-width:1.4}.pt{font-size:12px}
+.ln{stroke:currentColor;stroke-width:1.3;fill:none}.acc{stroke:var(--acc)}.accf{fill:var(--acc)}
+.arc{stroke:var(--acc);stroke-width:2;fill:none}.node{font-size:12px}.exit{font-size:11.5px;fill-opacity:.75}.note{font-size:12px;fill-opacity:.72}
+h2{font:500 26px/1.15 Spectral,Georgia,serif;margin:40px 0 12px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}th{font-weight:600}td:first-child{font-weight:600;color:var(--acc)}
+ul{padding-left:20px;max-width:75ch}li{margin:6px 0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body><main>
+<h1>Forgewright is five loops nested inside each other</h1>
+<p class="lead">Yes, there are loops within loops. The 120-second review pass is the heartbeat. Inside each pass run four smaller loops (fix rounds, red main, heal, slots). Around it run supervision every 15 minutes, a daily learning retro, and the owner's own play-and-feedback loop.</p>
+<figure><svg viewBox="0 0 1000 820" role="img" aria-label="Five nested loops: owner, daily learning, supervision, the 120-second review pass, and inside it the fix-round, red-main and heal loops.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="aha" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="accf"/></marker></defs>
+<rect x="8" y="8" width="984" height="804" rx="30" class="l0"/>
+<text x="34" y="44" class="h2">1 · Owner loop</text><text x="966" y="44" text-anchor="end" class="sub">days · play TestFlight → issue or feedback in Linear → new work</text>
+<rect x="38" y="66" width="924" height="734" rx="26" class="l1"/>
+<text x="62" y="100" class="h2">2 · Learning loop</text><text x="938" y="100" text-anchor="end" class="sub">daily retro · failures → docs/lessons.md → builder + reviewer prompts → A/B score</text>
+<rect x="68" y="122" width="864" height="666" rx="22" class="l2"/>
+<text x="90" y="156" class="h2">3 · Supervision loop</text><text x="910" y="156" text-anchor="end" class="sub">supervise.py every 15 min + hourly check · stuck, red or silent → fresh Claude fixes it</text>
+<rect x="100" y="178" width="800" height="598" rx="18" class="l3"/>
+<text x="122" y="214" class="h2 acct">4 · Review pass</text><text x="878" y="214" text-anchor="end" class="sub">launchd or systemd every 120 s · one pass per project lane</text>
+<rect x="128" y="250" width="118" height="34" rx="17" class="pill"/><text x="187.0" y="272" text-anchor="middle" class="pt">read issues + PRs</text><line x1="246" y1="267" x2="255" y2="267" class="ln" marker-end="url(#ah)"/><rect x="256" y="250" width="118" height="34" rx="17" class="pill"/><text x="315.0" y="272" text-anchor="middle" class="pt">dispatch builders</text><line x1="374" y1="267" x2="383" y2="267" class="ln" marker-end="url(#ah)"/><rect x="384" y="250" width="118" height="34" rx="17" class="pill"/><text x="443.0" y="272" text-anchor="middle" class="pt">main gate</text><line x1="502" y1="267" x2="511" y2="267" class="ln" marker-end="url(#ah)"/><rect x="512" y="250" width="118" height="34" rx="17" class="pill"/><text x="571.0" y="272" text-anchor="middle" class="pt">review PRs</text><line x1="630" y1="267" x2="639" y2="267" class="ln" marker-end="url(#ah)"/><rect x="640" y="250" width="118" height="34" rx="17" class="pill"/><text x="699.0" y="272" text-anchor="middle" class="pt">merge passed</text><line x1="758" y1="267" x2="767" y2="267" class="ln" marker-end="url(#ah)"/><rect x="768" y="250" width="118" height="34" rx="17" class="pill"/><text x="827.0" y="272" text-anchor="middle" class="pt">heal + stall check</text><path d="M866 284 V312 H148 V290" class="ln acc" marker-end="url(#aha)"/><text x="500" y="330" text-anchor="middle" class="note">next pass in 120 s · slots 3–5 follow load and memory each pass</text>
+<text x="122" y="360" class="h2">5 · Loops inside the pass</text>
+<rect x="120" y="372" width="250" height="356" rx="16" class="card"/>
+<text x="245" y="400" text-anchor="middle" class="h3">Fix-round loop · each PR</text>
+<path d="M281.6 491.1 A78 78 0 0 1 313.9 523.4" class="arc" marker-end="url(#ah)"/>
+<path d="M313.9 596.6 A78 78 0 0 1 281.6 628.9" class="arc" marker-end="url(#ah)"/>
+<path d="M208.4 628.9 A78 78 0 0 1 176.1 596.6" class="arc" marker-end="url(#ah)"/>
+<path d="M176.1 523.4 A78 78 0 0 1 208.4 491.1" class="arc" marker-end="url(#ah)"/>
+<text x="245" y="464" text-anchor="middle" class="node">builder</text>
+<text x="245" y="478" text-anchor="middle" class="node">pushes PR</text>
+<text x="315" y="553" text-anchor="end" class="node">pre-check +</text>
+<text x="315" y="567" text-anchor="end" class="node">acceptance</text>
+<text x="245" y="649" text-anchor="middle" class="node">review by</text>
+<text x="245" y="663" text-anchor="middle" class="node">other vendor</text>
+<text x="175" y="553" text-anchor="start" class="node">fix round</text>
+<text x="175" y="567" text-anchor="start" class="node">(max 2)</text>
+<text x="245" y="694" text-anchor="middle" class="exit">pass → merge (waits for green main)</text>
+<text x="245" y="710" text-anchor="middle" class="exit">still failing → arbiter → owner</text><rect x="375" y="372" width="250" height="356" rx="16" class="card"/>
+<text x="500" y="400" text-anchor="middle" class="h3">Red-main loop · each merge</text>
+<path d="M536.6 491.1 A78 78 0 0 1 568.9 523.4" class="arc" marker-end="url(#ah)"/>
+<path d="M568.9 596.6 A78 78 0 0 1 536.6 628.9" class="arc" marker-end="url(#ah)"/>
+<path d="M463.4 628.9 A78 78 0 0 1 431.1 596.6" class="arc" marker-end="url(#ah)"/>
+<path d="M431.1 523.4 A78 78 0 0 1 463.4 491.1" class="arc" marker-end="url(#ah)"/>
+<text x="500" y="478" text-anchor="middle" class="node">merge</text>
+<text x="570" y="553" text-anchor="end" class="node">main gate</text>
+<text x="570" y="567" text-anchor="end" class="node">(full tests)</text>
+<text x="500" y="649" text-anchor="middle" class="node">red twice →</text>
+<text x="500" y="663" text-anchor="middle" class="node">fix issue</text>
+<text x="430" y="553" text-anchor="start" class="node">builder</text>
+<text x="430" y="567" text-anchor="start" class="node">fix PR</text>
+<text x="500" y="694" text-anchor="middle" class="exit">green → done mail, TestFlight on ask</text>
+<text x="500" y="710" text-anchor="middle" class="exit">other PRs wait while main is red</text><rect x="630" y="372" width="250" height="356" rx="16" class="card"/>
+<text x="755" y="400" text-anchor="middle" class="h3">Heal loop · stuck work</text>
+<path d="M791.6 491.1 A78 78 0 0 1 823.9 523.4" class="arc" marker-end="url(#ah)"/>
+<path d="M823.9 596.6 A78 78 0 0 1 791.6 628.9" class="arc" marker-end="url(#ah)"/>
+<path d="M718.4 628.9 A78 78 0 0 1 686.1 596.6" class="arc" marker-end="url(#ah)"/>
+<path d="M686.1 523.4 A78 78 0 0 1 718.4 491.1" class="arc" marker-end="url(#ah)"/>
+<text x="755" y="464" text-anchor="middle" class="node">session ends:</text>
+<text x="755" y="478" text-anchor="middle" class="node">no PR / unsaved</text>
+<text x="825" y="553" text-anchor="end" class="node">heal finds it</text>
+<text x="825" y="567" text-anchor="end" class="node">next pass</text>
+<text x="755" y="649" text-anchor="middle" class="node">rescue comment</text>
+<text x="755" y="663" text-anchor="middle" class="node">or re-route</text>
+<text x="685" y="553" text-anchor="start" class="node">builder</text>
+<text x="685" y="567" text-anchor="start" class="node">resumes</text>
+<text x="755" y="694" text-anchor="middle" class="exit">PR opened → fix-round loop</text>
+<text x="755" y="710" text-anchor="middle" class="exit">2 no-PR ends in 6 h → supervisor</text>
+</svg><figcaption>Each box runs inside the one around it, at a slower tempo the further out it is. A Mac host runs this with launchd; a Linux host runs the same code with systemd.</figcaption></figure>
+<h2>Each loop, its tempo, and what it closes</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Loop</th><th>Runs</th><th>What it does</th><th>Guard or feedback</th></tr></thead><tbody><tr><td>1</td><td>Owner</td><td>days</td><td>You play a TestFlight build, file an issue or comment, and the factory turns it into work.</td><td>Owner corrections become lessons the first time (retro reads them).</td></tr><tr><td>2</td><td>Learning (retro)</td><td>every 24 h per lane</td><td>supervise.py starts a retro that reads failed reviews, red mains, heal lines, no-PR sessions, hand fixes and owner comments, then rewrites docs/lessons.md.</td><td>Lessons go into every builder ISSUE.md and reviewer prompt; each lessons version gets an A/B score. Lessons that fit other lanes are shared.</td></tr><tr><td>3</td><td>Supervision</td><td>15 min script + hourly check</td><td>supervise.py checks red mains, hung builders, quiet sessions and no-PR repeats; it wakes a fresh Claude only for new problems. The hourly check merges passed PRs and unsticks the rest.</td><td>Factory fixes go to Forgewright with a test and a DECISIONS.md entry.</td></tr><tr><td>4</td><td>Review pass</td><td>every 120 s per lane</td><td>Read issues and PRs, dispatch builders inside vendor caps, run the main gate, review, merge, heal, check for stalls, send held mail.</td><td>One file lock per lane: a pass never overlaps itself.</td></tr><tr><td>5a</td><td>Fix round</td><td>each PR head</td><td>Pre-check (pr_lint, acceptance) then an adversarial review by another vendor. Fail sends a fix round, at most 2; then the arbiter, then the owner.</td><td>Merge only on pass, only on green main; risky files get needs-owner.</td></tr><tr><td>5b</td><td>Red main</td><td>each merge</td><td>Full gate on main; red gets one rerun, then a &#x27;main is red&#x27; issue goes to a builder.</td><td>Other passed PRs wait until main is green again.</td></tr><tr><td>5c</td><td>Heal</td><td>each pass</td><td>Finds sessions that ended with no PR or unsaved work, drafts left ready, orphan processes; posts a rescue comment or re-routes the builder.</td><td>Two no-PR ends in 6 h escalate to the supervisor.</td></tr><tr><td>5d</td><td>Slots</td><td>each pass</td><td>Load and free memory move Cyrus slots between 3 and 5.</td><td>Heavy test runs lower the slots instead of stalling the Mac.</td></tr></tbody></table></div>
+<h2>Where the loops feed each other</h2>
+<ul>
+<li>A red main (5b) blocks merges in the fix-round loop (5a) until the fix PR goes through its own fix rounds.</li>
+<li>Heal (5c) feeds stuck work back into the fix-round loop; repeated failures climb out to supervision (3).</li>
+<li>Every failure in loops 3–5 is input for the daily retro (2), whose lessons change the next builder and reviewer prompts.</li>
+<li>The owner loop (1) sits outside all of them: TestFlight builds go out only when the owner asks, after the full gate on main.</li>
+<li>Other timers: a nightly job at 03:00 and the daily report mail at 07:30.</li>
+</ul>
+</main></body></html>

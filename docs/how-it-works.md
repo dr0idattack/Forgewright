@@ -2,6 +2,7 @@
 
 This document tells how the factory works. [setup.md](setup.md) tells how to set it up.
 [Forgewright-blueprint.pdf](Forgewright-blueprint.pdf) has the two documents in one file.
+[loops.html](loops.html) shows the factory as nested loops, from the owner loop down to the fix rounds inside each pass.
 
 Issues go in. Merged PRs come out. One codebase runs on two hosts:
 
