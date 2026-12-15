@@ -1,0 +1,11 @@
+# The daily report for project %i each morning at 07:30 local time; a run missed while the host was off runs at boot.
+[Unit]
+Description=forgewright daily report timer for %i
+
+[Timer]
+OnCalendar=*-*-* 07:30:00
+Persistent=true
+Unit=forgewright-report@%i.service
+
+[Install]
+WantedBy=timers.target

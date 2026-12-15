@@ -1,0 +1,15 @@
+# Daily report for project %i (report.py): mail when mail is set up, else a phone push through ntfy.
+# Start: systemctl --user enable --now forgewright-report@<project>.timer
+[Unit]
+Description=forgewright daily report for %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.forgewright/factory
+Environment=FACTORY_PROJECT=%i
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/.forgewright/factory/report.py
+TimeoutStartSec=10min
+StandardOutput=append:%h/.forgewright/%i/report.log
+StandardError=append:%h/.forgewright/%i/report.log
