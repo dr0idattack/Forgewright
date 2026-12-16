@@ -650,3 +650,6 @@ A title that asks for a check "on a real device", "on device", or starts "Device
 
 ## 2026-12-16: A woken supervisor can run in the factory folder
 `FACTORY_SUPERVISOR_DIR` sets the folder where `supervise.py` starts a fresh supervisor. Without it, the folder is the app repo, as before. The Mac sets it to `~/dev/Forgewright` (owner: the supervisor belongs to the factory, not to one app).
+
+## 2026-12-16: The status page reads model health from every lane
+Each lane probes OpenCode models in its own `state*.json`. The page read only Riveting's `state.json`, which had no probes, so OpenCode showed "out" while the brainiac model was up. Now, for each model, the lane with the newest probe decides.
