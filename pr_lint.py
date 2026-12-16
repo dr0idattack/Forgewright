@@ -173,9 +173,10 @@ def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, 
                 or (CONTACT.search(f) and not EVIDENCE.search(f)):
             out.append(f"Scratch file in diff: {f}. Remove it from the branch.")
     changed = set(changed_files)
+    deleted = set(re.findall(r"^diff --git a/(.+) b/\1\ndeleted file mode ", diff_text, re.MULTILINE))
     for f in changed_files:  # Godot sidecar whose source is not in the diff: another change left it untracked
-        if f.endswith((".import", ".uid")) and f.rsplit(".", 1)[0] not in changed:
-            out.append(f"Stray sidecar in diff: {f} (its source is not in this change). Unstage it.")
+        if f.endswith((".import", ".uid")) and f not in deleted and f.rsplit(".", 1)[0] not in changed:
+            out.append(f"Stray sidecar in diff: {f} (its source is not in this change). Restore this path from the merge base before committing.")
     if mergeable == "CONFLICTING" or any(MARKER.match(l) for l in diff_text.splitlines()):
         out.append("Merge conflict with main (or conflict markers in the diff). Merge origin/main and fix it.")
     if body is not None and "CatalogKeyTests" not in body and new_app_text_literal(diff_text):

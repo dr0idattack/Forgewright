@@ -332,6 +332,13 @@ def test_missing_test_findings_name_the_lane_test_command(monkeypatch):
 class StraySidecarTests(unittest.TestCase):
     """Builders staged Godot .import/.uid files that an earlier change left untracked (5 PRs in one day)."""
 
+    def test_deleted_sidecar_is_not_a_stray_addition(self):
+        diff = ("diff --git a/old.gd.uid b/old.gd.uid\ndeleted file mode 100644\n"
+                "diff --git a/new.png.import b/new.png.import\nnew file mode 100644\n")
+        out = pr_lint.lint(None, SHA, ["old.gd.uid", "new.png.import"], diff, "MERGEABLE")
+        self.assertFalse(any("old.gd.uid" in f for f in out))
+        self.assertTrue(any("new.png.import" in f for f in out))
+
     def test_sidecar_without_its_source_flagged(self):
         out = pr_lint.lint(None, SHA, ["data/m.tres", "scripts/core/scale_test.gd.uid",
                                        "assets/x/briar.glb.import"], "", "MERGEABLE")
