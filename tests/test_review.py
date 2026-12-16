@@ -4698,6 +4698,96 @@ class PreCheckTests(unittest.TestCase):
         prompts, _ = self._review_with_scan({"block": [], "warn": ["x.py:3 ruff F401: unused"]})
         self.assertIn("x.py:3 ruff F401: unused", prompts[0])
 
+    # Dec 14-15: 7 of 10 first fails were pre-check paperwork; each cost a builder session.
+    NO_SHA = "No head SHA in PR body. Write the test result as `x` ... at <head sha>."
+
+    def _review_self_check(self, pre, run_code=0, cmds=("swift test --filter FooTests",)):
+        pr = {"number": 7, "headRefOid": "abc1234def", "body": "b", "labels": [], "headRefName": "b", "mergeable": "MERGEABLE"}
+        prompts, ran, bodies = [], [], []
+        calls = iter(pre)
+
+        def sh(*a, **k):
+            if a[:3] == ("gh", "pr", "edit"):
+                bodies.append(k.get("input"))
+            return mock.Mock(stdout="0" if "length" in " ".join(a) else "[]", returncode=0)
+
+        def runner(tree):
+            return lambda c: ran.append(c) or mock.Mock(returncode=run_code, stdout="Executed 3 tests, 1 failure\nFooTests.testX failed",
+                                                        stderr="")
+        with mock.patch.object(_review, "pr_key", return_value="PLA-1"), \
+             mock.patch.object(_review, "issue", return_value={"id": "i", "description": "d", "title": "t"}), \
+             mock.patch.object(_review, "set_status"), mock.patch.object(_review, "owner_labeled", return_value=False), \
+             mock.patch.object(_review, "pr_tree", side_effect=lambda *a: contextlib.nullcontext("/t")), \
+             mock.patch.object(_review, "pre_check", side_effect=lambda *a: list(next(calls))), \
+             mock.patch.object(_review.scanners, "scan", return_value={"block": [], "warn": []}), \
+             mock.patch.object(_review, "targeted_commands", return_value=list(cmds)), \
+             mock.patch.object(_review, "targeted_runner", side_effect=runner), \
+             mock.patch.object(_review, "prompt", side_effect=lambda key, desc, n, body, **k: "PROMPT " + body), \
+             mock.patch.object(_review, "make_previews", return_value=""), \
+             mock.patch.object(_review, "screenshot_previews", return_value=""), \
+             mock.patch.object(_review, "run_reviewer", side_effect=lambda r, t, text, *b: prompts.append(text) or "x"), \
+             mock.patch.object(_review, "fallback_reviewer", return_value=None), \
+             mock.patch.object(_review, "parse_verdict", return_value={"verdict": "error"}), \
+             mock.patch.object(_review, "pr_open", return_value=True), \
+             mock.patch.object(_review, "comment"), mock.patch.object(_review, "linear"), \
+             mock.patch.object(_review, "sh", side_effect=sh) as shm:
+            _review.review(pr)
+        posted = [c.args[-1] for c in shm.call_args_list if c.args[:3] == ("gh", "pr", "comment")]
+        return prompts, posted, ran, bodies
+
+    def test_paperwork_only_precheck_runs_targeted_tests_and_reviews(self):
+        prompts, posted, ran, bodies = self._review_self_check([[self.NO_SHA], []])
+        self.assertEqual(ran, ["swift test --filter FooTests"])
+        self.assertEqual(len(bodies), 1)
+        self.assertIn("## Acceptance (run by the factory at abc1234def)", bodies[0])
+        self.assertIn("**PASS** `swift test --filter FooTests` (exit 0)", bodies[0])
+        self.assertEqual(len(prompts), 1)  # the LLM review runs, with the factory section in the body
+        self.assertIn("## Acceptance (run by the factory at abc1234def)", prompts[0])
+
+    def test_failing_targeted_test_sends_fix_round_with_output(self):
+        prompts, posted, ran, bodies = self._review_self_check([[self.NO_SHA]], run_code=1)
+        self.assertEqual(prompts, [])
+        self.assertIn("FAIL", posted[0])
+        self.assertIn("FooTests.testX failed", posted[0])
+        self.assertIn("pre-check", posted[0])
+
+    def test_non_paperwork_finding_fails_as_before(self):
+        prompts, posted, ran, bodies = self._review_self_check([[self.NO_SHA, "Scratch file in diff: run.log. Remove it."]])
+        self.assertEqual((prompts, ran, bodies), ([], [], []))
+        self.assertIn("run.log", posted[0])
+        self.assertIn("No head SHA", posted[0])
+
+    def test_no_targeted_test_fails_as_before(self):
+        prompts, posted, ran, bodies = self._review_self_check([[self.NO_SHA]], cmds=())
+        self.assertEqual((prompts, ran, bodies), ([], [], []))
+        self.assertIn("No head SHA", posted[0])
+
+    def test_targeted_commands_from_package_and_npm_tests(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "Tests", "CoreTests"))
+            open(os.path.join(d, "Package.swift"), "w").close()
+            with open(os.path.join(d, "Tests", "CoreTests", "FooTests.swift"), "w") as fh:
+                fh.write("import XCTest\nfinal class FooTests: XCTestCase {\n    func testNew() {}\n}\n")
+            os.makedirs(os.path.join(d, "test"))
+            open(os.path.join(d, "package.json"), "w").close()
+            open(os.path.join(d, "test", "a.test.ts"), "w").close()
+            names = "Tests/CoreTests/FooTests.swift\ntest/a.test.ts\nsrc/a.ts\n"
+            diff = "+++ b/Tests/CoreTests/FooTests.swift\n+    func testNew() {}\n"
+            with mock.patch.object(_review, "sh", side_effect=lambda *a, **k: mock.Mock(stdout=names if "--name-only" in a else diff)):
+                cmds = _review.targeted_commands(d)
+        self.assertEqual(cmds, ["swift test --package-path . -c release -Xswiftc -enable-testing -Xswiftc -warnings-as-errors --filter FooTests",
+                                "npm ci && npm test -- test/a.test.ts"])
+
+    def test_app_test_needs_the_simulator_so_no_targeted_command(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "AppTests"))
+            with open(os.path.join(d, "AppTests", "FooTests.swift"), "w") as fh:
+                fh.write("final class FooTests: XCTestCase {\n    func testNew() {}\n}\n")
+            names = "AppTests/FooTests.swift\n"
+            diff = "+++ b/AppTests/FooTests.swift\n+    func testNew() {}\n"
+            with mock.patch.object(_review, "sh", side_effect=lambda *a, **k: mock.Mock(stdout=names if "--name-only" in a else diff)):
+                self.assertEqual(_review.targeted_commands(d), [])
+
     def test_builders_are_told_to_run_pr_lint(self):
         self.assertIn("pr_lint.py", _review.BUILDER_PR_RULE)
         self.assertIn("pr_lint.py", _review.with_spec("@examplefactory Go.", "Do it"))

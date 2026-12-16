@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import shlex
 import signal
 import subprocess
 import sys
@@ -2099,6 +2100,78 @@ def pre_check(pr, tree, body):
                         pr_lint.read_sources(names, tree), pr_lint.strict_swift_gate(tree), pr_lint.has_android_gate(tree))
 
 
+# Pre-check findings about the PR report only (pr_lint.body_findings): a factory test run at the head answers them.
+PAPERWORK = re.compile(r"^(No head SHA in PR body|Stale PR body:|PR body says '|No test result in PR body"
+                       r"|A `swift test` run in the PR body has no `-Xswiftc -warnings-as-errors`"
+                       r"|New test in class \w+, but the PR body names no run)")
+SELF_CHECK_TIMEOUT = 1200  # seconds for one targeted test command
+JS_TEST = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
+
+
+def swift_package(tree, path):
+    """The Swift package folder (relative, "." for the root) whose Tests/ holds path, or None (an app test)."""
+    d = os.path.dirname(path)
+    while True:
+        if os.path.isfile(os.path.join(tree, d, "Package.swift")) and path.startswith(os.path.join(d, "Tests", "")):
+            return d or "."
+        if not d:
+            return None
+        d = os.path.dirname(d)
+
+
+def targeted_commands(tree):
+    """Test commands the factory can run without a simulator for the PR's new tests; [] when an app test needs one."""
+    base = "origin/main...HEAD"
+    names = sh("git", "diff", "--name-only", base, cwd=tree).stdout.split()
+    diff = sh("git", "diff", base, cwd=tree).stdout
+    pkgs = {}
+    for path, src in pr_lint.read_sources(names, tree).items():
+        classes = pr_lint.new_test_classes(diff, {path: src})
+        if not classes:
+            continue
+        pkg = swift_package(tree, path)
+        if pkg is None:
+            return []
+        pkgs.setdefault(pkg, []).extend(classes)
+    cmds = [f"swift test --package-path {shlex.quote(p)} -c release -Xswiftc -enable-testing -Xswiftc -warnings-as-errors "
+            f"--filter {shlex.quote('|'.join(c))}" for p, c in pkgs.items()]
+    js = [n for n in names if JS_TEST.search(n) and os.path.isfile(os.path.join(tree, n))]
+    if js and os.path.isfile(os.path.join(tree, "package.json")):
+        cmds.append("npm ci && npm test -- " + " ".join(shlex.quote(n) for n in js))
+    return cmds
+
+
+def targeted_runner(tree):
+    return lambda c: subprocess.run(["timeout", str(SELF_CHECK_TIMEOUT), "bash", "-lc", c], cwd=tree, capture_output=True,
+                                    text=True, timeout=SELF_CHECK_TIMEOUT + 60, env={**os.environ, "PWD": tree})
+
+
+def self_check(pr, tree, body, findings):
+    """(findings, body) after the factory answers report-only findings itself (owner 2026-12-15: 7 of 10 first fails
+    were PR-body paperwork, each a 10-35 min builder session). It runs the targeted tests at the head, writes them
+    into the PR body's factory Acceptance section and lints again. A failing test is a real fail with its output."""
+    if not findings or not all(PAPERWORK.match(f) for f in findings):
+        return findings, body
+    cmds = targeted_commands(tree)
+    if not cmds:
+        return findings, body
+    head = pr["headRefOid"][:10]
+    doing(f"running {len(cmds)} targeted tests for PR #{pr['number']} at {head[:7]}")
+    run = targeted_runner(tree)
+    parts, failed = [f"## Acceptance (run by the factory at {head})", ""], []
+    for c in cmds:
+        code, lines = run_check(c, run, tree)
+        parts += lines
+        if code != 0:
+            failed.append(f"Targeted test `{c}` fails at {head[:7]} (exit {code}), run by the factory:\n\n" + "\n".join(lines[2:-1]))
+    section = "\n".join(parts).strip()
+    body = ACCEPTANCE_HEAD.sub("", body or "").rstrip() + "\n\n" + section + "\n"
+    sh("gh", "pr", "edit", str(pr["number"]), "--repo", REPO, "--body-file", "-", input=body)
+    if failed:
+        return failed, body
+    return [f for f in pre_check(pr, tree, body) if not PAPERWORK.match(f)], body
+
+
 def scan_pr(tree):
     """Run the free scanners on the PR's changed files (gitleaks blocks; the rest are reviewer notes)."""
     base = "origin/main...HEAD"
@@ -2406,7 +2479,7 @@ def review(pr, st=None):
         shots = body + "\n" + sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
                                  "-q", "[.comments[].body]|join(\"\\n\")").stdout  # builders often post screenshots in comments
         found = scan_pr(tree)
-        lint = pre_check(pr, tree, body) + found["block"]
+        lint, body = self_check(pr, tree, body, pre_check(pr, tree, body) + found["block"])
         if not lint and BACKEND == "github":
             lint = acceptance_gate(body, sha, st)
         if lint:  # mechanical fail: skip the LLM review, post it as a fail round
@@ -4163,15 +4236,20 @@ def run_acceptance(tree, desc, runner=None):
         except Exception as e:  # a failed setup shows up in the checks themselves
             parts += [f"Setup `{ACCEPTANCE_SETUP}` failed: {e}", ""]
     for c in cmds:
-        try:
-            r = runner(c)
-            code, out = r.returncode, (r.stderr or "") + (r.stdout or "")  # result lines last
-        except subprocess.TimeoutExpired:
-            code, out = "timeout", f"(no result after {command_timeout(c)} s)"
-        lines = [ln for ln in clean_output(out, tree).splitlines() if ln.strip()][-15:]
-        mark = "PASS" if code == 0 else "FAIL"
-        parts += [f"**{mark}** `{c}` (exit {code})", "", "```", "\n".join(lines)[-1500:] or "(no output)", "```", ""]
+        parts += run_check(c, runner, tree)[1]
     return "\n".join(parts).strip()
+
+
+def run_check(c, runner, tree):
+    """(exit code, PR-body lines with the PASS/FAIL mark and the output tail) for one check."""
+    try:
+        r = runner(c)
+        code, out = r.returncode, (r.stderr or "") + (r.stdout or "")  # result lines last
+    except subprocess.TimeoutExpired:
+        code, out = "timeout", f"(no result after {command_timeout(c)} s)"
+    lines = [ln for ln in clean_output(out, tree).splitlines() if ln.strip()][-15:]
+    mark = "PASS" if code == 0 else "FAIL"
+    return code, [f"**{mark}** `{c}` (exit {code})", "", "```", "\n".join(lines)[-1500:] or "(no output)", "```", ""]
 
 
 def playtest_video(tree, key, runner=None, upload=None):

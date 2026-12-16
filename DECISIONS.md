@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-15: the factory runs the targeted tests itself when the pre-check finds only PR-body paperwork
+
+**Why:** on 14-15 Dec, 7 of 10 first fails were the pre-check, almost all PR-report paperwork (no head SHA, stale
+SHA, "pending", no test result, no `-warnings-as-errors`). Each sent a fix round: a new builder session of 10-35 min.
+**Change:** `self_check` in `review.py`. When every pre-check finding is paperwork (`PAPERWORK`), the factory runs the
+new test classes of the diff at the head in the review worktree (`swift test --package-path <pkg> -c release
+-Xswiftc -enable-testing -Xswiftc -warnings-as-errors --filter <classes>`; `npm ci && npm test -- <changed test
+files>`), 20 min limit, never a simulator. It writes the results into the PR body's `## Acceptance (run by the
+factory at <sha>)` section, lints again and goes on to the LLM review. A failing test sends the fix round with its
+output. Any other finding, or no test the factory can run (an app test, no new test class), fails as before.
+**Undo:** in `review()`, call `pre_check(...) + found["block"]` directly again instead of `self_check(...)`.
+
 ## 2026-12-15: restart a hung Mail.app, at most once an hour
 
 **Why:** Mail.app hung ("AppleEvent timed out (-1712)"), and every factory mail failed: done mails, needs-owner
