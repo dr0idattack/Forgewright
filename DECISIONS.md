@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-15: restart a hung Mail.app, at most once an hour
+
+**Why:** Mail.app hung ("AppleEvent timed out (-1712)"), and every factory mail failed: done mails, needs-owner
+mails and the daily report.
+**Change:** `report.mail_app_send` tries the send twice. When both time out, a short probe (`count of outgoing
+messages`, 20 s) checks Mail. When the probe also times out, it stops Mail (`pkill`, then `pkill -9`), opens it in
+the background (`open -g -a Mail`), logs `heal: restarted hung Mail` and sends again. The last restart time is in
+`~/.cyrus/factory/mail-restart`; a second hang within the hour gets no restart.
+**Undo:** call `subprocess.run(cmd, check=True, timeout=300)` in `send` again and delete `mail_app_send`.
+
 ## 2026-12-14: no "all done" mail when only docs changed
 
 **Why:** a lessons-file commit sent "all done, ask Claude for a TestFlight build" twice in one day (two lanes). The

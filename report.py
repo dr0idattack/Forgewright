@@ -200,7 +200,43 @@ def send(to, subject, body):
     send m
   end tell
 end run'''
-    subprocess.run(["osascript", "-e", script, to, subject, body, FACTORY_FROM, localcfg.NAME], check=True, timeout=300)
+    mail_app_send(["osascript", "-e", script, to, subject, body, FACTORY_FROM, localcfg.NAME])
+
+
+MAIL_RESTART = os.path.expanduser("~/.cyrus/factory/mail-restart")  # epoch of the last restart of a hung Mail
+
+
+def mail_app_send(cmd, run=subprocess.run, state=MAIL_RESTART, now=time.time, sleep=time.sleep):
+    """Send through Mail.app. Two timeouts and a timed-out probe mean Mail hangs (-1712, 2026-12-15):
+    restart it, at most once an hour, and send again."""
+    for _ in range(2):
+        try:
+            return run(cmd, check=True, timeout=300)
+        except subprocess.TimeoutExpired as e:
+            timed_out = e
+    try:
+        run(["osascript", "-e", 'tell application "Mail" to count of outgoing messages'], timeout=20)
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise timed_out  # Mail answers: not hung
+    try:
+        last = float(open(state).read())
+    except (OSError, ValueError):
+        last = float("-inf")  # never restarted
+    if now() - last < 3600:
+        raise timed_out
+    os.makedirs(os.path.dirname(state), exist_ok=True)
+    with open(state, "w") as f:
+        f.write(str(now()))
+    run(["pkill", "-x", "Mail"])
+    sleep(5)
+    if run(["pgrep", "-x", "Mail"]).returncode == 0:
+        run(["pkill", "-9", "-x", "Mail"])
+    run(["open", "-g", "-a", "Mail"])
+    sleep(10)
+    print("heal: restarted hung Mail")
+    return run(cmd, check=True, timeout=300)
 
 
 def deliver(subject, body, send=send, push=None):
