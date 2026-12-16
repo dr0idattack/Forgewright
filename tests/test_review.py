@@ -3866,8 +3866,8 @@ class CodexOutRerouteTests(unittest.TestCase):
         self.assertEqual(silent_sessions(log, {"PLA-515"}, epoch_of("2026-11-22T18:40:00Z")), [])
 
     def test_hung_check_stops_only_this_lanes_sessions(self):
-        # Dec 15: the church and songed loops each killed a hung jukedrops session; the issue was not in their
-        # list, so nobody woke it and the jukedrops loop had to rescue it later. Each lane heals its own issues.
+        # Dec 15: two other lane loops each killed a hung session of a third lane; the issue was not in their
+        # list, so nobody woke it and its own loop had to rescue it later. Each lane heals its own issues.
         from unittest import mock
         import review
         log = "2026-12-15T06:00:00.000Z [INFO ] [EdgeWorker] {session=a, platform=linear, issue=PLA-9} [event:x]\n"
