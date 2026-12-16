@@ -516,3 +516,40 @@ class QuietDotsTests(unittest.TestCase):
         from status import tests_heading
         self.assertEqual(tests_heading([]), "")
         self.assertIn("Tests running · 2", tests_heading([1, 2]))
+
+
+class AllLanesTests(unittest.TestCase):
+    """Owner 2026-12-16: the factory page is Forgewright's and covers every project, not only Riveting."""
+
+    def test_open_prs_come_from_every_report_repo_and_name_their_repo(self):
+        import status
+        old_run, old_status, old_repos = status.run, status.pr_status, status.REPOS
+        calls = []
+        def fake_run(*a, **k):
+            calls.append(a)
+            repo = a[a.index("-R") + 1]
+            return json.dumps([{"number": 7, "title": "t", "labels": [], "mergeable": "MERGEABLE",
+                                "isDraft": False, "headRefOid": "abc"}]) if repo.endswith("boxcart") else "[]"
+        try:
+            status.REPOS = ["o/pegforge", "o/boxcart"]
+            status.run, status.pr_status = fake_run, lambda sha, repo=None: "pass"
+            status._prs.update(at=0, text="", list=[], err="")
+            status.prs()
+            self.assertEqual({c[c.index("-R") + 1] for c in calls if "-R" in c}, {"o/pegforge", "o/boxcart"})
+            pr, _ = status._prs["list"][0]
+            self.assertEqual(pr["repo"], "o/boxcart")
+        finally:
+            status.run, status.pr_status, status.REPOS = old_run, old_status, old_repos
+            status._prs.update(at=0, text="", list=[], err="")
+
+    def test_page_title_is_the_factory_title(self):
+        import localcfg
+        self.assertEqual(localcfg.TITLE, "Forgewright")
+
+    def test_factory_log_merges_every_lane_newest_first_with_its_lane(self):
+        import status, tempfile, pathlib
+        d = pathlib.Path(tempfile.mkdtemp())
+        (d / "review.log").write_text("12-16 07:00:00 riveting line\n")
+        (d / "review-jukedrops.log").write_text("12-16 07:05:00 juke line\n")
+        got = status.lane_log(d, 10)
+        self.assertEqual(got, ["12-16 07:05:00 jukedrops: juke line", "12-16 07:00:00 riveting line"])

@@ -9,7 +9,7 @@ class ReportTests(unittest.TestCase):
         owner = [{"number": 33, "title": "PLA-44: store copy", "url": "u33"}]
         working = ["PLA-43 (claude)"]
         subject, body = build_report("Nov 10", merged, owner, working, "nightly gate passed on abc123")
-        self.assertEqual(subject, "Appone factory, Nov 10: 1 merged, 1 needs you")
+        self.assertEqual(subject, "Forgewright, Nov 10: 1 merged, 1 needs you")
         self.assertIn("#31 PLA-42: creature sound (+80/-4)\n  u31", body)
         self.assertIn("#33 PLA-44: store copy\n  u33", body)
         self.assertIn("PLA-43 (claude)", body)
@@ -21,7 +21,7 @@ class ReportTests(unittest.TestCase):
 
     def test_quiet_day(self):
         subject, body = build_report("Nov 11", [], [], [], "")
-        self.assertEqual(subject, "Appone factory, Nov 11: 0 merged")
+        self.assertEqual(subject, "Forgewright, Nov 11: 0 merged")
         self.assertIn("Nothing merged", body)
 
 class DigestReposTests(unittest.TestCase):
