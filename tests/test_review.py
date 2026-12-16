@@ -5599,3 +5599,17 @@ class LiveStateGuardTests(unittest.TestCase):
     def test_unit_tests_never_point_at_the_live_state_file(self):
         self.assertTrue(os.path.realpath(_review.STATE).startswith(os.path.realpath(tempfile.gettempdir())),
                         _review.STATE)
+
+
+class LoadStateDefaultsTests(unittest.TestCase):
+    # 2026-12-15: a test fixture replaced the live state file with a dict that had no "done" or "since".
+    # Every linear step then failed with KeyError 'done', so no work was dispatched for an hour.
+    def test_a_state_file_without_done_or_since_still_loads_them(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"main_red": None}, f)
+        with mock.patch.object(_review, "STATE", f.name):
+            st = _review.load_state()
+        os.remove(f.name)
+        self.assertEqual(st["done"], [])
+        self.assertIn("since", st)
+        self.assertIsNone(st["main_red"])

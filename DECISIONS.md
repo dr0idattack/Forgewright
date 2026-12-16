@@ -638,3 +638,6 @@ A red-main fix PR, or a PR whose issue has the `fast-track` label, is small when
 
 ## 2026-12-15: A missing Metal Toolchain is a host fault
 After an Xcode update the Metal Toolchain can be gone, and the gate fails with "cannot execute tool 'metal' due to missing Metal Toolchain". That is the host, not the code: `HOST_FAULTS` now holds it, so the gate files no red-main issue, mails the owner once and runs again in an hour. Fix the host with `xcodebuild -downloadComponent MetalToolchain` (no sudo). After an Xcode update, check both `xcodebuild -checkFirstLaunchStatus` and the Metal Toolchain (PR #24).
+
+## 2026-12-15: load_state fills in "since" and "done"
+A test fixture once replaced the live state file with a dict that had no "done" or "since". Every linear step then failed with KeyError 'done', and the factory dispatched no work for about an hour. `load_state` now sets both keys if they are missing. PR #23 stops tests from writing the live state file; this change makes a damaged state file degrade instead of stopping the lane.
