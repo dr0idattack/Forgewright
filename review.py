@@ -121,6 +121,7 @@ TIERS = {
         "plan": "opencode-go/kimi-k3.1-pro",  # owner subscribed to OpenCode Go 2026-12-03 (free tier limit is account-wide)
         "exec": "opencode-go/kimi-k3.1-pro",  # bench 2026-12-03: kimi and qwen4-max 20/20; kimi 60k tokens vs qwen 224k (Go quota); no effort variants on Go
         "easy": f"{localcfg.BOX}/{localcfg.BOX}-model",  # linuxbox Qwen4-35B-A3B (opencode.jsonc linuxbox-model, 2026-12-04)
+        "free": "opencode/deepseek-v4.1-flash-free",  # stands in while Kimi is out of Go quota (owner 2026-12-16)
     },
 }
 CODEX_MODEL = TIERS["codex"]["exec"]
@@ -727,10 +728,18 @@ def check_model(st, model, now=None):
     return ok
 
 
+def opencode_up(st):
+    """OpenCode can take balanced work: the exec model or the free model is up."""
+    return check_model(st, oc_exec_model()) or check_model(st, TIERS["opencode"]["free"])
+
+
 def fallback_model(model, is_up, allow_local=True):
-    """The model itself when it is up, else the local model (easy work only) when that is up, else None."""
+    """The model itself when it is up, else the free cloud model, else the local model (easy work only), else None."""
     if is_up(model):
         return model
+    free = TIERS["opencode"]["free"]
+    if model != free and is_up(free):
+        return free
     local = oc_local_model()
     return local if allow_local and model != local and is_up(local) else None
 
@@ -3230,7 +3239,7 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
         agent = local_trial(st, agent, i["title"], desc, label)
         if agent == "codex" and "agent=" not in desc.replace("\\", ""):
             agent = balance(agent, no_opencode(label), codex_ok(st), agent_loads(issues),
-                            check_model(st, oc_exec_model()), agy_ok(st), grok_ok(st))  # balanced work runs on Kimi (Go)
+                            opencode_up(st), agy_ok(st), grok_ok(st))  # balanced work runs on Kimi (Go)
         log_label(i, label, agent)
         art = bool(label) and label.get("kind") == "art"
         difficulty = label.get("difficulty") if label else None

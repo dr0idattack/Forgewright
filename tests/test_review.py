@@ -369,6 +369,7 @@ class ModelTierTests(unittest.TestCase):
             "plan": "opencode-go/kimi-k3.1-pro",
             "exec": "opencode-go/kimi-k3.1-pro",
             "easy": "linuxbox/linuxbox-model",
+            "free": "opencode/deepseek-v4.1-flash-free",  # owner 2026-12-16: free models while Kimi is out
         })
 
     def test_argon_override_is_replaced_with_hydrogen(self):  # owner 2026-11-27: never Argon
@@ -2062,6 +2063,23 @@ class FallbackModelTest(unittest.TestCase):
         self.assertFalse(local_ok("x", hard + "\n\n## Local model plan\n1. Do it."), "a plan block does not make work easy")
         self.assertTrue(local_ok("write quips for the Matron", "Add some quips."))
         self.assertTrue(local_ok("Fix a typo in the shop label", ""))
+
+    def test_cloud_down_free_up_uses_the_free_model(self):
+        from review import fallback_model, TIERS
+        free = TIERS["opencode"]["free"]
+        self.assertTrue(free.endswith("-free"))
+        self.assertEqual(fallback_model(FLINT, lambda m: m in (free, LOCAL)), free)
+
+    def test_opencode_up_when_only_the_free_model_is_up(self):
+        import review
+        saved = review.check_model
+        try:
+            review.check_model = lambda st, m: m == review.TIERS["opencode"]["free"]
+            self.assertTrue(review.opencode_up({}))
+            review.check_model = lambda st, m: False
+            self.assertFalse(review.opencode_up({}))
+        finally:
+            review.check_model = saved
 
     def test_both_down_is_none(self):
         from review import fallback_model
