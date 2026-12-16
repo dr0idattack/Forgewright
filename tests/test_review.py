@@ -4627,6 +4627,43 @@ class OwnerApprovalTest(unittest.TestCase):
         merge.assert_not_called()
         comment.assert_called_once()
 
+    def approve_failed(self, labels):
+        import review
+        c = {"id": "c3", "body": f"{review.AT} approved", "createdAt": "2026-12-16T19:15:00Z",
+             "user": {"id": review.OWNER_ID}}
+        i = {"id": "i1", "identifier": "PLA-1470", "delegate": {"id": "f"}, "description": "", "comments": {"nodes": [c]}}
+        st = {"done": [], "since": "2026-11-01T00:00:00Z"}
+        pr = {"number": 234, "headRefOid": "abc", "headRefName": "b", "labels": [{"name": l} for l in labels]}
+        with mock.patch.object(review, "open_pr_for", return_value=pr), \
+             mock.patch.object(review, "statuses", return_value=[{"state": "failure"}]), \
+             mock.patch.object(review, "comment"), mock.patch.object(review, "merge") as merge:
+            review.handle_owner_comments([i], st)
+        return merge, st
+
+    def test_approval_merges_a_failed_review_that_waits_for_the_owner(self):
+        # PR #234 (2026-12-16): the arbiter gave the PR to the owner; the owner approved, but the factory
+        # waited for a review pass that never came.
+        merge, st = self.approve_failed(["needs-owner"])
+        merge.assert_called_once()
+        self.assertIn("over the failed review", merge.call_args.args[2])
+
+    def test_approval_on_a_failed_review_in_a_fix_round_still_waits(self):
+        merge, st = self.approve_failed([])
+        merge.assert_not_called()
+        self.assertEqual(st.get("approved"), ["PLA-1470"])
+
+    def test_earlier_approval_merges_once_the_pr_waits_for_the_owner(self):
+        import review
+        st = {"approved": ["PLA-1470"]}
+        pr = {"number": 234, "headRefOid": "abc", "headRefName": "b", "labels": [{"name": "needs-owner"}]}
+        with mock.patch.object(review, "open_pr_for", return_value=pr), \
+             mock.patch.object(review, "statuses", return_value=[{"state": "failure"}]), \
+             mock.patch.object(review, "issue", return_value={"id": "i1"}), \
+             mock.patch.object(review, "merge") as merge:
+            review.merge_owner_approved(st)
+        merge.assert_called_once()
+        self.assertEqual(st["approved"], [])
+
     def test_plain_owner_note_on_undelegated_issue_is_not_forwarded(self):
         import review
         c = {"id": "c2", "body": "maybe later", "createdAt": "2026-11-27T13:00:00Z", "user": {"id": review.OWNER_ID}}

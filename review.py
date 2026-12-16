@@ -4422,8 +4422,17 @@ def agy_refresh_pr(number, key, tree, job):
 
 
 def open_pr_for(key):
-    prs = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--json", "number,title,headRefName,headRefOid").stdout or "[]")
+    prs = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--json",
+                        "number,title,headRefName,headRefOid,labels").stdout or "[]")
     return next((p for p in prs if issue_key(p["headRefName"]) == key), None)
+
+
+def owner_decides(pr, st_list):
+    """The review failed and no new review is coming: on GitHub always, on Linear when the PR waits for the
+    owner (needs-owner). Then the owner's approval overrides the failed review (PR #111, PR #234)."""
+    if not st_list or st_list[0]["state"] not in ("failure", "error"):
+        return False
+    return BACKEND == "github" or any(l.get("name") == "needs-owner" for l in pr.get("labels") or [])
 
 
 def handle_owner_comments(issues, st):
@@ -4448,7 +4457,7 @@ def handle_owner_comments(issues, st):
                 st_list = statuses(pr["headRefOid"])
                 if st_list and st_list[0]["state"] == "success":
                     merge(pr["number"], i["id"], f"Owner approved, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"])
-                elif BACKEND == "github" and st_list and st_list[0]["state"] in ("failure", "error"):
+                elif owner_decides(pr, st_list):
                     # the review failed and no new review is coming (PR #111 waited forever on "merges once its
                     # review passes"); the owner's approval decides, so it overrides the failed review
                     merge(pr["number"], i["id"], f"Owner approved over the failed review, so the factory merged PR #{pr['number']}.",
@@ -4546,6 +4555,9 @@ def merge_owner_approved(st):
         s_list = statuses(pr["headRefOid"])
         if s_list and s_list[0]["state"] == "success":
             merge(pr["number"], issue(key)["id"], f"Owner approved earlier and review passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"])
+            st["approved"].remove(key)
+        elif owner_decides(pr, s_list):
+            merge(pr["number"], issue(key)["id"], f"Owner approved earlier over the failed review, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"])
             st["approved"].remove(key)
 
 
