@@ -318,3 +318,22 @@ class Cost(unittest.TestCase):
         self.assertIn("14.5 agent minutes and 52000 tokens per issue", ghstatus.score_lines(sc))
         sc[0]["tokens"] = None
         self.assertIn("14.5 agent minutes per issue", ghstatus.score_lines(sc))
+
+
+class LessonsCap(unittest.TestCase):
+    """Over the cap: drop whole lines and say so in the log, never cut a lesson in the middle (2026-12-15)."""
+    def setUp(self):
+        self.r = load_review("demogame")
+        long = "# L\n\n## For planners\n" + "".join(f"- lesson {i} " + "x" * 80 + "\n" for i in range(40))
+        out = mock.Mock(returncode=0, stdout=long)
+        for p in (mock.patch.object(self.r, "LESSONS_FILE", "docs/lessons.md"), mock.patch.object(self.r, "sh", return_value=out)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_over_cap_keeps_whole_lines_and_logs(self):
+        with mock.patch("builtins.print") as pr:
+            text = self.r.project_lessons(self.r.LESSONS_FOR, "intro")
+        body = text.split("intro", 1)[1].strip()
+        self.assertLessEqual(len(body), self.r.LESSONS_MAX)
+        self.assertTrue(body.splitlines()[-1].endswith("x" * 80))
+        self.assertTrue(any("over the" in str(c) for c in pr.call_args_list))

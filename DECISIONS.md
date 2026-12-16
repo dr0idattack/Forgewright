@@ -598,3 +598,6 @@ TestFlight. Undo: remove the line from factory.local.env.
 
 ## 2026-12-15: Linear workspace slug is a setting
 Issue links used a hardcoded workspace slug. It is now `FACTORY_LINEAR_WORKSPACE` in factory.local.env (default `example`). A test fails if a private slug comes back into the code.
+
+## 2026-12-15: Lessons over the cap drop whole lines and log it
+Two lanes' planner lessons were over the 2,000-char cap and were cut mid-line with no sign. Now the cut drops whole lines and the review log says "over the cap". The retro prompt names the real cap (planner + builder sections under 2,000), not 2,500 for the whole file.

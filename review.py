@@ -2859,7 +2859,10 @@ def project_lessons(roles, intro):
     text = role_lessons(r.stdout or "", roles) if r.returncode == 0 else ""
     if not text:
         return ""
-    return f"\n\n{intro}\n\n" + text[:LESSONS_MAX] + "\n\n"
+    if len(text) > LESSONS_MAX:  # drop whole lines, and tell the log so the retro trims the file (2026-12-15)
+        print(f"lessons: {LESSONS_FILE} {'+'.join(roles)} is {len(text)} chars, over the {LESSONS_MAX} cap; last lines dropped")
+        text = text[:LESSONS_MAX].rsplit("\n", 1)[0]
+    return f"\n\n{intro}\n\n" + text + "\n\n"
 
 
 REVIEW_PERIOD = 28 * 24 * 3600  # the review verdicts kept for the weekly fail rate (ghstatus.review_trend)
