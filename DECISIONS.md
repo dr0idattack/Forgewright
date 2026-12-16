@@ -595,3 +595,6 @@ code everything, test later. `FACTORY_NO_SIM=1` in factory.local.env puts one no
 planner, builder (ISSUE.md too) and reviewer reads: run no simulator, UI or screenshot tests, run only tests that need
 no simulator, and do not fail a PR for missing simulator evidence. The main gate still runs each hour and still guards
 TestFlight. Undo: remove the line from factory.local.env.
+
+## 2026-12-15: Linear workspace slug is a setting
+Issue links used a hardcoded workspace slug. It is now `FACTORY_LINEAR_WORKSPACE` in factory.local.env (default `example`). A test fails if a private slug comes back into the code.

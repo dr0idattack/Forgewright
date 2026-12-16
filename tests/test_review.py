@@ -1703,11 +1703,18 @@ class OwnerQueueTest(unittest.TestCase):
         from review import factory_waiting
         self.assertEqual(factory_waiting([self.pr(label="needs-owner")], []), [])
 
+    def test_no_private_workspace_in_code(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        hits = [str(f) for f in root.rglob("*.py") if "linear.app/rivets" in f.read_text(errors="ignore")
+                and f.name != "test_review.py"]
+        self.assertEqual(hits, [])
+
     def test_owner_mail_has_one_tap_links_and_how_to_approve(self):
         subject, body = owner_mail([self.pr()], "Review failed 3 times.")
         self.assertIn("PR #57", subject)
         self.assertIn("https://github.com/" + _review.REPO + "/pull/57", body)
-        self.assertIn("https://linear.app/rivets/issue/PLA-65", body)
+        self.assertIn("https://linear.app/example/issue/PLA-65", body)
         self.assertIn(OWNER_QUEUE_URL, body)
         self.assertIn("Review failed 3 times.", body)
         self.assertIn("Merge", body)

@@ -35,4 +35,5 @@ BOT = get("FACTORY_BOT_LOGIN", "examplefactory")  # the factory's tracker handle
 NAME = get("FACTORY_NAME", "Example Factory")  # display name; also the factory's Linear user name
 BOX = get("FACTORY_LOCAL_BOX", "linuxbox")  # the local-model host: model id BOX/BOX-model, reviewer and label name
 TMP_PREFIXES = tuple(p for p in get("FACTORY_TMP_PREFIXES", "appone,apptwo,appfive").split(",") if p)  # agent /tmp dirs
+LINEAR_WORKSPACE = get("FACTORY_LINEAR_WORKSPACE", "example")  # the Linear workspace slug in issue links
 LINEAR_OWNER_KEYCHAIN = get("FACTORY_LINEAR_OWNER_KEYCHAIN", "factory-linear-owner")  # keychain item: owner's Linear key

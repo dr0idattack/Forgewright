@@ -4885,7 +4885,7 @@ def ask_owner_questions(st, prs, issues, live, now=None):
         c = latest_comment(nodes)
         if question_due(c, False, session_running(live, key), now):
             alarm(st, f"question-{c['id']}", f"{BRAND}: {key} asks you a question",
-                  f"{c['body']}\n\nAnswer on the issue with {AT}: https://linear.app/rivets/issue/{key}")
+                  f"{c['body']}\n\nAnswer on the issue with {AT}: https://linear.app/{localcfg.LINEAR_WORKSPACE}/issue/{key}")
             print(f"heal: {key} question to owner")
 
 
@@ -5227,7 +5227,7 @@ def owner_mail(prs, reason):
         key = issue_key(p["headRefName"])
         lines += [f"PR #{p['number']} {p.get('title', '')}",
                   f"  PR (tap Merge to approve): https://github.com/{REPO}/pull/{p['number']}",
-                  f"  Issue: https://linear.app/rivets/issue/{key}" if key else "", ""]
+                  f"  Issue: https://linear.app/{localcfg.LINEAR_WORKSPACE}/issue/{key}" if key else "", ""]
     subject = (f"{BRAND}: PR #{prs[0]['number']} needs you: {prs[0].get('title', '')}" if len(prs) == 1
                else f"{BRAND}: {len(prs)} PRs need you")
     body = (f"{reason}\n\n" + "\n".join(l for l in lines if l is not None) +
