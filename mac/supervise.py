@@ -33,7 +33,12 @@ OWNER_REWAKE = 24 * 3600
 SEEN = os.path.join(HERE, "supervise-seen.json")
 LOG = os.path.join(HERE, "supervise.log")
 CLAUDE = os.path.expanduser("~/.local/bin/claude")
-WORKDIR = os.path.expanduser(f"~/dev/{localcfg.APP.lower()}")
+def workdir(get=localcfg.get):
+    """Where a woken supervisor runs: FACTORY_SUPERVISOR_DIR (the factory folder), else the app repo."""
+    return os.path.expanduser(get("FACTORY_SUPERVISOR_DIR") or f"~/dev/{localcfg.APP.lower()}")
+
+
+WORKDIR = workdir()
 CYRUS_LOG = os.path.expanduser("~/.cyrus/cyrus.log")
 WORKTREES = os.path.expanduser("~/.cyrus/worktrees")
 

@@ -647,3 +647,6 @@ Owner: the factory page is Forgewright's, not only Riveting's. `FACTORY_TITLE` (
 
 ## 2026-12-16: Real-device checks wait for the owner
 A title that asks for a check "on a real device", "on device", or starts "Device check:" is owner-held, like "Human play-test". Agents have no phone: PLA-1459 and PLA-1466 were dispatched and ended with no PR.
+
+## 2026-12-16: A woken supervisor can run in the factory folder
+`FACTORY_SUPERVISOR_DIR` sets the folder where `supervise.py` starts a fresh supervisor. Without it, the folder is the app repo, as before. The Mac sets it to `~/dev/Forgewright` (owner: the supervisor belongs to the factory, not to one app).
