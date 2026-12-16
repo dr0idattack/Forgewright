@@ -115,8 +115,8 @@ class GitHubLanes(unittest.TestCase):
              mock.patch.object(r, "TRACKER", tracker), \
              mock.patch.dict(r.GITHUB_LANES["opencode"], {"dir": d}), \
              mock.patch.object(r, "sh", lambda *a, **k: Done()), \
-             mock.patch.object(r, "local_plan", lambda title, desc: "1. Edit `a.gd`. Check: `godot --quit`."), \
-             mock.patch.object(r, "review_plan", lambda t, d, p: {"verdict": "approve", "reason": "ok", "plan": "", "question": ""}), \
+             mock.patch.object(r, "local_plan", lambda title, desc, key="": "1. Edit `a.gd`. Check: `godot --quit`."), \
+             mock.patch.object(r, "review_plan", lambda t, d, p, key="": {"verdict": "approve", "reason": "ok", "plan": "", "question": ""}), \
              mock.patch.object(r.subprocess, "Popen", lambda cmd, **k: started.append(cmd) or mock.Mock(pid=4242)):
             r.start_github_work("opencode", [gh_issue(7, ["fx:ready", "owner:local"]),
                                              gh_issue(8, ["fx:ready", "owner:claude"])], st)
@@ -322,7 +322,7 @@ class GitHubLanes(unittest.TestCase):
 
     def test_local_fix_round_gets_a_claude_plan(self):
         r = self.r
-        with mock.patch.object(r, "local_plan", lambda t, d: "1. Edit x."):
+        with mock.patch.object(r, "local_plan", lambda t, d, key="": "1. Edit x."):
             out = r.local_fix_text("T", "Fix round for PR #3. FINDINGS", "linuxbox/qwen3.8-flash-next")
         self.assertIn("FINDINGS", out)
         self.assertIn(r.PLAN_MARK, out)

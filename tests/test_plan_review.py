@@ -39,8 +39,8 @@ class PlanStage(unittest.TestCase):
 
     def run_stage(self, issues, verdict, plan=PLAN):
         r, tracker = self.r, mock.Mock()
-        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "local_plan", lambda t, d: plan), \
-             mock.patch.object(r, "review_plan", lambda t, d, p: verdict):
+        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "local_plan", lambda t, d, key="": plan), \
+             mock.patch.object(r, "review_plan", lambda t, d, p, key="": verdict):
             r.plan_github(issues, {})
         return tracker
 
@@ -95,8 +95,8 @@ class PlanStage(unittest.TestCase):
     def test_ready_issue_without_plan_is_planned_before_the_build(self):
         r = self.r
         tracker = mock.Mock()
-        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "local_plan", lambda t, d: PLAN), \
-             mock.patch.object(r, "review_plan", lambda t, d, p: {"verdict": "owner", "reason": "", "plan": "", "question": "q"}), \
+        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "local_plan", lambda t, d, key="": PLAN), \
+             mock.patch.object(r, "review_plan", lambda t, d, p, key="": {"verdict": "owner", "reason": "", "plan": "", "question": "q"}), \
              mock.patch.object(r, "start_agy", side_effect=AssertionError("no build without a reviewed plan")):
             r.start_github_work("opencode", [gh_issue(8, ["fx:ready", "owner:local"])], {})
         self.assertIn(mock.call("DR-8", "fx:needs-owner"), tracker.set_state.call_args_list)

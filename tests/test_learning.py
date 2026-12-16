@@ -354,3 +354,90 @@ class FolderRules(unittest.TestCase):
             for text in (r.github_prompt("DR-1", "desc", 5, "body", "title"), r.prompt("DR-1", "desc", 5)):
                 self.assertIn(r.FOLDER_RULES, text)
 
+
+
+class LessonsHoldout(unittest.TestCase):
+    """Owner 2026-12-16: lessons_holdout sends a share of issues to a no-lessons arm, so the lessons get a true A/B test."""
+
+    def setUp(self):
+        self.r = load_review("demogame")
+        out = mock.Mock(returncode=0, stdout=LESSONS)
+        for p in (mock.patch.object(self.r, "LESSONS_FILE", "docs/lessons.md"), mock.patch.object(self.r, "sh", return_value=out)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_off_by_default(self):
+        self.assertEqual(self.r.LESSONS_HOLDOUT, 0.0)
+        self.assertEqual({self.r.lessons_arm(f"DR-{n}") for n in range(200)}, {"lessons"})
+
+    def test_arm_is_stable_and_near_the_share(self):
+        arms = [self.r.lessons_arm(f"DR-{n}", 0.2) for n in range(2000)]
+        self.assertTrue(0.17 < arms.count("holdout") / 2000 < 0.23)
+        self.assertEqual(arms, [self.r.lessons_arm(f"DR-{n}", 0.2) for n in range(2000)])
+        self.assertEqual(self.r.lessons_arm("dr-7", 0.5), self.r.lessons_arm("DR-7", 0.5))  # branch keys are lower case
+        self.assertEqual(self.r.lessons_arm("DR-7", 1.0), "holdout")
+        self.assertEqual(self.r.lessons_arm("", 1.0), "lessons")  # no key: never held out
+
+    def test_holdout_issue_gets_no_planner_or_builder_lessons_but_its_reviewer_keeps_them(self):
+        with mock.patch.object(self.r, "LESSONS_HOLDOUT", 1.0):
+            self.assertNotIn("- BUILD", self.r.builder_prompt("DR-1", "do it"))
+            self.assertNotIn("- PLAN", self.r.lessons_text(key="DR-1"))
+            self.assertIn("- REVIEW", self.r.github_prompt("DR-1", "desc", 5, "body", "title"))
+        with mock.patch.object(self.r, "LESSONS_HOLDOUT", 0.0):
+            self.assertIn("- BUILD", self.r.builder_prompt("DR-1", "do it"))
+            self.assertIn("- PLAN", self.r.lessons_text(key="DR-1"))
+
+    def test_plan_prompts_follow_the_arm(self):
+        with mock.patch.object(self.r, "LESSONS_HOLDOUT", 1.0):
+            self.assertNotIn("- PLAN", self.r.plan_review_prompt("t", "d", "1. x", "DR-1"))
+        with mock.patch.object(self.r, "LESSONS_HOLDOUT", 0.0):
+            self.assertIn("- PLAN", self.r.plan_review_prompt("t", "d", "1. x", "DR-1"))
+
+    def test_review_row_names_the_arm_only_while_the_holdout_is_on(self):
+        st = {}
+        with mock.patch.object(self.r, "LESSONS_HOLDOUT", 0.0):
+            self.r.record_review(st, "DR-1", "pass", NOW, "abc", (), "lessons")
+        with mock.patch.object(self.r, "LESSONS_HOLDOUT", 0.2):
+            self.r.record_review(st, "DR-2", "fail", NOW, "abc", ["ui"], "holdout")
+        self.assertEqual(st["reviews"], [[NOW, "DR-1", "pass", "abc", []], [NOW, "DR-2", "fail", "abc", ["ui"], "holdout"]])
+
+
+class HoldoutScores(unittest.TestCase):
+    @staticmethod
+    def arm_rows(arm, n, first_pass, start=0):
+        """n issues in one arm; the first first_pass pass their first review, the rest fail it and pass the second."""
+        rows = []
+        for i in range(n):
+            key = f"{arm}-{start + i}"
+            if i < first_pass:
+                rows.append([NOW + i, key, "pass", "v1", [], arm])
+            else:
+                rows += [[NOW + i, key, "fail", "v1", ["ui"], arm], [NOW + i + 1, key, "pass", "v1", [], arm]]
+        return rows
+
+    def test_open_issues_count_and_rounds_use_passed_only(self):
+        rows = self.arm_rows("lessons", 4, 2) + [[NOW, "open-1", "fail", "v1", [], "lessons"]]
+        s = ghstatus.holdout_scores(rows)["lessons"]
+        self.assertEqual(s, {"issues": 5, "first_try": 40, "passed": 80, "rounds": 1.5})
+
+    def test_holdout_reviews_never_score_a_lessons_version_or_kind(self):
+        rows = self.arm_rows("lessons", 6, 6) + self.arm_rows("holdout", 6, 0)
+        s = ghstatus.lessons_scores(rows)
+        self.assertEqual([(x["issues"], x["first_try"]) for x in s], [(6, 100)])
+        self.assertEqual(ghstatus.kind_changes(rows), {"broken": [], "fixed": []})
+
+    def test_verdicts(self):
+        def verdict(n, a, b):
+            return ghstatus.holdout_verdict(ghstatus.holdout_scores(self.arm_rows("lessons", n, a) + self.arm_rows("holdout", n, b)))
+        self.assertEqual(verdict(20, 18, 2)[0], "too early")  # under AB_MIN per arm
+        self.assertEqual(verdict(60, 45, 24), ("helping", 35, 18, 52))
+        self.assertEqual(verdict(60, 24, 45)[0], "hurting")
+        self.assertEqual(verdict(60, 30, 28)[0], "no clear difference")
+
+    def test_score_lines_show_the_arms(self):
+        rows = self.arm_rows("lessons", 60, 45) + self.arm_rows("holdout", 60, 24)
+        text = ghstatus.score_lines(ghstatus.lessons_scores(rows), rows)
+        self.assertIn("A/B holdout, with lessons: 60 issues, 75% passed the first review", text)
+        self.assertIn("holdout, no lessons: 60 issues, 40% passed the first review", text)
+        self.assertIn("Difference +35 points (95% range +18 to +52). The lessons help", text)
+        self.assertNotIn("A/B holdout", ghstatus.score_lines([], self.arm_rows("x", 3, 3)[:0] + [[NOW, "K", "pass", "v"]]))

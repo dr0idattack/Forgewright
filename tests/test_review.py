@@ -2074,7 +2074,7 @@ class FallbackModelTest(unittest.TestCase):
         saved = review.check_model, review.linear, review.local_plan
         review.check_model = lambda st, m, now=None: m == LOCAL
         review.linear = lambda q, v, **k: calls.append(v) or {}
-        review.local_plan = lambda title, desc: "1. Do it."
+        review.local_plan = lambda title, desc, key="": "1. Do it."
         try:
             issue = {"identifier": "PLA-3", "id": "z", "title": "write quips for the Matron", "delegate": None,
                      "description": "Add some quips.", "state": {"type": "unstarted"}}
@@ -2239,7 +2239,7 @@ class RetryCrashedTest(unittest.TestCase):
         review.check_model = lambda st, m, now=None: m == LOCAL
         review.linear = lambda q, v, **k: posted.append(("linear", v))
         review.comment = lambda i, b, as_owner=False: posted.append(("comment", b, as_owner))
-        review.local_plan = lambda title, desc: "1. Do it."
+        review.local_plan = lambda title, desc, key="": "1. Do it."
         st = {}
         try:
             review.retry_crashed(st, [], [issue], now=1794492600 + 120)

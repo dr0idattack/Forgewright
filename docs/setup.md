@@ -91,6 +91,7 @@ targeted_tests = "Run the checks in the issue's Acceptance section."
 acceptance_default = ["<your test command>"]
 display_name = "<Product>"
 lessons_file = "docs/lessons.md"           # recommended: turns on the learning loop (daily retro and lessons)
+# lessons_holdout = 0.2                   # optional A/B test: this share of issues gets no lessons (0 = off)
 # head = "codex"                           # optional: a different head model (head.py)
 ```
 

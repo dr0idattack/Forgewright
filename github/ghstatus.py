@@ -395,6 +395,13 @@ def trend_line(t):
 
 
 MIN_ISSUES = 5  # finished issues a lessons version needs before it is compared
+AB_MIN = 30  # issues each A/B arm needs before the arms are compared: below that a 15-point gap is noise
+
+
+def is_holdout(row):
+    """A review of an issue in the A/B holdout arm (review.lessons_arm): it saw no lessons, so it never scores a
+    lessons version."""
+    return len(row) > 5 and row[5] == "holdout"
 
 
 def lessons_scores(rows, runs=()):
@@ -402,6 +409,7 @@ def lessons_scores(rows, runs=()):
     passed by now, the share that passed the first review, the average review rounds until the pass, and the cost
     (review.record_run rows): agent minutes per issue, and tokens per issue over the issues whose every run
     reported tokens (None when none did)."""
+    rows = [r for r in rows if not is_holdout(r)]
     cost = {}
     for r in runs:
         cost.setdefault(r[1], []).append(r)
@@ -450,7 +458,7 @@ def kind_changes(rows):
     points or more from the lessons version before to the newest one; each version needs MIN_ISSUES reviews."""
     order, per = [], {}
     for r in sorted(rows, key=lambda r: r[0]):
-        if len(r) < 5:
+        if len(r) < 5 or is_holdout(r):
             continue  # rows from before kinds were kept
         if r[3] not in per:
             order.append(r[3])
@@ -467,6 +475,65 @@ def kind_changes(rows):
         elif pa - pb >= 10 and a >= MIN_FAILS:
             out["fixed"].append((kind, pa, pb))
     return out
+
+
+def holdout_scores(rows):
+    """The A/B holdout (owner 2026-12-16): for each arm ("lessons", "holdout"), over the reviews that recorded an arm,
+    the issues reviewed, the share whose first review passed (open and failing issues count too), the share that
+    passed by now, and the average review rounds until the pass. Both arms ran on the same days, models and queue."""
+    by_key = {}
+    for r in sorted((r for r in rows if len(r) > 5 and r[5]), key=lambda r: r[0]):
+        by_key.setdefault(r[1], []).append(r)
+    arms = {}
+    for got in by_key.values():
+        verdicts = [r[2] for r in got]
+        arms.setdefault(got[0][5], []).append(verdicts.index("pass") + 1 if "pass" in verdicts else 0)
+    out = {}
+    for arm, rounds in arms.items():
+        passed = [n for n in rounds if n]
+        out[arm] = {"issues": len(rounds), "first_try": round(100 * rounds.count(1) / len(rounds)),
+                    "passed": round(100 * len(passed) / len(rounds)),
+                    "rounds": round(sum(passed) / len(passed), 1) if passed else None}
+    return out
+
+
+def holdout_verdict(arms):
+    """("helping" | "hurting" | "no clear difference" | "too early", points, low, high): the first-review pass rate of
+    the lessons arm minus the holdout arm, with a 95% range (normal approximation). Too early below AB_MIN per arm."""
+    a, b = arms.get("lessons"), arms.get("holdout")
+    if not a or not b or min(a["issues"], b["issues"]) < AB_MIN:
+        return "too early", None, None, None
+    p1, p2 = a["first_try"] / 100, b["first_try"] / 100
+    se = (p1 * (1 - p1) / a["issues"] + p2 * (1 - p2) / b["issues"]) ** 0.5
+    d = 100 * (p1 - p2)
+    low, high = round(d - 196 * se), round(d + 196 * se)
+    verdict = "helping" if low > 0 else "hurting" if high < 0 else "no clear difference"
+    return verdict, round(d), low, high
+
+
+HOLDOUT_TEXT = {
+    "helping": "The lessons help: keep them.",
+    "hurting": "The lessons HURT: issues without them pass more first reviews. Cut or rewrite the lessons.",
+    "no clear difference": "No clear difference yet between the arms: do not add lessons on the strength of this.",
+    "too early": f"Too early to compare the arms: each needs {AB_MIN} reviewed issues.",
+}
+
+
+def holdout_lines(rows):
+    """The A/B holdout result as text for the retro and the status page ("" when no review recorded an arm)."""
+    arms = holdout_scores(rows)
+    if not arms:
+        return ""
+    parts = []
+    for arm, label in (("lessons", "with lessons"), ("holdout", "holdout, no lessons")):
+        s = arms.get(arm)
+        if s:
+            rounds = f", {s['rounds']} rounds to pass" if s["rounds"] is not None else ""
+            parts.append(f"{label}: {s['issues']} issues, {s['first_try']}% passed the first review, "
+                         f"{s['passed']}% passed by now{rounds}")
+    verdict, d, low, high = holdout_verdict(arms)
+    gap = f" Difference {d:+d} points (95% range {low:+d} to {high:+d})." if d is not None else ""
+    return "A/B holdout, " + "; ".join(parts) + "." + gap + " " + HOLDOUT_TEXT[verdict]
 
 
 VERDICT_TEXT = {
@@ -492,6 +559,9 @@ def score_lines(scores, rows=()):
     for name, label in (("broken", "Broken since the last lessons change"), ("fixed", "Fixed")):
         if c[name]:
             lines.append(f"{label}: " + ", ".join(f"{k} ({a}% to {b}% of reviews)" for k, a, b in c[name]) + ".")
+    ab = holdout_lines(rows)
+    if ab:
+        lines.append(ab)
     return "\n".join(lines)
 
 

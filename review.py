@@ -2554,7 +2554,8 @@ def review(pr, st=None):
     set_status(sha, "success" if ok else "failure", f"{reviewer}: {v['verdict']}" + (f", {FAST_TRACK}" if small else ""))
     print(f"review PR #{pr['number']} ({key}): {v['verdict']} by {reviewer}")
     if CURRENT.get("st") is not None:  # GitHub projects: the pass state, saved at the end of the pass
-        record_review(CURRENT["st"], key, v["verdict"], time.time(), lessons_version(), fail_kinds(v, reviewer))
+        record_review(CURRENT["st"], key, v["verdict"], time.time(), lessons_version(), fail_kinds(v, reviewer),
+                      lessons_arm(key))
     failures = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
                   "--jq", '[.comments[].body | select(startswith("**Adversarial review") and contains(": FAIL"))] | length').stdout.strip()
     if ok:
@@ -2866,7 +2867,6 @@ def issue_markdown(i, lessons=""):
 def write_issue_files(issues, roots=WORKTREE_ROOTS):
     """Write .factory/ISSUE.md into each issue worktree that exists. Returns the paths written."""
     written = []
-    lessons = lessons_text(("builder",), "Follow each lesson that fits this issue.") if issues else ""
     for i in issues:
         for root in roots:
             tree = os.path.join(root, i["identifier"])
@@ -2874,7 +2874,7 @@ def write_issue_files(issues, roots=WORKTREE_ROOTS):
                 continue
             path = os.path.join(tree, ".factory", "ISSUE.md")
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            text = issue_markdown(i, lessons)
+            text = issue_markdown(i, lessons_text(("builder",), "Follow each lesson that fits this issue.", i["identifier"]))
             if not os.path.exists(path) or open(path).read() != text:
                 with open(path, "w") as f:
                     f.write(text)
@@ -2940,6 +2940,10 @@ You are `{model}`: {size}, running on a local PC, with about 16,000 output token
 LESSONS_FILE = projectcfg.get("lessons_file", "", local=False)  # e.g. docs/lessons.md: what earlier failures taught
 LESSONS_MAX = 2000  # owner 2026-12-07: token-lean; the planner gets only its own sections
 LESSONS_FOR = ("planner", "builder")
+# A/B holdout (owner 2026-12-16): this share of issues (0 to 1, 0 = off) gets no planner or builder lessons, picked by a
+# hash of the issue key so an issue stays in its arm. Reviewers keep their lessons in both arms, so both are judged
+# the same way. ghstatus.holdout_scores compares the arms over the same days, models and queue.
+LESSONS_HOLDOUT = min(max(float(projectcfg.get("lessons_holdout", 0, local=False) or 0), 0.0), 1.0)
 
 
 def role_lessons(text, roles=LESSONS_FOR):
@@ -2958,10 +2962,22 @@ PLAN_INTRO = ("Lessons from earlier failed reviews in this project. Apply every 
               "write the guard into the step that needs it.")
 
 
-def lessons_text(roles=LESSONS_FOR, intro=PLAN_INTRO):
+def lessons_arm(key, share=None):
+    """"holdout" or "lessons" for an issue key: a stable hash, so every run of one issue sees the same arm."""
+    share = LESSONS_HOLDOUT if share is None else share
+    if not key or share <= 0.0:
+        return "lessons"
+    n = int(hashlib.sha256(f"lessons-holdout:{key.upper()}".encode()).hexdigest()[:8], 16) / 0x100000000
+    return "holdout" if n < share else "lessons"
+
+
+def lessons_text(roles=LESSONS_FOR, intro=PLAN_INTRO, key=""):
     """The project's lessons file on origin/main, the sections for these roles ("" when there is none).
     Owner 2026-12-07: the factory must learn from failures, so the same review finding does not come back.
-    Owner 2026-12-12: the reviewer and the builders get their own sections too."""
+    Owner 2026-12-12: the reviewer and the builders get their own sections too.
+    An issue in the holdout arm (lessons_arm) gets no planner or builder lessons; the reviewer's stay."""
+    if "reviewer" not in roles and lessons_arm(key) == "holdout":
+        return sim_off_note()
     return sim_off_note() + project_lessons(roles, intro)
 
 
@@ -3022,12 +3038,13 @@ def fail_kinds(v, reviewer):
     return sorted(kinds or {"other"})
 
 
-def record_review(st, key, verdict, now, version="", kinds=()):
+def record_review(st, key, verdict, now, version="", kinds=(), arm=""):
     """Keep each pass/fail verdict for 4 weeks, with the lessons version that was live: the fail rate and the
-    score of each lessons version (ghstatus.lessons_scores) show if the lessons work."""
+    score of each lessons version (ghstatus.lessons_scores) show if the lessons work. While the A/B holdout is on,
+    the row also names the issue's arm (lessons_arm) for ghstatus.holdout_scores."""
     rows = [r for r in st.get("reviews", []) if now - r[0] < REVIEW_PERIOD]
     if verdict in ("pass", "fail"):
-        rows.append([int(now), key, verdict, version, list(kinds)])
+        rows.append([int(now), key, verdict, version, list(kinds)] + ([arm] if arm and LESSONS_HOLDOUT > 0 else []))
     st["reviews"] = rows
 
 
@@ -3062,12 +3079,12 @@ def lessons_version():
     return (r.stdout or "").strip()[:7] if r.returncode == 0 else ""
 
 
-def local_plan(title, desc):
+def local_plan(title, desc, key=""):
     """A short step plan from Claude (read-only tools) for a small local model."""
     last = ("Last step: commit on the current branch. Do not push and do not open a PR; the factory does that. "
             if BACKEND == "github" else "Last step: commit, push and open the PR. " + PLAN_PUSH_RULE + " ")
     ask = (f"Write a step plan for a small local open-weight coding model that will do this {TRACKER_NAME} issue in this repository.\n\n"
-           f"Title: {title}\n\n{desc}{lessons_text()}\n\nRead only the files you need. Then reply with ONLY a numbered list of at most "
+           f"Title: {title}\n\n{desc}{lessons_text(key=key)}\n\nRead only the files you need. Then reply with ONLY a numbered list of at most "
            f"{15 if FAILED_MARK in (desc or '') else 8} steps. Each step names the exact file and lines, the exact edit, and one exact check command with the "
            "expected result. Stay on the current git branch; never create or switch branches. "
            f"The model has no {TRACKER_NAME} access: to report something, it writes it in its final answer. " + last + "Use the test commands from AGENTS.md. "
@@ -3233,7 +3250,7 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
             continue
         used[agent] = used.get(agent, 0) + 1
         if is_local_model(cfg.get("model")) and PLAN_MARK not in desc:
-            plan = local_plan(i["title"], desc)
+            plan = local_plan(i["title"], desc, i["identifier"])
             if plan:
                 desc = with_local_plan(desc, cfg["model"], plan)
                 print(f"{i['identifier']}: step plan written for {cfg['model']}")
@@ -3349,7 +3366,7 @@ def builder_prompt(key, text):
     if BACKEND == "github":
         return (f"[{LANE_MARK}] You work on GitHub issue {key} ({REPO}) in this git worktree. Follow AGENTS.md. "
                 "Stay in this folder: never cd out of it, and never read or change another repository or checkout.\n\n"
-                f"{text}{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:')}"
+                f"{text}{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:', key)}"
                 "\n\nCommit your work on this branch. Do not push and do not open a PR; the factory does that. "
                 f"{GITHUB_BUILDER_RULE} "
                 "End with a short summary: what changed, what you tested, what is not done.")
@@ -3708,7 +3725,7 @@ def run_side(lane, issues, st, prs):
         fix_text = agy_fix_text(pr["number"], task, i["title"], i["description"], review_text if kind == "fix" else "")
         if BACKEND == "github" and lane == "opencode" and is_local_model(fix_model):
             doing(f"Claude sonnet writing a fix plan for PR #{pr['number']} ({key}) for the local model", st)
-            fix_text = local_fix_text(i["title"], fix_text, fix_model)
+            fix_text = local_fix_text(i["title"], fix_text, fix_model, i["identifier"])
         start_agy(key, i["id"], pr["headRefName"], f"origin/{pr['headRefName']}", fix_text, st,
                   model=fix_model, effort=fix_effort, lane=lane)
         comment(i["id"], f"{NAME} ({fix_model}) is fixing PR #{pr['number']}.")
@@ -3739,7 +3756,7 @@ PLAN_REVIEW_MODEL = projectcfg.get("plan_review_model", TIERS["claude"]["plan"],
 PLAN_REVIEW_VERDICTS = ("approve", "revise", "owner")
 
 
-def plan_review_prompt(title, desc, plan):
+def plan_review_prompt(title, desc, plan, key=""):
     return (f"You check a step plan before a small local open-weight model builds this {TRACKER_NAME} issue. "
             "Another model wrote the plan; assume it is wrong until the repository shows it is right. "
             "Read AGENTS.md and the files the plan names. Check:\n"
@@ -3750,7 +3767,7 @@ def plan_review_prompt(title, desc, plan):
             "4. It follows AGENTS.md: forbidden list, files and interfaces it must not change, naming.\n"
             "5. No step needs a decision the issue leaves open, and the steps are small enough for a small local model.\n"
             "6. Where a lesson below fits this issue, a step guards against it.\n\n"
-            f"Title: {title}\n\n## Issue\n\n{desc}\n\n## Plan\n\n{plan}{lessons_text()}\n\n"
+            f"Title: {title}\n\n## Issue\n\n{desc}\n\n## Plan\n\n{plan}{lessons_text(key=key)}\n\n"
             "Reply with ONLY one JSON object, no prose: {\"verdict\": \"approve\" | \"revise\" | \"owner\", "
             "\"reason\": \"one or two sentences\", \"plan\": \"the full corrected numbered plan when revise, else empty\", "
             "\"question\": \"what the owner must decide when owner, else empty\"}. "
@@ -3775,14 +3792,14 @@ def parse_plan_review(text):
     return {k: str(found.get(k) or "") for k in ("verdict", "reason", "plan", "question")}
 
 
-def review_plan(title, desc, plan):
+def review_plan(title, desc, plan, key=""):
     """Claude (read-only, a separate session from the planner) checks the plan against the issue, AGENTS.md and main."""
     sh("git", "fetch", "-q", "origin", cwd=SOURCE)
     os.makedirs(WORK, exist_ok=True)
     tree = tempfile.mkdtemp(prefix="planreview-", dir=WORK)
     sh("git", "worktree", "add", "-q", "--detach", tree, "origin/main", cwd=SOURCE)
     try:
-        args, stdin = head_command(plan_review_prompt(title, desc, plan), PLAN_REVIEW_MODEL,
+        args, stdin = head_command(plan_review_prompt(title, desc, plan, key), PLAN_REVIEW_MODEL,
                                    ["--output-format", "text", "--allowedTools", "Read,Grep,Glob", "--disallowedTools", "Bash,Edit,Write"])
         r = sh(*args, cwd=tree, input=stdin, timeout=900)
     finally:
@@ -3793,10 +3810,10 @@ def review_plan(title, desc, plan):
 def plan_for_local(i, desc, model):
     """(new description, verdict) for a local-model issue: Claude's step plan, then Claude's review of it.
     (None, None) when Claude could not plan or review: the issue waits for the next pass."""
-    plan = local_plan(i["title"], desc)
+    plan = local_plan(i["title"], desc, i["identifier"])
     if not plan:
         return None, None
-    v = review_plan(i["title"], desc, plan)
+    v = review_plan(i["title"], desc, plan, i["identifier"])
     if not v:
         return None, None
     if v["verdict"] == "revise":
@@ -4011,9 +4028,9 @@ def swap_owner(issue_id, old, new):
         TRACKER.swap_label(issue_id, old, new)
 
 
-def local_fix_text(title, fix_text, model):
+def local_fix_text(title, fix_text, model, key=""):
     """A fix round for the local model: Claude turns the review findings into a step plan."""
-    plan = local_plan(title, fix_text)
+    plan = local_plan(title, fix_text, key)
     return with_local_plan(fix_text, model, plan) if plan else fix_text
 
 

@@ -161,6 +161,15 @@ failed reviews:
    agent minutes and tokens per finished issue. More passes for 25% more agent time is "costly", not
    "better"; the same passes for 20% less time is "better". This idea is from HarnessMM (success and cost
    together).
+10. **Holdout (true A/B test).** Step 7 compares versions one after the other, so a new model or a different
+   card mix in the same days also changes the score. Set `lessons_holdout = 0.2` in the project file to
+   measure the lessons themselves. Then 20% of issues get no planner or builder lessons. A hash of the issue key
+   picks the arm, so an issue stays in its arm on every run. Reviewers keep their lessons in both arms, so both
+   arms are judged the same way. Each review records the arm. The retro and the status page compare the arms
+   over the same days, models and queue. An issue that has not passed yet counts too. The factory gives the
+   difference in first-review pass rate, with a 95% range. When the range is above 0, the lessons help. When
+   it is below 0, they hurt, and the retro must cut or rewrite them. Each arm needs 30 reviewed issues first.
+   Holdout reviews never score a lessons version (step 7) or a fail kind (step 8). The default is 0 (off).
 
 ## 1. One pass (`review.py main()`)
 

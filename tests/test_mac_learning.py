@@ -9,7 +9,7 @@ import supervise
 class LinearReviewerReadsLessons(unittest.TestCase):
     def test_linear_prompt_has_reviewer_lessons(self):
         with mock.patch.object(review, "BACKEND", "linear"), \
-                mock.patch.object(review, "lessons_text", lambda roles=(), intro="": f"\n{intro}\nLESSON {roles}\n"):
+                mock.patch.object(review, "lessons_text", lambda roles=(), intro="", key="": f"\n{intro}\nLESSON {roles}\n"):
             p = review.prompt("PLA-1", "spec", 5, "body", "title")
         self.assertIn("LESSON ('reviewer',)", p)
 
@@ -55,7 +55,7 @@ class BuilderLessonsInIssueFile(unittest.TestCase):
         root = tempfile.mkdtemp()
         os.makedirs(os.path.join(root, "PLA-9"))
         issue = {"identifier": "PLA-9", "title": "t", "description": "d", "comments": {"nodes": []}}
-        with mock.patch.object(review, "lessons_text", lambda roles=(), intro="": f"\n{intro}\nLESSON {roles}\n"):
+        with mock.patch.object(review, "lessons_text", lambda roles=(), intro="", key="": f"\n{intro}\nLESSON {roles}\n"):
             path = review.write_issue_files([issue], roots=(root,))[0]
         text = open(path).read()
         self.assertIn("LESSON ('builder',)", text)
@@ -66,7 +66,7 @@ class BuilderLessonsInIssueFile(unittest.TestCase):
         root = tempfile.mkdtemp()
         os.makedirs(os.path.join(root, "PLA-9"))
         issue = {"identifier": "PLA-9", "title": "t", "description": "d", "comments": {"nodes": []}}
-        with mock.patch.object(review, "lessons_text", lambda roles=(), intro="": ""):
+        with mock.patch.object(review, "lessons_text", lambda roles=(), intro="", key="": ""):
             path = review.write_issue_files([issue], roots=(root,))[0]
         self.assertNotIn("Lessons", open(path).read())
 
