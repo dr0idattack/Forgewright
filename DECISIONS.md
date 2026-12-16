@@ -653,3 +653,6 @@ A title that asks for a check "on a real device", "on device", or starts "Device
 
 ## 2026-12-16: The status page reads model health from every lane
 Each lane probes OpenCode models in its own `state*.json`. The page read only Riveting's `state.json`, which had no probes, so OpenCode showed "out" while the brainiac model was up. Now, for each model, the lane with the newest probe decides.
+
+## 2026-12-16: A free OpenCode model stands in for Kimi
+Owner asked to use the free OpenCode models while Kimi is out of OpenCode Go quota (until early January). `TIERS["opencode"]["free"]` is `opencode/deepseek-v4.1-flash-free`. OpenCode work goes to Kimi, then the free model, then the local model (easy work only), then Claude. Art and hard work still never go to OpenCode. The free tier limit is account-wide: when it hits, the probe marks the model down and work moves on.
