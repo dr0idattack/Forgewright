@@ -1704,10 +1704,10 @@ class OwnerQueueTest(unittest.TestCase):
         self.assertEqual(factory_waiting([self.pr(label="needs-owner")], []), [])
 
     def test_no_private_workspace_in_code(self):
-        import pathlib
+        import pathlib, re
         root = pathlib.Path(__file__).resolve().parent.parent
-        hits = [str(f) for f in root.rglob("*.py") if "linear.app/rivets" in f.read_text(errors="ignore")
-                and f.name != "test_review.py"]
+        slug = re.compile(r"linear\.app/(?!example/|\{)[\w-]+/issue")  # only the placeholder or a setting
+        hits = [str(f) for f in root.rglob("*.py") if slug.search(f.read_text(errors="ignore"))]
         self.assertEqual(hits, [])
 
     def test_owner_mail_has_one_tap_links_and_how_to_approve(self):
