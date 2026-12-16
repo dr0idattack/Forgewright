@@ -5584,7 +5584,7 @@ def gate_state(gate, done_text, now):
 RED_RERUN_AFTER = 3600
 
 # Gate log lines that mean the host cannot run tests at all (no code fault): an Xcode update before its first launch.
-HOST_FAULTS = ("CoreSimulator is out of date", "Run 'xcodebuild -runFirstLaunch'")
+HOST_FAULTS = ("CoreSimulator is out of date", "Run 'xcodebuild -runFirstLaunch'", "missing Metal Toolchain")
 
 
 def host_fault(log_text):
@@ -5711,7 +5711,8 @@ def main_gate(st, issues, now=None):
             os.remove(MAIN_GATE_DONE)
     elif state == "red" and host_fault(read_text(MAIN_GATE_LOG) or ""):
         alarm(st, f"host-fault-{gate['sha'][:9]}", f"{REPO}: main gate cannot run, the host toolchain is broken",
-              host_fault(read_text(MAIN_GATE_LOG)) + "\nFix the host (after an Xcode update: sudo xcodebuild -runFirstLaunch). "
+              host_fault(read_text(MAIN_GATE_LOG)) + "\nFix the host (after an Xcode update: sudo xcodebuild -runFirstLaunch; "
+              "missing Metal Toolchain: xcodebuild -downloadComponent MetalToolchain). "
               "The gate runs again each hour.")
         print(f"main gate on {gate['sha'][:9]}: host toolchain broken, no issue filed; it runs again in an hour")
         st["main_gate"], st["main_checked"], st["host_fault_at"] = None, None, now

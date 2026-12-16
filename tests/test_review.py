@@ -2986,6 +2986,13 @@ class GateHostFaultTests(unittest.TestCase):
             review.main_gate(st, [], now=now)
         return create, alarm, popen
 
+    def test_missing_metal_toolchain_is_a_host_fault(self):
+        # 2026-12-15: after the Xcode 27.3 update the gate failed with "cannot execute tool 'metal' due to
+        # missing Metal Toolchain". That is the host, not the code: no red issue, alarm says the download command.
+        import review
+        line = "error: error: cannot execute tool 'metal' due to missing Metal Toolchain; use: xcodebuild -downloadComponent MetalToolchain"
+        self.assertEqual(review.host_fault("CompileMetalFile x.metal\n" + line + "\n"), line)
+
     def test_toolchain_fault_files_no_issue_and_alarms(self):
         st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": None,
               "main_checked": "a" * 40}
