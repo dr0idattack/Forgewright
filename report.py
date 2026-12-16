@@ -211,15 +211,21 @@ def mail_app_send(cmd, run=subprocess.run, state=MAIL_RESTART, now=time.time, sl
     restart it, at most once an hour, and send again."""
     for _ in range(2):
         try:
-            return run(cmd, check=True, timeout=300)
+            return run(cmd, check=True, timeout=300, capture_output=True, text=True)
         except subprocess.TimeoutExpired as e:
             timed_out = e
+        except subprocess.CalledProcessError as e:
+            if "-1712" not in (e.stderr or ""):  # osascript's own AppleEvent timeout is the usual hang
+                raise
+            timed_out = e
     try:
-        run(["osascript", "-e", 'tell application "Mail" to count of outgoing messages'], timeout=20)
+        probe = run(["osascript", "-e", 'tell application "Mail" to count of outgoing messages'],
+                    timeout=20, capture_output=True, text=True)
     except subprocess.TimeoutExpired:
         pass
     else:
-        raise timed_out  # Mail answers: not hung
+        if "-1712" not in (probe.stderr or ""):
+            raise timed_out  # Mail answers: not hung
     try:
         last = float(open(state).read())
     except (OSError, ValueError):
@@ -236,7 +242,7 @@ def mail_app_send(cmd, run=subprocess.run, state=MAIL_RESTART, now=time.time, sl
     run(["open", "-g", "-a", "Mail"])
     sleep(10)
     print("heal: restarted hung Mail")
-    return run(cmd, check=True, timeout=300)
+    return run(cmd, check=True, timeout=300, capture_output=True, text=True)
 
 
 def deliver(subject, body, send=send, push=None):

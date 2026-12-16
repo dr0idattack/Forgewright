@@ -54,3 +54,28 @@ def test_responsive_mail_is_not_restarted(tmp_path):
     with pytest.raises(subprocess.TimeoutExpired):
         report.mail_app_send(["osascript", "-e", "send"], run=run, state=tmp_path / "restart", now=lambda: 1000.0, sleep=lambda s: None)
     assert restarts(fake) == []
+
+
+class AppleEventTimeout(FakeMail):
+    """The real hang: osascript exits 1 after its own 2-minute AppleEvent timeout with error -1712."""
+
+    def __call__(self, cmd, **kw):
+        if cmd[0] == "osascript" and self.hung:
+            self.calls.append(cmd)
+            if kw.get("check"):
+                raise subprocess.CalledProcessError(1, cmd, stderr="execution error: Mail got an error: AppleEvent timed out. (-1712)")
+            return subprocess.CompletedProcess(cmd, 1, stderr="AppleEvent timed out. (-1712)")
+        return super().__call__(cmd, **kw)
+
+
+def test_applescript_timeout_error_counts_as_a_hang(tmp_path):
+    fake = AppleEventTimeout()
+    report.mail_app_send(["osascript", "-e", "send"], run=fake, state=tmp_path / "restart", now=lambda: 1000.0, sleep=lambda s: None)
+    assert len(restarts(fake)) == 1
+
+
+def test_other_send_errors_are_not_a_hang(tmp_path):
+    def run(cmd, **kw):
+        raise subprocess.CalledProcessError(1, cmd, stderr="Mail got an error: bad address")
+    with pytest.raises(subprocess.CalledProcessError):
+        report.mail_app_send(["osascript", "-e", "send"], run=run, state=tmp_path / "restart", now=lambda: 1000.0, sleep=lambda s: None)
