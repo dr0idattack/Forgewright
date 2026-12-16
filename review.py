@@ -1367,11 +1367,44 @@ OWNER_MERGES = re.compile(r"\bdo not merge\b|\bwaits? for the owner to merge\b|\
                           r"|\bowner\b[^.\n]*\bbefore merg", re.I)  # PR #506 look, PR #526 playtest: any owner step first
 
 
+OWNER_AUDIO = re.compile(r"\bowner(?:'s own|[- ]supplied| sent)\b", re.I)  # the owner already heard it
+SMALL_LINES = 40
+GENERATED = re.compile(r"(?:^|/)(?:generated/|package-lock\.json$|Package\.resolved$|[^/]*\.(?:lock|pbxproj)$)")
+NOT_SMALL = re.compile(r"\.(?:png|jpe?g|gif|webp|heic|svg)$|(?:^|/)(?:AGENTS|CLAUDE)\.md$|^\.github/workflows/", re.I)
+STOREKIT = re.compile(r"StoreKit|storekit|Purchase|IAP")
+
+
+def fast_track_issue(iss, key, st):
+    """The red-main fix issue, or an issue labeled fast-track (owner-approved small PR fast track)."""
+    labels = iss.get("labels") or []
+    names = [n["name"] for n in labels["nodes"]] if isinstance(labels, dict) else labels
+    return "fast-track" in names or bool(key) and ((st or {}).get("main_red") or {}).get("issue") == key
+
+
+def small_pr(files, diff=""):
+    """40 changed lines or fewer outside generated and lock files; no image, purchase code, agent rules or workflow."""
+    lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if not GENERATED.search(f["path"]))
+    return lines <= SMALL_LINES and not STOREKIT.search(diff) \
+        and not any(NOT_SMALL.search(f["path"]) or STOREKIT.search(f["path"]) for f in files)
+
+
+FAST_TRACK = "fast-track review"
+
+
+def passed_merge_ok(number, desc, ps):
+    """A passed PR merges by itself when auto_merge_ok allows it or it passed a fast-track review."""
+    return FAST_TRACK in ps[0].get("description", "") or auto_merge_ok(pr_files(number), desc)
+
+
+def pr_files(number):
+    return json.loads(sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "files").stdout)["files"]
+
+
 def auto_merge_ok(files, desc=""):
     """A passing PR merges by itself unless it touches a risky path, changes audio (the owner must listen;
     reviewers cannot hear), or its issue says not to merge."""
     sounds = [f for f in files if AUDIO_FILE.search(f["path"])]
-    only_scripts_changed = all(f["path"].endswith(".py") or new_creature_sound(f) for f in sounds)  # a script edit changes no sound you hear
+    only_scripts_changed = OWNER_AUDIO.search(desc or "") or all(f["path"].endswith(".py") or new_creature_sound(f) for f in sounds)  # a script edit changes no sound you hear
     return not any(RISK.match(f["path"]) for f in files) \
         and only_scripts_changed \
         and not any(new_creature_art(f) for f in files) \
@@ -1760,7 +1793,7 @@ def file_issue(title, desc):
 def issue(key):
     if TRACKER:
         return TRACKER.issue(key)
-    return linear("query($id:String!){issue(id:$id){id title description "
+    return linear("query($id:String!){issue(id:$id){id title description labels{nodes{name}} "
                   "inverseRelations{nodes{id type issue{identifier state{type}}}}}}", {"id": key})["issue"]
 
 
@@ -2460,11 +2493,13 @@ def review(pr, st=None):
     sha = pr["headRefOid"]
     iss = issue(key)
     builder = builder_for(iss["description"])
+    small = fast_track_issue(iss, key, st) and small_pr(pr_files(pr["number"]),  # one quick review, then merge
+                                                        sh("gh", "pr", "diff", str(pr["number"]), "--repo", REPO).stdout)
     if st is not None:
         up = {r for r, ok in (("antigravity", agy_ok), ("codex", codex_ok), ("claude", claude_ok)) if r in REVIEWER_POOL and ok(st)}
-        if BACKEND != "github" and linuxbox_may_review(builder, todays_reviews(st)) and check_model(st, oc_local_model()):
+        if BACKEND != "github" and not small and linuxbox_may_review(builder, todays_reviews(st)) and check_model(st, oc_local_model()):
             up.add(localcfg.BOX)
-        reviewer = reviewer_for(builder, up, todays_reviews(st))
+        reviewer = reviewer_for(builder, up, None if small else todays_reviews(st))  # small: fastest first, by tie order
         note_review(st, reviewer)
     else:
         reviewer = reviewer_for(builder)
@@ -2505,7 +2540,7 @@ def review(pr, st=None):
             v = ui_guard(names, shots, sound_guard(iss, names, v), diff_text)
             v = motion_guard(diff_text, shots, v)
     blocked = blocked_reason(body)
-    body = report(v, reviewer)
+    body = report(v, reviewer) + (f"\n\nSmall PR: {FAST_TRACK}." if small else "")
     if not pr_open(pr["number"]):
         print(f"review PR #{pr['number']}: merged or closed during review")
         if pr_merged(pr["number"]) and v.get("verdict") != "pass":
@@ -2516,15 +2551,14 @@ def review(pr, st=None):
         set_status(sha, "error", f"{reviewer}: no readable verdict, will retry")
         return
     ok = v["verdict"] == "pass"
-    set_status(sha, "success" if ok else "failure", f"{reviewer}: {v['verdict']}")
+    set_status(sha, "success" if ok else "failure", f"{reviewer}: {v['verdict']}" + (f", {FAST_TRACK}" if small else ""))
     print(f"review PR #{pr['number']} ({key}): {v['verdict']} by {reviewer}")
     if CURRENT.get("st") is not None:  # GitHub projects: the pass state, saved at the end of the pass
         record_review(CURRENT["st"], key, v["verdict"], time.time(), lessons_version(), fail_kinds(v, reviewer))
     failures = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
                   "--jq", '[.comments[].body | select(startswith("**Adversarial review") and contains(": FAIL"))] | length').stdout.strip()
     if ok:
-        files = json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "files").stdout)["files"]
-        if not auto_merge_ok(files, iss["description"]):
+        if not small and not auto_merge_ok(pr_files(pr["number"]), iss["description"]):
             ask_owner(pr, f"Review passed, but PR #{pr['number']} touches risky files or its issue says not to merge, so you must merge it.")
             comment(iss["id"], f"{body}\n\nPR #{pr['number']} passed review. It touches risky files or its issue says not to merge, so @{OWNER} must merge it "
                                f"(or reply `approved`).", as_owner=False)
@@ -4600,9 +4634,8 @@ def main():
             continue
         if key and merge_due(pr, ps) and pr_open(pr["number"]):  # the PR list is from the start of the pass:
             # the arbiter may have merged it since (DR PR #700 got a second, wrong "Review passed" note)
-            files = json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "files").stdout)["files"]
             iss = issue(key)
-            if auto_merge_ok(files, iss["description"]) and not merge_paused(st, pr["headRefName"]) \
+            if passed_merge_ok(pr["number"], iss["description"], ps) and not merge_paused(st, pr["headRefName"]) \
                     and "gate:owner" not in iss.get("labels", []):  # GitHub: the owner approves these
                 merge(pr["number"], iss["id"], merge_note(pr["number"], ps), branch=pr["headRefName"])
     try:

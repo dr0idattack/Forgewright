@@ -5465,3 +5465,114 @@ class LinuxMailTests(unittest.TestCase):
 
     def test_mail_set_up_is_delivered(self):
         self.assertEqual(self.run_mail(True), (["PR #7 waits for you"], ["PR #7 waits for you"]))
+
+
+class FastTrackTests(unittest.TestCase):
+    """Owner-approved: small red-main fixes and `fast-track` issues get one quick review and merge on a pass."""
+
+    def f(self, path, n=12):
+        return {"path": path, "additions": n, "deletions": 0}
+
+    def red_st(self):
+        return {"main_red": {"issue": "PLA-9", "sha": "abc"}}
+
+    def test_twelve_line_red_main_fix_is_small(self):
+        self.assertTrue(_review.fast_track_issue({"labels": []}, "PLA-9", self.red_st()))
+        self.assertTrue(_review.small_pr([self.f("Sources/Board.swift")], "+let x = 1\n"))
+
+    def test_fast_track_label_counts_and_other_issues_do_not(self):
+        self.assertTrue(_review.fast_track_issue({"labels": ["fast-track"]}, "PLA-3", {}))
+        self.assertTrue(_review.fast_track_issue({"labels": {"nodes": [{"name": "fast-track"}]}}, "PLA-3", None))
+        self.assertFalse(_review.fast_track_issue({"labels": []}, "PLA-3", self.red_st()))
+
+    def test_twelve_line_pr_with_a_png_is_not_small(self):
+        self.assertFalse(_review.small_pr([self.f("Sources/Board.swift", 11), self.f("Art/icon.png", 1)]))
+
+    def test_risky_files_and_storekit_content_are_not_small(self):
+        for path in ["Store/Shop.storekit", "App/PurchaseView.swift", "AGENTS.md", "docs/CLAUDE.md",
+                     ".github/workflows/ci.yml", "a.svg", "b.webp", "c.heic"]:
+            self.assertFalse(_review.small_pr([self.f(path, 1)]), path)
+        self.assertFalse(_review.small_pr([self.f("App/Shop.swift")], "+import StoreKit\n"))
+
+    def test_line_count_skips_generated_and_lock_files(self):
+        self.assertFalse(_review.small_pr([self.f("Sources/Board.swift", 41)]))
+        big = [self.f(p, 500) for p in ["App.xcodeproj/project.pbxproj", "package-lock.json", "Cargo.lock",
+                                         "Package.resolved", "src/generated/api.ts"]]
+        self.assertTrue(_review.small_pr(big + [self.f("Sources/Board.swift", 40)]))
+
+    def test_owner_supplied_song_merges_after_a_pass(self):
+        files = [self.f("App/Audio/theme.m4a", 0)]
+        for desc in ["Use the owner's own song for the title.", "The owner sent this sound.", "Owner-supplied music."]:
+            self.assertTrue(_review.auto_merge_ok(files, desc), desc)
+
+    def test_factory_made_sound_still_waits_for_the_owner(self):
+        self.assertFalse(_review.auto_merge_ok([self.f("App/Audio/theme.m4a", 0)], "Make a new title sound."))
+
+    def _review(self, iss, st, files, diff="+x\n", builder="codex"):
+        pr = {"number": 7, "headRefOid": "abc1234def", "body": "b", "labels": [], "headRefName": "examplefactory/pla-9-x",
+              "mergeable": "MERGEABLE"}
+        reviewers, merged, asked = [], [], []
+
+        def sh(*a, **k):
+            if a[:3] == ("gh", "pr", "view") and "files" in a:
+                return mock.Mock(stdout=json.dumps({"files": files}), returncode=0)
+            if a[:3] == ("gh", "pr", "diff"):
+                return mock.Mock(stdout=diff, returncode=0)
+            return mock.Mock(stdout="0" if "length" in " ".join(a) else "", returncode=0)
+        iss = dict({"id": "i", "description": f"[agent={builder}] d", "title": "t"}, **iss)
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(_review, "pr_key", return_value="PLA-9"))
+            stack.enter_context(mock.patch.object(_review, "issue", return_value=iss))
+            self.statuses = stack.enter_context(mock.patch.object(_review, "set_status"))
+            stack.enter_context(mock.patch.object(_review, "owner_labeled", return_value=False))
+            stack.enter_context(mock.patch.object(_review, "pr_tree", side_effect=lambda *a: contextlib.nullcontext("/t")))
+            stack.enter_context(mock.patch.object(_review, "pre_check", return_value=[]))
+            stack.enter_context(mock.patch.object(_review.scanners, "scan", return_value={"block": [], "warn": []}))
+            stack.enter_context(mock.patch.object(_review, "prompt", return_value="PROMPT"))
+            stack.enter_context(mock.patch.object(_review, "make_previews", return_value=""))
+            stack.enter_context(mock.patch.object(_review, "screenshot_previews", return_value=""))
+            stack.enter_context(mock.patch.object(_review, "agy_ok", return_value=True))
+            stack.enter_context(mock.patch.object(_review, "codex_ok", return_value=True))
+            stack.enter_context(mock.patch.object(_review, "claude_ok", return_value=True))
+            stack.enter_context(mock.patch.object(_review, "REVIEWER_POOL", _review.REVIEWERS))
+            stack.enter_context(mock.patch.object(_review, "BACKEND", "github"))
+            stack.enter_context(mock.patch.object(_review, "acceptance_gate", return_value=[]))
+            stack.enter_context(mock.patch.object(_review, "run_reviewer", side_effect=lambda r, *a: reviewers.append(r) or "x"))
+            stack.enter_context(mock.patch.object(_review, "parse_verdict", return_value={"verdict": "pass"}))
+            stack.enter_context(mock.patch.object(_review, "sound_guard", side_effect=lambda i, n, v: v))
+            stack.enter_context(mock.patch.object(_review, "ui_guard", side_effect=lambda n, s, v, d=None: v))
+            stack.enter_context(mock.patch.object(_review, "motion_guard", side_effect=lambda d, s, v: v))
+            stack.enter_context(mock.patch.object(_review, "record_run"))
+            stack.enter_context(mock.patch.object(_review, "pr_open", return_value=True))
+            stack.enter_context(mock.patch.object(_review, "merge", side_effect=lambda *a, **k: merged.append(a[0]) or True))
+            stack.enter_context(mock.patch.object(_review, "ask_owner", side_effect=lambda p, r: asked.append(r)))
+            stack.enter_context(mock.patch.object(_review, "comment"))
+            stack.enter_context(mock.patch.object(_review, "linear"))
+            shm = stack.enter_context(mock.patch.object(_review, "sh", side_effect=sh))
+            _review.review(pr, st)
+        posted = [c.args[-1] for c in shm.call_args_list if c.args[:3] == ("gh", "pr", "comment")]
+        return reviewers, merged, asked, posted
+
+    def test_small_red_main_fix_gets_a_fast_track_review_and_merges(self):
+        # Old code: the least-used reviewer reviews, the comment has no fast-track line, and a passed PR
+        # whose issue says "do not merge" goes to the owner.
+        st = dict(self.red_st(), reviews_today={"day": time.strftime("%Y-%m-%d"), "antigravity": 9})
+        reviewers, merged, asked, posted = self._review({"description": "[agent=codex] Fix it. Do not merge."}, st,
+                                                        [self.f("Sources/Board.swift")])
+        self.assertEqual(reviewers, ["antigravity"], "fastest reviewer that is not the builder's vendor")
+        self.assertEqual((merged, asked), ([7], []))
+        self.assertIn("fast-track review", posted[0])
+        self.assertIn("fast-track review", self.statuses.call_args_list[-1].args[-1])
+
+    def test_small_pr_with_a_png_gets_the_normal_review(self):
+        st = dict(self.red_st(), reviews_today={"day": time.strftime("%Y-%m-%d"), "antigravity": 9})
+        reviewers, merged, asked, posted = self._review({}, st, [self.f("Sources/Board.swift", 11), self.f("a.png", 1)])
+        self.assertEqual(reviewers, ["claude"])
+        self.assertNotIn("fast-track review", posted[0])
+
+    def test_fast_track_pass_merges_later_once_main_is_green(self):
+        # Old code: a passed fast-track PR whose merge waited on red main went to auto_merge_ok again and stayed open.
+        files = [self.f("App/Audio/theme.m4a", 0)]
+        with mock.patch.object(_review, "pr_files", return_value=files):
+            self.assertTrue(_review.passed_merge_ok(7, "d", [{"state": "success", "description": "codex: pass, fast-track review"}]))
+            self.assertFalse(_review.passed_merge_ok(7, "d", [{"state": "success", "description": "codex: pass"}]))
