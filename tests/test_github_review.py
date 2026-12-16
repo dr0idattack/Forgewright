@@ -87,3 +87,13 @@ class FollowupDedupe(unittest.TestCase):
                               {"title": "Finish the arbiter's fix", "text": "y"},
                               {"title": "Ravager model: clean up back texture", "text": "z"}], 286)
         self.assertEqual(made, ["Finish the arbiter's fix for PR #286", "Ravager model: clean up back texture"])
+
+    def test_arbiter_fix_for_another_pr_is_not_a_duplicate(self):
+        from test_lanes import load_review
+        r = load_review("demogame")
+        made = []
+        with mock.patch.object(r, "open_issue_titles", return_value=["Finish the arbiter's fix for PR #638"]), \
+             mock.patch.object(r, "create_issue", lambda t, d, priority=None: made.append(t)):
+            r.file_followups([{"title": "Finish the arbiter's fix", "text": "y"}], 700)
+            r.file_followups([{"title": "Finish the arbiter's fix", "text": "y"}], 638)
+        self.assertEqual(made, ["Finish the arbiter's fix for PR #700"], "PR #700's fix was lost to PR #638's issue")

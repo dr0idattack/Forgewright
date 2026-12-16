@@ -3414,6 +3414,13 @@ class MergeDueTests(unittest.TestCase):
         self.assertFalse(merge_due(pr, [{"state": "failure", "description": "x"}]))
         self.assertFalse(merge_due(pr, []))
 
+    def test_merge_note_names_the_arbiter_when_it_decided(self):
+        from review import merge_note
+        self.assertEqual(merge_note(5, [{"state": "success", "description": "antigravity: pass"}]),
+                         "Review passed, so the factory merged PR #5.")
+        self.assertIn("arbiter decided", merge_note(5, [{"state": "success", "description": "arbiter: merge"}]))
+        self.assertNotIn("Review passed", merge_note(5, [{"state": "success", "description": "arbiter: merge"}]))
+
 
 class GateRerunTests(unittest.TestCase):
     def test_rerun_when_red_issue_closed(self):

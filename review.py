@@ -2158,8 +2158,11 @@ def title_words(title):
 def same_followup(title, open_titles):
     """The open issue that already covers this follow-up, or None. Demo Game 2026-12-07: three reviews in a
     row filed "view3dtest 'sparks idle before hit' fails" (#294, #300, #309), and the local lane built each one."""
-    words = title_words(title)
+    words, prs = title_words(title), set(re.findall(r"#(\d+)", title or ""))
     for other in open_titles:
+        theirs = set(re.findall(r"#(\d+)", other or ""))
+        if prs and theirs and not prs & theirs:
+            continue  # "Finish the arbiter's fix for PR #700" is not PR #638's (DR PR #700's fix was lost)
         o = title_words(other)
         if words and o and len(words & o) / len(words | o) >= 0.5:
             return other
@@ -2599,6 +2602,13 @@ def merge_due(pr, ps):
     if pr.get("mergeable") != "MERGEABLE" or not ps or ps[0]["state"] != "success":
         return False
     return not pr["isDraft"] or ps[0].get("description", "").startswith("arbiter: merge")
+
+
+def merge_note(number, ps):
+    """The note for a merge of a PR whose review was done earlier: say who decided."""
+    if ps and ps[0].get("description", "").startswith("arbiter: merge"):
+        return f"The arbiter decided to merge PR #{number} over the failed review, so the factory merged it."
+    return f"Review passed, so the factory merged PR #{number}."
 
 
 def merge(number, issue_id, note, branch=None):
@@ -4491,12 +4501,13 @@ def main():
                                          "with main. Merge origin/main into the branch, fix the conflicts, rerun the checks and push.",
                                          iss["description"]), as_owner=True)
             continue
-        if key and merge_due(pr, ps):
+        if key and merge_due(pr, ps) and pr_open(pr["number"]):  # the PR list is from the start of the pass:
+            # the arbiter may have merged it since (DR PR #700 got a second, wrong "Review passed" note)
             files = json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "files").stdout)["files"]
             iss = issue(key)
             if auto_merge_ok(files, iss["description"]) and not merge_paused(st, pr["headRefName"]) \
                     and "gate:owner" not in iss.get("labels", []):  # GitHub: the owner approves these
-                merge(pr["number"], iss["id"], f"Review passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"])
+                merge(pr["number"], iss["id"], merge_note(pr["number"], ps), branch=pr["headRefName"])
     try:
         if BACKEND != "github":  # relays wake a Cyrus session; GitHub lanes read the review on the PR
             relay_pr_comments(prs, st)
