@@ -59,6 +59,13 @@ class SimulatorOff(unittest.TestCase):
             for text in (self.r.lessons_text(), self.r.github_prompt("DR-1", "d", 5), self.r.builder_prompt("DR-1", "do it")):
                 self.assertIn("simulator is off", text)
 
+    def test_screenshots_that_need_no_simulator_still_run(self):
+        # A web lane read "do not run screenshot tests" and skipped a headless-browser screenshot the issue asked
+        # for; the reviewer then passed it. Only simulator work is off.
+        note = self.r.SIM_OFF.lower()
+        self.assertIn("headless browser", note)
+        self.assertNotIn("missing simulator tests or screenshots", note)
+
     def test_no_flag_no_note(self):
         with self.flag(False), mock.patch.object(self.r, "LESSONS_FILE", ""):
             self.assertNotIn("simulator is off", self.r.builder_prompt("DR-1", "do it"))
