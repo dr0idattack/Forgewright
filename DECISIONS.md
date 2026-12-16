@@ -644,3 +644,6 @@ A test fixture once replaced the live state file with a dict that had no "done" 
 
 ## 2026-12-16: The status page and daily mail are Forgewright's, for every project
 Owner: the factory page is Forgewright's, not only Riveting's. `FACTORY_TITLE` (default "Forgewright") names the status page and the daily mail subject. `FACTORY_NAME` stays the factory's Linear user name, and `FACTORY_PRIMARY` stays the shared-jobs project. The page lists open PRs of every repo in `FACTORY_REPORT_REPOS`, each named by its repo, and the factory log merges every lane's review log. When you add a lane, add its repo to `FACTORY_REPORT_REPOS` (the mail said "0 merged" while Jukedrops merged 7 PRs).
+
+## 2026-12-16: Real-device checks wait for the owner
+A title that asks for a check "on a real device", "on device", or starts "Device check:" is owner-held, like "Human play-test". Agents have no phone: PLA-1459 and PLA-1466 were dispatched and ended with no PR.

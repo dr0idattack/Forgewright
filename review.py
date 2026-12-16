@@ -4719,7 +4719,9 @@ def owner_held(i):
     # "Android (paused): ..." waits for the owner to lift a pause (PLA-1137).
     # A "Human play-test" needs a person on a real phone; a builder can only stop with no PR (2026-12-12).
     human = re.search(r"\bhuman play-?test", t) is not None
-    return t.endswith("(owner)") or "do not build" in t or "(paused)" in t or decide or human
+    # A check "on a real device" / "Device check: ..." needs the owner's phone: an agent has none (PLA-1459, PLA-1466).
+    device = re.search(r"\b(on|real) (a )?(real )?device\b|^(?:[a-z]+-\d+\s*[—-]\s*)?device check\b", t) is not None
+    return t.endswith("(owner)") or "do not build" in t or "(paused)" in t or decide or human or device
 
 
 PR_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")

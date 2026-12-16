@@ -1446,6 +1446,15 @@ class HealTest(unittest.TestCase):
         self.assertTrue(review.owner_held({"title": "Human playtest of level 3"}))
         self.assertFalse(review.owner_held({"title": "Add a play-test button to the debug menu"}))
 
+    def test_real_device_check_is_owner_held(self):
+        """2026-12-16: "Verify Encore on a real device" (PLA-1459) and "Device check: level song continuity"
+        (PLA-1466) went to agents, who have no phone and ended with no PR."""
+        import review
+        self.assertTrue(review.owner_held({"title": "Verify Encore on a real device"}))
+        self.assertTrue(review.owner_held({"title": "Device check: level song continuity across levels and relaunch"}))
+        self.assertTrue(review.owner_held({"title": "Check haptics on device"}))
+        self.assertFalse(review.owner_held({"title": "Fix device rotation layout on iPad"}))
+
     def test_pr_linked_in_another_repo_counts_as_a_pr(self):
         """PLA-1140 (2026-12-05): its PR was forgewright #8, not a appone PR, so the factory woke it twice."""
         import review
