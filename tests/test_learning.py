@@ -337,3 +337,13 @@ class LessonsCap(unittest.TestCase):
         self.assertLessEqual(len(body), self.r.LESSONS_MAX)
         self.assertTrue(body.splitlines()[-1].endswith("x" * 80))
         self.assertTrue(any("over the" in str(c) for c in pr.call_args_list))
+
+
+class FolderRules(unittest.TestCase):
+    """Layered context (owner 2026-12-15): reviewers read the AGENTS.md of each changed folder, not only the root."""
+    def test_reviewer_prompts_name_folder_rules(self):
+        r = load_review("demogame")
+        with mock.patch.object(r, "LESSONS_FILE", ""):
+            for text in (r.github_prompt("DR-1", "desc", 5, "body", "title"), r.prompt("DR-1", "desc", 5)):
+                self.assertIn(r.FOLDER_RULES, text)
+

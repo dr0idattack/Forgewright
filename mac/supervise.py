@@ -67,11 +67,14 @@ from its failures too). Make the factory better at its next issues:
    Skip one-off bugs. A lesson that also fits other lanes goes into their lessons files too (one commit per repo,
    docs only); a lesson about the factory itself (stuck sessions, routing, permissions) goes into code (step 4).
 3. Update {lessons}: one short line per lesson with the guard and the PR numbers as evidence. Merge duplicates,
-   drop lessons not seen in 30 days or now enforced by a test or a factory check. Keep the planner and builder sections together under 2,000 characters (agents see no more).
+   drop lessons not seen in 30 days or now enforced by a test or a factory check. A lesson about one folder goes to that
+   folder's AGENTS.md (with a CLAUDE.md that holds `@AGENTS.md`), not to {lessons}; keep each folder file under 1,500 characters.
+   In an Xcode app source folder, add a new folder file only when project.yml already excludes **/AGENTS.md and **/CLAUDE.md
+   (else they ship as app resources). Never edit the root AGENTS.md or CLAUDE.md. A lesson that a test or lint check can enforce becomes that check instead. Keep the planner and builder sections together under 2,000 characters (agents see no more).
    Sections: ## For planners, ## For builders, ## For reviewers.
 4. When code enforces a lesson better than words, patch forgewright (~/dev/forgewright) with a failing test first,
    push, and `git -C ~/.cyrus/factory pull --ff-only`. Forgewright is a public repo: commit there only as the noreply identity in its git config (git -c user.name=dr0idattack -c user.email=14115150+dr0idattack@users.noreply.github.com if none is set; never borrow another repo's identity), and never put a private name (project, repo, host, person) or an email in its code, tests or commit text.
-5. Commit only lessons files (docs only) to main of {owner}/{repo} and of any other lane you shared a lesson with, and push. No change, no commit.
+5. Commit only lessons files and folder AGENTS.md/CLAUDE.md files (docs only) to main of {owner}/{repo} and of any other lane you shared a lesson with, and push. No change, no commit.
 Report in 2-4 lines: the fail rate, the red mains and stuck builders, the new or changed lessons and what you enforced in code."""
 
 

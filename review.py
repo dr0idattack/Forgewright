@@ -1856,6 +1856,10 @@ def set_status(sha, state, text):
 REVIEW_NOTES = projectcfg.get("review_notes", "", local=False)  # project rules the reviewer must check (GitHub projects)
 
 
+FOLDER_RULES = ("Also read the AGENTS.md in each folder that holds a changed file, and in its parent folders: "
+                "area rules live there (owner 2026-12-15).")
+
+
 def github_prompt(key, desc, number, body="", title=""):
     """The adversarial review for a GitHub project: no Appone art, sound or iPhone rules."""
     notes = f"\nProject rules to check hard:\n{REVIEW_NOTES.strip()}\n" if REVIEW_NOTES.strip() else ""
@@ -1878,6 +1882,7 @@ The PR body (the author's report):
 
 The repository is checked out at the PR head in the current folder. Get the change with
 `git diff origin/main...HEAD`. Read AGENTS.md for the project rules and follow its forbidden list.
+{FOLDER_RULES}
 {notes}
 Check: every acceptance criterion and every command in the spec's Acceptance section (met or not, with evidence
 from the diff or files; the PR body's "Acceptance (run by the factory ...)" section is real output the factory
@@ -1915,6 +1920,7 @@ The PR body (the author's report):
 
 The repository is checked out at the PR head in the current folder. Get the change with
 `git diff origin/main...HEAD`. Read AGENTS.md for the project rules.
+{FOLDER_RULES}
 {lessons_text(("reviewer",), "Lessons from earlier reviews in this project. Check each one that fits this PR, and do "
                              "not repeat a finding that a lesson calls a false positive.")}
 Check: every acceptance criterion (met or not, with evidence from the diff or files);
