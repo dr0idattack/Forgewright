@@ -629,3 +629,6 @@ Owner chose layers over a database. Layer 1: root rules + role lessons (capped).
 
 ## 2026-12-15: A hung side-lane job is stopped with its whole process group
 The heal killed only the top process of a hung Antigravity job; a child (`head -n 10`) lived on for 4 hours and kept the issue "live", so its next PR waited 50 minutes for review. `stop_job` now kills the job's process group, then any process whose cwd is still in the job's worktree.
+
+## 2026-12-15: Builders run the free scanners in pr_lint
+pr_lint.py now runs the same scanners as the review (gitleaks, semgrep, swiftlint, ruff, shellcheck, detekt, gdlint) on the changed files. A secret fails the lint; other findings on changed lines print as notes for the builder to fix or explain. Builders already run pr_lint before they push, so mechanical findings get fixed before review, with no extra agent.

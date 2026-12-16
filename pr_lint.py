@@ -235,8 +235,15 @@ def main(argv=None):
     sha, files, diff, mergeable, images, sources = collect_local()
     body = pr_body(args.pr, args.repo) if args.pr and args.repo else None
     findings = lint(body, sha, files, diff, mergeable, images, sources, strict_swift_gate(), has_android_gate())
+    import scanners  # the same free scanners the review runs, so the builder fixes their findings first (2026-12-15)
+    found = scanners.scan(".", [f for f in files if os.path.isfile(f)], diff)
+    findings += found["block"]
     for f in findings:
         print(f"- {f}")
+    if found["warn"]:
+        print("Scanner notes on your changed lines. Fix each real one; say in the PR body why you keep any other:")
+        for w in found["warn"][:40]:
+            print(f"  - {w}")
     return 1 if findings else 0
 
 
