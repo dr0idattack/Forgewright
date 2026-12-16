@@ -42,6 +42,7 @@ _real_linear = _review.linear  # LinearRetry5xxTests calls it with urlopen mocke
 _real_mail = _review.mail  # LinuxMailTests calls it with its parts mocked
 _review.mail = _review.linear = _review.comment = _no_side_effects
 _review.sh = _local_sh
+_review.STATE = os.path.join(tempfile.mkdtemp(), "state.json")  # never the live state file
 
 
 def _model_down(*a, **k):
@@ -5582,3 +5583,12 @@ class FastTrackTests(unittest.TestCase):
         with mock.patch.object(_review, "pr_files", return_value=files):
             self.assertTrue(_review.passed_merge_ok(7, "d", [{"state": "success", "description": "codex: pass, fast-track review"}]))
             self.assertFalse(_review.passed_merge_ok(7, "d", [{"state": "success", "description": "codex: pass"}]))
+
+
+class LiveStateGuardTests(unittest.TestCase):
+    """A fast-track review test wrote its fixture (red main PLA-9 at sha abc) into the live state file,
+    and the supervisor saw a red main that did not exist."""
+
+    def test_unit_tests_never_point_at_the_live_state_file(self):
+        self.assertTrue(os.path.realpath(_review.STATE).startswith(os.path.realpath(tempfile.gettempdir())),
+                        _review.STATE)
