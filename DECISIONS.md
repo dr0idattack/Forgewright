@@ -656,3 +656,6 @@ Each lane probes OpenCode models in its own `state*.json`. The page read only Ri
 
 ## 2026-12-16: A free OpenCode model stands in for Kimi
 Owner asked to use the free OpenCode models while Kimi is out of OpenCode Go quota (until early January). `TIERS["opencode"]["free"]` is `opencode/deepseek-v4.1-flash-free`. OpenCode work goes to Kimi, then the free model, then the local model (easy work only), then Claude. Art and hard work still never go to OpenCode. The free tier limit is account-wide: when it hits, the probe marks the model down and work moves on.
+
+## 2026-12-16: Owner approval merges a PR that waits for the owner
+On Linear, an owner approval of a PR with `needs-owner` and a failed review now merges it, like on GitHub. Before, the factory waited for a review pass that never came (boxcart #234 sat two hours). A failed review in an open fix round still waits for the next review.
