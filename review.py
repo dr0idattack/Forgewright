@@ -1408,7 +1408,7 @@ def auto_merge_ok(files, desc=""):
     return not any(RISK.match(f["path"]) for f in files) \
         and only_scripts_changed \
         and not any(new_creature_art(f) for f in files) \
-        and not OWNER_MERGES.search(desc or "")
+        and not OWNER_MERGES.search((desc or "").split(f"## {PLAN_MARK}")[0])  # the step plan's "Do not merge." is for the builder
 
 
 def new_creature_art(f):

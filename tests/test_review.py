@@ -2695,6 +2695,13 @@ class AutoMergeTests(unittest.TestCase):
         from review import auto_merge_ok
         self.assertFalse(auto_merge_ok([self.f("Appone/Feel.swift"), self.f("Appone/Audio/hit-enemyCargoOx-0.caf")]))
 
+    def test_step_plan_do_not_merge_does_not_hold_the_merge(self):
+        """A step plan for a local model says "Do not merge." to the builder; that is no owner hold (Dec 16)."""
+        from review import auto_merge_ok, with_local_plan
+        desc = with_local_plan("Rerun the solver tests.", "brainiac/model", "7. Open the PR. Do not merge.")
+        self.assertTrue(auto_merge_ok([self.f("docs/testing/critical-paths.md")], desc))
+        self.assertFalse(auto_merge_ok([self.f("docs/a.md")], "Do not merge.\n\n" + desc))
+
     def test_owner_look_before_merge_holds_the_merge(self):
         from review import auto_merge_ok  # PR #506 merged although its issue said to show the owner first
         for desc in ["Show the owner a screenshot before merge.", "Owner: please look before merge.",
