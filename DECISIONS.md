@@ -632,3 +632,6 @@ The heal killed only the top process of a hung Antigravity job; a child (`head -
 
 ## 2026-12-15: Builders run the free scanners in pr_lint
 pr_lint.py now runs the same scanners as the review (gitleaks, semgrep, swiftlint, ruff, shellcheck, detekt, gdlint) on the changed files. A secret fails the lint; other findings on changed lines print as notes for the builder to fix or explain. Builders already run pr_lint before they push, so mechanical findings get fixed before review, with no extra agent.
+
+## 2026-12-15: Small PRs get a fast-track review
+A red-main fix PR, or a PR whose issue has the `fast-track` label, is small when it changes 40 lines or fewer (generated and lock files not counted) and touches no image, purchase code, AGENTS.md/CLAUDE.md or workflow. A small PR gets one review by the first reviewer that is up (not the builder's vendor) and merges on a pass, with no `needs-owner`. An issue that says "do not merge" still goes to the owner. An issue that says the owner sent the song or sound skips the audio `needs-owner` step after a normal pass; factory-made sounds still wait for the owner.

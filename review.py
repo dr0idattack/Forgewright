@@ -2493,7 +2493,7 @@ def review(pr, st=None):
     sha = pr["headRefOid"]
     iss = issue(key)
     builder = builder_for(iss["description"])
-    small = fast_track_issue(iss, key, st) and small_pr(pr_files(pr["number"]),  # one quick review, then merge
+    small = fast_track_issue(iss, key, st) and not OWNER_MERGES.search(iss["description"] or "") and small_pr(pr_files(pr["number"]),  # one quick review, then merge
                                                         sh("gh", "pr", "diff", str(pr["number"]), "--repo", REPO).stdout)
     if st is not None:
         up = {r for r, ok in (("antigravity", agy_ok), ("codex", codex_ok), ("claude", claude_ok)) if r in REVIEWER_POOL and ok(st)}

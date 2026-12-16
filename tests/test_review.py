@@ -5554,15 +5554,21 @@ class FastTrackTests(unittest.TestCase):
         return reviewers, merged, asked, posted
 
     def test_small_red_main_fix_gets_a_fast_track_review_and_merges(self):
-        # Old code: the least-used reviewer reviews, the comment has no fast-track line, and a passed PR
-        # whose issue says "do not merge" goes to the owner.
+        # Old code: the least-used reviewer reviews and the comment has no fast-track line.
         st = dict(self.red_st(), reviews_today={"day": time.strftime("%Y-%m-%d"), "antigravity": 9})
-        reviewers, merged, asked, posted = self._review({"description": "[agent=codex] Fix it. Do not merge."}, st,
+        reviewers, merged, asked, posted = self._review({"description": "[agent=codex] Fix it."}, st,
                                                         [self.f("Sources/Board.swift")])
         self.assertEqual(reviewers, ["antigravity"], "fastest reviewer that is not the builder's vendor")
         self.assertEqual((merged, asked), ([7], []))
         self.assertIn("fast-track review", posted[0])
         self.assertIn("fast-track review", self.statuses.call_args_list[-1].args[-1])
+
+    def test_small_pr_whose_issue_says_do_not_merge_still_goes_to_the_owner(self):
+        st = dict(self.red_st(), reviews_today={"day": time.strftime("%Y-%m-%d"), "antigravity": 9})
+        reviewers, merged, asked, posted = self._review({"description": "[agent=codex] Fix it. Do not merge."}, st,
+                                                        [self.f("Sources/Board.swift")])
+        self.assertEqual(merged, [])
+        self.assertNotIn("fast-track review", posted[0])
 
     def test_small_pr_with_a_png_gets_the_normal_review(self):
         st = dict(self.red_st(), reviews_today={"day": time.strftime("%Y-%m-%d"), "antigravity": 9})
