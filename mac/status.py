@@ -217,6 +217,19 @@ def model_states(st, now, models):
     return out
 
 
+def lane_model_health(lanes):
+    """Model health from every lane's state: per model, the lane with the newest probe decides."""
+    down, probed = {}, {}
+    for st in lanes:
+        for m, t in (st.get("model_probed") or {}).items():
+            if t > probed.get(m, -1):
+                probed[m] = t
+                down.pop(m, None)
+                if m in (st.get("model_down") or {}):
+                    down[m] = st["model_down"][m]
+    return {"model_down": down, "model_probed": probed}
+
+
 def agy_queue(st, now):
     """Queue text for Antigravity: the outage end while the factory waits for a quota reset, else the job."""
     if st.get("agy_down_until", 0) > now:
@@ -654,7 +667,13 @@ def page():
     sims = len(re.findall(r"xcodebuild.* test", ps))
     working = len(rows) + len(busy)
     agy = agy_queue(st, now).split(": ", 1)[-1]
-    states = dict(model_states(st, now, models))
+    lanes = []
+    for f in sorted(FACTORY.glob("state*.json")):
+        try:
+            lanes.append(json.loads(f.read_text()))
+        except (OSError, ValueError):
+            pass
+    states = dict(model_states(lane_model_health(lanes), now, models))
     oc = " · ".join(f"{m.split('/')[-1]} {t}" for m, t in states.items())
     oc_up = any(t == "ok" for t in states.values())
     pills = "".join(service_pill(n, stt) for n, stt, _ in services())

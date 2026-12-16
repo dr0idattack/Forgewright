@@ -553,3 +553,16 @@ class AllLanesTests(unittest.TestCase):
         (d / "review-jukedrops.log").write_text("12-16 07:05:00 juke line\n")
         got = status.lane_log(d, 10)
         self.assertEqual(got, ["12-16 07:05:00 jukedrops: juke line", "12-16 07:00:00 riveting line"])
+
+
+class LaneModelHealthTest(unittest.TestCase):
+    def test_newest_probe_from_any_lane_decides(self):
+        from status import lane_model_health
+        riveting = {}
+        jukedrops = {"model_down": {"k": 900}, "model_probed": {"k": 500, "b": 700}}
+        songed = {"model_down": {"b": 400}, "model_probed": {"b": 300, "k": 100}}
+        st = lane_model_health([riveting, jukedrops, songed])
+        rows = dict(model_states(st, 800, ["k", "b", "never"]))
+        self.assertTrue(rows["k"].startswith("down until "))
+        self.assertEqual(rows["b"], "ok")
+        self.assertEqual(rows["never"], "not checked")
