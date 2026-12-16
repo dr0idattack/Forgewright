@@ -238,3 +238,16 @@ class RetroImportTests(unittest.TestCase):
             ghstatus = importlib.import_module("ghstatus")
             sys.modules.pop("ghstatus", None)
         self.assertTrue(callable(ghstatus.trend_line))
+
+
+class SupervisorDirTests(unittest.TestCase):
+    """Owner 2026-12-16: the supervisor works from the factory folder, not from the app repo."""
+
+    def test_supervisor_dir_setting_picks_the_work_folder(self):
+        import supervise
+        self.assertEqual(supervise.workdir({"FACTORY_SUPERVISOR_DIR": "~/dev/Forgewright"}.get),
+                         os.path.expanduser("~/dev/Forgewright"))
+
+    def test_without_the_setting_it_is_the_app_repo(self):
+        import supervise, localcfg
+        self.assertEqual(supervise.workdir({}.get), os.path.expanduser(f"~/dev/{localcfg.APP.lower()}"))
