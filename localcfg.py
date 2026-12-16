@@ -33,6 +33,7 @@ PRIMARY = get("FACTORY_PRIMARY", "Appone")  # the primary project: it alone runs
 APP = get("FACTORY_APP", "Appone")  # the primary app's Xcode name: APP.xcodeproj, APP/ sources, ~/.cyrus/repos/<app>
 BOT = get("FACTORY_BOT_LOGIN", "examplefactory")  # the factory's tracker handle (@BOT) and branch prefix (BOT/)
 NAME = get("FACTORY_NAME", "Example Factory")  # display name; also the factory's Linear user name
+TITLE = get("FACTORY_TITLE", "Forgewright")  # owner-facing title of the status page and daily mail; covers every project
 BOX = get("FACTORY_LOCAL_BOX", "linuxbox")  # the local-model host: model id BOX/BOX-model, reviewer and label name
 TMP_PREFIXES = tuple(p for p in get("FACTORY_TMP_PREFIXES", "appone,apptwo,appfive").split(",") if p)  # agent /tmp dirs
 LINEAR_WORKSPACE = get("FACTORY_LINEAR_WORKSPACE", "example")  # the Linear workspace slug in issue links

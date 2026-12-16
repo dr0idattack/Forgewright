@@ -641,3 +641,6 @@ After an Xcode update the Metal Toolchain can be gone, and the gate fails with "
 
 ## 2026-12-15: load_state fills in "since" and "done"
 A test fixture once replaced the live state file with a dict that had no "done" or "since". Every linear step then failed with KeyError 'done', and the factory dispatched no work for about an hour. `load_state` now sets both keys if they are missing. PR #23 stops tests from writing the live state file; this change makes a damaged state file degrade instead of stopping the lane.
+
+## 2026-12-16: The status page and daily mail are Forgewright's, for every project
+Owner: the factory page is Forgewright's, not only Riveting's. `FACTORY_TITLE` (default "Forgewright") names the status page and the daily mail subject. `FACTORY_NAME` stays the factory's Linear user name, and `FACTORY_PRIMARY` stays the shared-jobs project. The page lists open PRs of every repo in `FACTORY_REPORT_REPOS`, each named by its repo, and the factory log merges every lane's review log. When you add a lane, add its repo to `FACTORY_REPORT_REPOS` (the mail said "0 merged" while Jukedrops merged 7 PRs).

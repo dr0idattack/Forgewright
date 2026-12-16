@@ -23,7 +23,7 @@ STATUS_URL = projectcfg.get("dashboard_url", "", local=False) or ("http://127.0.
 
 
 def build_report(day, merged, owner, working, nightly, phone="", spend=(), status=None):
-    subject = f"{localcfg.PRIMARY} factory, {day}: {len(merged)} merged" + (f", {len(owner)} needs you" if owner else "")
+    subject = f"{localcfg.TITLE}, {day}: {len(merged)} merged" + (f", {len(owner)} needs you" if owner else "")
     out = [f"Built and merged in the last 24 hours ({len(merged)}):"]
     out += [f"- #{p['number']} {p['title']} (+{p['additions']}/-{p['deletions']})\n  {p['url']}" for p in merged] \
         or ["- Nothing merged."]

@@ -10,6 +10,7 @@ import localcfg  # noqa: E402
 from localcfg import get  # noqa: E402
 
 REPO = get("FACTORY_REPO", "owner/repo")
+REPOS = [r for r in get("FACTORY_REPORT_REPOS", REPO).split(",") if r]  # every project the page covers
 
 HOME = Path.home() / ".cyrus"
 FACTORY = HOME / "factory"
@@ -181,19 +182,21 @@ def pr_line(pr, status):
     return f"#{pr['number']} {pr['title']}  [{labels}] {pr['mergeable']}{draft} \u00b7 review: {status or 'none'}"
 
 
-def pr_status(sha):
+def pr_status(sha, repo=None):
     """'state description' of the newest factory review commit status on sha, or ''."""
     from review import STATUS
     jq = f'(map(select(.context=="{STATUS}"))|first) // empty | "\\(.state) \\(.description)"'
-    return run("gh", "api", f"repos/{REPO}/commits/{sha}/statuses", "--jq", jq).strip()
+    return run("gh", "api", f"repos/{repo or REPO}/commits/{sha}/statuses", "--jq", jq).strip()
 
 
 def prs():
     if time.time() - _prs["at"] > 60:
-        out = run("gh", "pr", "list", "-R", REPO, "--json",
-                  "number,title,labels,mergeable,isDraft,headRefOid")
+        out, found = "", []
         try:
-            _prs["list"] = [(pr, pr_status(pr["headRefOid"])) for pr in json.loads(out)]
+            for repo in REPOS:
+                out = run("gh", "pr", "list", "-R", repo, "--json", "number,title,labels,mergeable,isDraft,headRefOid")
+                found += [({**pr, "repo": repo}, pr_status(pr["headRefOid"], repo)) for pr in json.loads(out)]
+            _prs["list"] = found
             _prs["text"] = "\n".join(pr_line(pr, status) for pr, status in _prs["list"])
             _prs["err"] = ""
         except (ValueError, KeyError, TypeError):  # never show an old list as current
@@ -493,6 +496,16 @@ def first_pass(lines, model):
 BUILDERS = ("claude", "codex", "antigravity", "opencode")  # Grok retired 2026-12-01
 
 
+def lane_log(folder, n):
+    """The newest n stamped lines of every lane's review log, newest first; a side lane's lines name it."""
+    stamp = re.compile(r"^\d\d-\d\d \d\d:\d\d:\d\d ")
+    out = []
+    for f in sorted(folder.glob("review*.log")):
+        lane = f.stem[len("review-"):] if f.stem.startswith("review-") else ""
+        out += [l[:15] + (f"{lane}: " if lane else "") + l[15:] for l in log_lines(f, 8000)[-n:] if stamp.match(l)]
+    return sorted(out, reverse=True)[:n]
+
+
 def dispatch_log(folder):
     """Review log lines from every factory instance (review.log, review-appfive.log, ...)."""
     return [l for f in sorted(folder.glob("review*.log")) for l in log_lines(f, 2_000_000)]
@@ -719,16 +732,16 @@ def page():
         project = '<div class="empty">Loading project stats…</div>'
     chips = lambda pr: "".join(f'<span class=chip>{e(l["name"])}</span>' for l in pr.get("labels", []))
     pr_rows = "".join(
-        f'<tr><td class=m><a href="https://github.com/{REPO}/pull/{pr["number"]}">#{pr["number"]}</a></td>'
-        f'<td>{e(pr["title"])}{" <span class=tag>draft</span>" if pr.get("isDraft") else ""}</td>'
+        f'<tr><td class=m><a href="https://github.com/{pr.get("repo", REPO)}/pull/{pr["number"]}">#{pr["number"]}</a></td>'
+        f'<td>{e(pr.get("repo", REPO).split("/")[-1])}: {e(pr["title"])}{" <span class=tag>draft</span>" if pr.get("isDraft") else ""}</td>'
         f'<td>{chips(pr)}</td>'
         f'<td class=sec>{e(status or "not reviewed")}</td></tr>' for pr, status in pr_list)
     pr_html = (f'<div class="empty">Cannot read open PRs: {e(_prs["err"][:200])}</div>' if _prs["err"]
                else f"<table>{pr_rows}</table>" if pr_rows else '<div class="empty">No open PRs</div>')
 
     return f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<meta http-equiv=refresh content=5><title>{html.escape(localcfg.NAME)}</title>{STYLE}
-<header><h1>{html.escape(localcfg.NAME)}</h1>{pills}<a class="pill" href="/tests">model tests</a><span class="clock">{time.strftime('%H:%M:%S')}</span></header>
+<meta http-equiv=refresh content=5><title>{html.escape(localcfg.TITLE)}</title>{STYLE}
+<header><h1>{html.escape(localcfg.TITLE)}</h1>{pills}<a class="pill" href="/tests">model tests</a><span class="clock">{time.strftime('%H:%M:%S')}</span></header>
 <main>
 <section class="tiles">{tiles}</section>
 {tests_heading(runs)}{tests_html}
@@ -737,7 +750,7 @@ def page():
 <h2>Builders</h2><section class="card builders">{builders}</section>
 <section class="card"><h3>Open PRs <span><a href="https://github.com/{REPO}/pulls?q=is%3Aopen+label%3Aneeds-owner">waiting for you &rarr;</a></span></h3>{pr_html}</section>
 <section class="card"><h3>Supervisor <span>woken only for new problems · newest first</span></h3><pre class="log">{e(chr(10).join(supervisor_entries(log_lines(FACTORY / 'supervise.log', 20000))) or "Nothing stuck yet.")}</pre></section>
-<section class="card"><h3>Factory log <span>newest first</span></h3><pre class="log">{e(chr(10).join(l for l in reversed(log_lines(FACTORY / 'review.log', 8000)[-40:]) if l.strip() not in ("true", "false", "")))}</pre></section>
+<section class="card"><h3>Factory log <span>newest first</span></h3><pre class="log">{e(chr(10).join(lane_log(FACTORY, 40)))}</pre></section>
 </main>"""
 
 
