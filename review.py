@@ -3460,6 +3460,26 @@ def agy_elsewhere(pgrep_out, own):
     return any(p.strip() and int(p) != own for p in pgrep_out.splitlines())
 
 
+def stop_job(pid, tree, lsof_text=None, killpg=os.killpg, kill=os.kill):
+    """Stop a hung side-lane job: its whole process group, then any process left with its cwd in the job's tree.
+    A lone `head -n 10` child kept an issue live for 4 hours after the top process was killed (2026-12-13)."""
+    try:
+        killpg(pid, signal.SIGTERM)  # the job starts in its own session, so its pid is the group id
+    except OSError:
+        pass
+    if lsof_text is None:
+        lsof_text = sh("lsof", "-a", "-d", "cwd", "-Fpcn").stdout
+    p = None
+    for line in lsof_text.splitlines():
+        if line.startswith("p"):
+            p = int(line[1:])
+        elif line.startswith("n") and p not in (None, pid) and (line[1:] == tree or line[1:].startswith(tree + "/")):
+            try:
+                kill(p, signal.SIGTERM)
+            except OSError:
+                pass
+
+
 def run_side(lane, issues, st, prs):
     """One job at a time per side lane (Antigravity, Grok): new work opens a PR; a failed review gets a fix round
     on the same branch."""
@@ -3476,8 +3496,7 @@ def run_side(lane, issues, st, prs):
         if subprocess.run(["kill", "-0", str(job["pid"])], capture_output=True).returncode == 0:
             if not agy_hung(agy_last_change(job), time.time()):
                 return  # still running
-            subprocess.run(["pkill", "-P", str(job["pid"])], capture_output=True)  # its tail -f children
-            subprocess.run(["kill", str(job["pid"])], capture_output=True)
+            stop_job(job["pid"], job["tree"])
             print(f"heal: stopped hung {NAME} job on {job['key']}")
             time.sleep(5)
         tree, key, iid = job["tree"], job["key"], job["issue"]

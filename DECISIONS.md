@@ -614,3 +614,6 @@ Two lanes' planner lessons were over the 2,000-char cap and were cut mid-line wi
 
 ## 2026-12-15: Layered agent context
 Owner chose layers over a database. Layer 1: root rules + role lessons (capped). Layer 2: AGENTS.md per folder, with a CLAUDE.md that imports it; agents read it when they touch the folder, and reviewers are told to read it for each changed folder. Layer 3: skills for long how-tos. The retro files a one-folder lesson in that folder's AGENTS.md, and turns a lesson into a check when it can.
+
+## 2026-12-15: A hung side-lane job is stopped with its whole process group
+The heal killed only the top process of a hung Antigravity job; a child (`head -n 10`) lived on for 4 hours and kept the issue "live", so its next PR waited 50 minutes for review. `stop_job` now kills the job's process group, then any process whose cwd is still in the job's worktree.
