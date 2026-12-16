@@ -2965,9 +2965,11 @@ def lessons_text(roles=LESSONS_FOR, intro=PLAN_INTRO):
     return sim_off_note() + project_lessons(roles, intro)
 
 
-SIM_OFF = ("The simulator is off on this host (owner: code now, test later). Do not run simulator, UI or screenshot "
-           "tests, and do not wait for them. Run only tests that need no simulator, such as package tests. Write "
-           "\"Not run: simulator off\" for the rest. Reviewers: do not fail a PR for missing simulator tests or screenshots.")
+SIM_OFF = ("The simulator is off on this host (owner: code now, test later). Do not run simulator, UI or simulator "
+           "screenshot tests, and do not wait for them. Run only tests that need no simulator, such as package tests. "
+           "Screenshots that need no simulator (headless browser, Mac app) still run. Write "
+           "\"Not run: simulator off\" for the rest. Reviewers: do not fail a PR for missing simulator tests or "
+           "simulator screenshots.")
 
 
 def sim_off_note():
