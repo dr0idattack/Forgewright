@@ -1408,7 +1408,7 @@ def auto_merge_ok(files, desc=""):
     return not any(RISK.match(f["path"]) for f in files) \
         and only_scripts_changed \
         and not any(new_creature_art(f) for f in files) \
-        and not OWNER_MERGES.search(desc or "")
+        and not OWNER_MERGES.search((desc or "").split(f"## {PLAN_MARK}")[0])  # the step plan's "Do not merge." is for the builder
 
 
 def new_creature_art(f):
@@ -2735,9 +2735,12 @@ def merge(number, issue_id, note, branch=None):
 
 def load_state():
     try:
-        return json.load(open(STATE))
+        st = json.load(open(STATE))
     except (OSError, ValueError):
-        return {"since": "2026-11-09T02:45:00Z", "done": []}
+        st = {}
+    st.setdefault("since", "2026-11-09T02:45:00Z")  # a state file without these stops every linear step
+    st.setdefault("done", [])
+    return st
 
 
 ARCHIVE_AFTER = 3 * 86400  # Linear Free counts only unarchived issues (250 cap)
