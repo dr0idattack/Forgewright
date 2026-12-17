@@ -5376,6 +5376,10 @@ def heal_prs(st, prs, issues, live, now):
     crashed_keys = {k for _, k in opencode_crashes(cyrus_log, now, window=6 * 3600)} | restart_kills(cyrus_log, now) | errored_sessions(cyrus_log, now)
     for pr in prs:
         key = pr_key(pr)
+        # A queued fix can start long after the failed review. Let the lane publish its result first.
+        if BACKEND == "github" and key and any((st.get(lane["job"]) or {}).get("key") == key
+                                               for lane in SIDE_LANES.values()):
+            continue
         ps = statuses(pr["headRefOid"])
         if ready_due(pr, bool(ps), commit_age(pr, now), st.setdefault("readied", []), session_running(live, key or "")):
             st["readied"].append(pr["headRefOid"])

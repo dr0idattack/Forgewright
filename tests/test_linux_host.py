@@ -215,3 +215,18 @@ class AgyBuildLane(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ActiveFix(unittest.TestCase):
+    def test_healing_leaves_active_fix_to_builder(self):
+        r = load_review("demogame")
+        pr = {"headRefOid": "abc"}
+        with mock.patch.object(r, "pr_key", return_value="T-1"), \
+             mock.patch.object(r, "read_cyrus_log", return_value=""), \
+             mock.patch.object(r, "statuses", return_value=[]) as statuses, \
+             mock.patch.object(r, "commit_age", return_value=0), \
+             mock.patch.object(r, "ready_due", return_value=False):
+            r.heal_prs({"cl": {"key": "T-1"}}, [pr], [], set(), 10000)
+            statuses.assert_not_called()
+            r.heal_prs({}, [pr], [], set(), 10000)
+            statuses.assert_called_once_with("abc")
