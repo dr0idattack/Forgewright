@@ -663,3 +663,6 @@ On Linear, an owner approval of a PR with `needs-owner` and a failed review now 
 ## 2026-12-16: free OpenCode model is Muse Ember 1.1
 
 The owner asked to try Muse Ember 1.1 or HY4 on OpenCode. OpenCode Go is out of monthly quota, so the Go versions of both fail. `TIERS["opencode"]["free"]` is now `opencode/muse-ember-1.1-free`, in place of DeepSeek flash. `opencode/hy4-flash-free` also answers and is the next pick if Muse Ember does poorly. When Go quota returns (early January), try `opencode-go/muse-ember-1.1` and `opencode-go/hy4` against Kimi.
+
+## 2026-12-16: audio the owner already approved merges after a pass
+An issue that says "the owner already approved" its audio now merges after a passed review, like "owner-supplied" audio. Before, a song the owner had approved still waited for the owner (PR #246 sat 40 min).
