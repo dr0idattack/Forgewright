@@ -4487,8 +4487,10 @@ def pr_comment_rows(number):
 
 def is_builder_evidence(body):
     """A builder's evidence comment that lacks the factory mark: an upload plus the head SHA it was made at.
-    Builders post as the owner login; relayed, such a comment only wakes the builder again (appthree #69, four times)."""
-    return "/user-attachments/assets/" in body and bool(re.search(r"\bhead `?[0-9a-f]{7,40}\b", body, re.I))
+    Builders post as the owner login; relayed, such a comment only wakes the builder again (appthree #69, four times).
+    Three or more code spans with an upload also count: the owner speaks plain words, a builder report names code."""
+    return "/user-attachments/assets/" in body and bool(re.search(r"\bhead `?[0-9a-f]{7,40}\b", body, re.I)
+                                                        or len(re.findall(r"`[^`\n]+`", body)) >= 3)
 
 
 def is_owner_comment(row):
