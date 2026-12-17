@@ -5581,7 +5581,8 @@ class FastTrackTests(unittest.TestCase):
 
     def test_owner_supplied_song_merges_after_a_pass(self):
         files = [self.f("App/Audio/theme.m4a", 0)]
-        for desc in ["Use the owner's own song for the title.", "The owner sent this sound.", "Owner-supplied music."]:
+        for desc in ["Use the owner's own song for the title.", "The owner sent this sound.", "Owner-supplied music.",
+                     "The owner already approved the song. No recording is needed."]:
             self.assertTrue(_review.auto_merge_ok(files, desc), desc)
 
     def test_factory_made_sound_still_waits_for_the_owner(self):

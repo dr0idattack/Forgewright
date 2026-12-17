@@ -1376,7 +1376,7 @@ OWNER_MERGES = re.compile(r"\bdo not merge\b|\bwaits? for the owner to merge\b|\
                           r"|\bowner\b[^.\n]*\bbefore merg", re.I)  # PR #506 look, PR #526 playtest: any owner step first
 
 
-OWNER_AUDIO = re.compile(r"\bowner(?:'s own|[- ]supplied| sent)\b", re.I)  # the owner already heard it
+OWNER_AUDIO = re.compile(r"\bowner(?:'s own|[- ]supplied| sent| already approved)\b", re.I)  # the owner already heard it
 SMALL_LINES = 40
 GENERATED = re.compile(r"(?:^|/)(?:generated/|package-lock\.json$|Package\.resolved$|[^/]*\.(?:lock|pbxproj)$)")
 NOT_SMALL = re.compile(r"\.(?:png|jpe?g|gif|webp|heic|svg)$|(?:^|/)(?:AGENTS|CLAUDE)\.md$|^\.github/workflows/", re.I)
