@@ -1,4 +1,6 @@
+import glob
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -64,6 +66,44 @@ class ReviewConstantsTests(unittest.TestCase):
         self.assertEqual(c[:4], ["demogame", "github", "linux", os.path.expanduser("~/.forgewright/demogame/repo")])
         self.assertEqual(c[6:9], [f"{h}/review-demogame.lock", f"{h}/review-worktrees", f"{h}/state-demogame.json"])
         self.assertTrue(c[10].startswith("Run the checks in the issue's Accepta"))
+
+
+class KnownKeysTests(unittest.TestCase):
+    READS = re.compile(r"""projectcfg\.(?:get|flag|path)\(\s*["']([a-z_0-9]+)["']|\bget\(\s*["']([a-z_0-9]+)["']""")
+    CFG = re.compile(r"""\bcfg\.get\(\s*["']([a-z_0-9]+)["']|\bcfg\[["']([a-z_0-9]+)["']\]""")
+
+    def read_keys(self):
+        """Keys the code reads: projectcfg.get/flag/path anywhere, get() inside projectcfg, and the project-file
+        dicts (cfg) in github/."""
+        keys = set()
+        for f in glob.glob(os.path.join(HERE, "**", "*.py"), recursive=True):
+            rel = os.path.relpath(f, HERE)
+            if rel.startswith(("tests" + os.sep, ".")):
+                continue
+            s = open(f, encoding="utf-8").read()
+            for m in self.READS.finditer(s):
+                if m.group(1) or rel == "projectcfg.py":
+                    keys.add(m.group(1) or m.group(2))
+            if rel.startswith("github" + os.sep):
+                keys |= {m.group(1) or m.group(2) for m in self.CFG.finditer(s)}
+        return keys
+
+    def test_known_matches_the_keys_the_code_reads(self):
+        keys = self.read_keys()
+        self.assertEqual(sorted(keys - projectcfg.KNOWN), [], "add new settings to projectcfg.KNOWN")
+        self.assertEqual(sorted(projectcfg.KNOWN - keys), [], "remove settings no code reads from projectcfg.KNOWN")
+
+    def test_shipped_project_files_and_setup_docs_use_known_keys(self):
+        for f in glob.glob(os.path.join(HERE, "projects", "*.toml")):
+            self.assertEqual(projectcfg.unknown_keys(projectcfg.load(os.path.basename(f)[:-5])), [], f)
+        doc = open(os.path.join(HERE, "docs", "setup.md"), encoding="utf-8").read()
+        keys = set(re.findall(r"^#? ?([a-z_0-9]+) *= ", doc, re.M))
+        self.assertTrue(keys)
+        self.assertEqual(sorted(keys - projectcfg.KNOWN), [])
+
+    def test_unknown_keys_suggests_the_closest_name(self):
+        self.assertEqual(projectcfg.unknown_keys({"repo": "a/b", "lessons_holdut": 0.5, "zzz": 1}),
+                         [("lessons_holdut", "lessons_holdout"), ("zzz", "")])
 
 
 if __name__ == "__main__":

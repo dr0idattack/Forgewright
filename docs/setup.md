@@ -97,6 +97,8 @@ lessons_file = "docs/lessons.md"           # recommended: turns on the learning 
 
 An env var `FACTORY_<KEY>` can also set each setting. The env var overrides the file.
 
+The factory knows every setting name (`KNOWN` in `projectcfg.py`). If the file has a name it does not know, for example a typo, the factory ignores that line and alerts you once.
+
 ## 6. Write your personal settings
 
 Write these in `~/dev/forgewright/factory.local.env`. Git ignores this file. Use one `KEY=VALUE` on each line:

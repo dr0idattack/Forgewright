@@ -7,6 +7,7 @@
   4. the default (today's value).
 A project with no file behaves exactly as before.
 """
+import difflib
 import glob
 import os
 import shutil
@@ -46,6 +47,23 @@ def lookup(key, default, file_values, environ, local_values, env=None, local=Tru
 
 
 FILE = load(PROJECT)
+
+# Every setting a project file may hold. A key that is not here is a typo or a stale setting: it is ignored, and
+# its default applies silently (Open Factory Spec rejects unknown keys for the same reason). tests/test_projectcfg.py
+# checks that this list matches the keys the code reads, so a new setting must be added here.
+KNOWN = frozenset("""
+acceptance_aliases acceptance_default acceptance_setup agy_build_lane agy_model backend borrow_min_backlog
+borrow_per_day bot_id claude_bin claude_model dashboard_url display_name escalate_to gate_command head home host
+key_prefix lane_timeout lessons_file lessons_holdout local_attempts max_active opencode_backup_model opencode_bin
+opencode_model owner_id owner_login owner_name plan_review_model playtest_record repo review_notes reviewers
+secondary source targeted_tests
+""".split())
+
+
+def unknown_keys(values=None):
+    """[(key, closest known key or "")] for the keys in a project file that no code reads."""
+    values = FILE if values is None else values
+    return [(k, (difflib.get_close_matches(k, KNOWN, 1, 0.75) or [""])[0]) for k in sorted(values) if k not in KNOWN]
 
 
 def get(key, default="", env=None, local=True):

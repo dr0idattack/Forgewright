@@ -5714,3 +5714,25 @@ class LoadStateDefaultsTests(unittest.TestCase):
         self.assertEqual(st["done"], [])
         self.assertIn("since", st)
         self.assertIsNone(st["main_red"])
+
+
+class UnknownSettingsTests(unittest.TestCase):
+    def test_warns_once_per_unknown_key(self):
+        st, sent = {}, []
+
+        def fake_alarm(st_, key, subject, body):
+            if key not in st_.setdefault("alarmed", {}):
+                st_["alarmed"][key] = 1
+                sent.append((subject, body))
+
+        with mock.patch.object(_review.projectcfg, "unknown_keys", return_value=[("lessons_holdut", "lessons_holdout")]), \
+             mock.patch("builtins.print") as p:
+            _review.warn_unknown_settings(st, fake_alarm)
+            _review.warn_unknown_settings(st, fake_alarm)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Did you mean lessons_holdout?", sent[0][1])
+        self.assertEqual(p.call_count, 1)
+
+    def test_quiet_when_every_key_is_known(self):
+        with mock.patch.object(_review.projectcfg, "unknown_keys", return_value=[]):
+            _review.warn_unknown_settings({}, lambda *a: self.fail("no alarm"))

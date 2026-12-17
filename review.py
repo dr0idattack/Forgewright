@@ -4563,6 +4563,18 @@ def merge_owner_approved(st):
             st["approved"].remove(key)
 
 
+def warn_unknown_settings(st, alarm_=None):
+    """Tell the owner once per key about a project-file key no code reads: a typo there silently keeps the default."""
+    for key, near in projectcfg.unknown_keys():
+        tag = f"unknown-setting-{key}"
+        alarmed = tag in st.get("alarmed", {})
+        hint = f" Did you mean {near}?" if near else ""
+        (alarm_ or alarm)(st, tag, f"{PROJECT}: unknown setting {key}",
+                          f"projects/{PROJECT.lower()}.toml sets {key}, but no code reads it, so it has no effect.{hint}")
+        if not alarmed:
+            print(f"settings: unknown key {key} in projects/{PROJECT.lower()}.toml, ignored.{hint}")
+
+
 def main():
     os.makedirs(HOME, exist_ok=True)  # a new host (linuxbox) has no ~/.forgewright/<project> yet
     if BACKEND == "github" and not os.path.isdir(SOURCE):  # the factory's own clone; worktrees branch from it
@@ -4577,6 +4589,7 @@ def main():
     st = load_state()
     CURRENT["st"] = st
     doing("pass started: reading issues and PRs", st)
+    warn_unknown_settings(st)
     try:
         if PRIMARY:  # shared jobs run in one instance only
             if HOST == "mac":
