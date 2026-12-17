@@ -369,7 +369,7 @@ class ModelTierTests(unittest.TestCase):
             "plan": "opencode-go/kimi-k3.1-pro",
             "exec": "opencode-go/kimi-k3.1-pro",
             "easy": "linuxbox/linuxbox-model",
-            "free": "opencode/deepseek-v4.1-flash-free",  # owner 2026-12-16: free models while Kimi is out
+            "free": "opencode/muse-ember-1.1-free",  # owner 2026-12-16: try Muse Ember while Kimi is out
         })
 
     def test_argon_override_is_replaced_with_hydrogen(self):  # owner 2026-11-27: never Argon
