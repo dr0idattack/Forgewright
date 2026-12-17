@@ -659,3 +659,7 @@ Owner asked to use the free OpenCode models while Kimi is out of OpenCode Go quo
 
 ## 2026-12-16: Owner approval merges a PR that waits for the owner
 On Linear, an owner approval of a PR with `needs-owner` and a failed review now merges it, like on GitHub. Before, the factory waited for a review pass that never came (boxcart #234 sat two hours). A failed review in an open fix round still waits for the next review.
+
+## 2026-12-16: free OpenCode model is Muse Ember 1.1
+
+The owner asked to try Muse Ember 1.1 or HY4 on OpenCode. OpenCode Go is out of monthly quota, so the Go versions of both fail. `TIERS["opencode"]["free"]` is now `opencode/muse-ember-1.1-free`, in place of DeepSeek flash. `opencode/hy4-flash-free` also answers and is the next pick if Muse Ember does poorly. When Go quota returns (early January), try `opencode-go/muse-ember-1.1` and `opencode-go/hy4` against Kimi.
