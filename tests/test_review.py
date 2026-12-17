@@ -3672,6 +3672,15 @@ class RelayPrCommentsTests(unittest.TestCase):
         sent, _ = self.run_relay([self.row("c1", body)], st)
         self.assertEqual(sent, [])
 
+    def test_skips_builder_report_with_uploads_and_code_names(self):
+        # a builder fix-round report with two audio uploads, code names, no head SHA: relayed, it woke the builder again
+        st = {"pr_relay": {"seen": [], "sent": {}}}
+        clip = "https://github.com/user-attachments/assets/7b0f2a98-cc9d-4aa3-8d22-29ca987b8d30"
+        body = ("Fix round: new test `testNotesCoverEveryPitch` (fires 0..30 in `gameplayNotes`). Clips: `chain-before`, "
+                f"`chain-after`.\n\n{clip}")
+        sent, _ = self.run_relay([self.row("c1", body), self.row("c2", f"the `after` clip is too loud\n\n{clip}")], st)
+        self.assertEqual([b.split("(GitHub): ")[1][:9] for _, b, _ in sent], ["the `afte"])
+
     def test_a_pr_merged_in_this_pass_gets_no_relay(self):
         # appthree #97: merged 8 s before the relay step; the relay woke the builder and reopened the Done issue
         st = {"pr_relay": {"seen": [], "sent": {}}}
