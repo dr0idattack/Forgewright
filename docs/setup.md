@@ -92,6 +92,8 @@ acceptance_default = ["<your test command>"]
 display_name = "<Product>"
 lessons_file = "docs/lessons.md"           # recommended: turns on the learning loop (daily retro and lessons)
 # lessons_holdout = 0.2                   # optional A/B test: this share of issues gets no lessons (0 = off)
+# replay_tests = "tests/test_*.py"         # optional replay benchmark: which changed files are hidden tests
+# replay_check = "uv run pytest -q {tests}" # and the command that grades them (see "Replay benchmark" below)
 # head = "codex"                           # optional: a different head model (head.py)
 ```
 
@@ -186,6 +188,23 @@ closed. When no card in an active stage can move, the factory moves the next mil
 - Read the phone pushes.
 
 The supervisor starts the head model for all other stuck cards.
+
+## Replay benchmark (optional)
+
+The A/B holdout needs weeks of live issues. The replay benchmark tests a model, a lane or the lessons file on past
+issues in one night. Each task is a merged PR that changed code and the tests that `replay_tests` matches. A builder
+starts from the commit before the PR with only the issue text. Then the PR's tests are put back and `replay_check`
+grades the result. A task is kept only when its check passes at the PR and fails before it, so doing nothing scores 0.
+
+```bash
+python3 replay.py suite --count 20                                  # pick and check the tasks (no LLM)
+python3 replay.py run --lane opencode --lessons on --until 05:30    # one configuration; run it while the factory sleeps
+python3 replay.py run --lane opencode --lessons off --until 05:30
+python3 replay.py report                                            # pass rate per configuration
+```
+
+Run it with the project's `FACTORY_PROJECT`. Builders work in a private clone that cannot push, with GitHub logged
+out. Results go to `<home>/replay.jsonl`, and a configuration skips the tasks it already ran.
 
 ## The Linear and Cyrus path (Mac)
 
