@@ -666,3 +666,6 @@ The owner asked to try Muse Ember 1.1 or HY4 on OpenCode. OpenCode Go is out of 
 
 ## 2026-12-16: audio the owner already approved merges after a pass
 An issue that says "the owner already approved" its audio now merges after a passed review, like "owner-supplied" audio. Before, a song the owner had approved still waited for the owner (PR #246 sat 40 min).
+
+## 2026-12-16: an upload with code names is builder evidence
+The PR relay skips an unmarked comment that has an upload and three or more inline code spans, as it skips one with a head SHA. A builder fix-round report with two audio clips and no SHA was relayed as an owner comment and woke the builder for an extra round. The owner writes plain words; a builder report names code.
