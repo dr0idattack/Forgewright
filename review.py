@@ -5502,10 +5502,9 @@ def raw_file(path, ref):
 LISTEN_SECONDS = 600  # 600 s at 96 kbps is about 7 MB; Linear free plan uploads stop at 10 MB (Dec 14, 30 songs)
 
 
-def listen_files(paths, head):
-    """One before.m4a (main) and one after.m4a (PR head): each changed sound, then 0.7 s of quiet.
+def listen_files(paths, head, out):
+    """One before.m4a (main) and one after.m4a (PR head) in out: each changed sound, then 0.7 s of quiet.
     Each sound is cut to its share of LISTEN_SECONDS so the file stays under the upload limit."""
-    out = tempfile.mkdtemp(prefix="listen-")
     made = []
     clip = str(max(3, LISTEN_SECONDS // max(1, len(paths))))
     for tag, ref in (("before", "main"), ("after", head)):
@@ -5561,7 +5560,9 @@ def listen(pr):
     key = issue_key(pr.get("headRefName", ""))
     if not sounds or not key:
         return
-    links = [f"[{os.path.basename(f)}]({upload(f)})" for f in listen_files(sounds, pr["headRefOid"])]
+    # The clips stay on disk only until they are uploaded: /tmp is often RAM, and each review left ~260 MB (Dec 17).
+    with tempfile.TemporaryDirectory(prefix="listen-") as out:
+        links = [f"[{os.path.basename(f)}]({upload(f)})" for f in listen_files(sounds, pr["headRefOid"], out)]
     if links:
         comment(issue(key)["id"], f"Listen before you decide on PR #{pr['number']} (all {len(sounds)} changed sounds, "
                 f"in order, main first): " + " · ".join(links))

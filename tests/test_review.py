@@ -1799,7 +1799,7 @@ class ListenTest(unittest.TestCase):
              mock.patch.object(_review, "issue", return_value={"id": "iid"}), \
              mock.patch.object(_review, "comment", side_effect=lambda i, b, **k: posted.append((i, b))):
             _review.listen(self.pr())
-        build.assert_called_once_with(["Appone/Audio/hit-0.caf"], "abc")
+        build.assert_called_once_with(["Appone/Audio/hit-0.caf"], "abc", mock.ANY)
         self.assertEqual(len(posted), 1)
         self.assertEqual(posted[0][0], "iid")
         self.assertIn("https://uploads/before.m4a", posted[0][1])
@@ -1813,11 +1813,31 @@ class ListenTest(unittest.TestCase):
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=120",
                         "-c:a", "aac", "-b:a", "128k", song], check=True)
         data = open(song, "rb").read()
-        with mock.patch.object(_review, "raw_file", return_value=data):
-            made = _review.listen_files([f"a/s{n}.m4a" for n in range(12)], "abc")
-        self.assertEqual(len(made), 2)
-        for f in made:
-            self.assertLess(os.path.getsize(f), 9_000_000)
+        with mock.patch.object(_review, "raw_file", return_value=data), tempfile.TemporaryDirectory() as out:
+            made = _review.listen_files([f"a/s{n}.m4a" for n in range(12)], "abc", out)
+            self.assertEqual(len(made), 2)
+            for f in made:
+                self.assertLess(os.path.getsize(f), 9_000_000)
+        shutil.rmtree(src)
+
+    def test_listen_removes_its_clips_after_the_upload(self):
+        # Dec 17: every listen left a ~260 MB folder in /tmp (a RAM disk on the factory host); 45 piled up in 3 days.
+        seen = []
+
+        def build(paths, head, out):
+            f = os.path.join(out, "after.m4a")
+            open(f, "wb").write(b"x")
+            seen.append(out)
+            return [f]
+
+        with mock.patch.object(_review, "changed_files", return_value=["Appone/Audio/hit-0.caf"]), \
+             mock.patch.object(_review, "listen_files", side_effect=build), \
+             mock.patch.object(_review, "upload", side_effect=lambda f: self.assertTrue(os.path.exists(f)) or "u"), \
+             mock.patch.object(_review, "issue", return_value={"id": "iid"}), \
+             mock.patch.object(_review, "comment"):
+            _review.listen(self.pr())
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(os.path.exists(seen[0]))
 
     def test_listen_skips_prs_without_sound(self):
         with mock.patch.object(_review, "changed_files", return_value=["a.swift"]), \
