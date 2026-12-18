@@ -90,7 +90,9 @@ PR_LINT_RULE = (TARGETED_TESTS + " Before you push, run `python3 ~/.cyrus/factor
                 "no scratch files (output_art/, tmp/, logs, contact sheets); "
                 "art has a transparent background and matches the same creature's other poses; "
                 "a new sound has an audio file that fits the creature; "
-                "a changed screen has a screenshot beside the iPhone 17 Pro one.")
+                "a changed screen has a screenshot beside the iPhone 17 Pro one. "
+                "Add `## Acceptance checklist` to the PR body: one `- [x] <item> — evidence: <test name, file, or link>` "
+                "line for each Wanted and Acceptance item of the issue; pr_lint and the pre-check fail a missing item or evidence.")
 BUILDER_PR_RULE += " " + PR_LINT_RULE
 RELAY_MAX_PER_HOUR = 3  # per PR; stops a relay loop
 
@@ -2126,7 +2128,7 @@ def lint_verdict(findings):
             "findings": [{"file": "", "line": 1, "severity": "blocker", "text": f} for f in findings]}
 
 
-def pre_check(pr, tree, body):
+def pre_check(pr, tree, body, spec=""):
     """Cheap mechanical checks (pr_lint.py) that run before the costly LLM review."""
     base = "origin/main...HEAD"
     names = sh("git", "diff", "--name-only", base, cwd=tree).stdout.split()
@@ -2139,7 +2141,8 @@ def pre_check(pr, tree, body):
                 images[n] = fh.read()
     body = None if BACKEND == "github" else body  # the body rules (SHA, gate script names) are Appone's PR format
     return pr_lint.lint(body, pr["headRefOid"], names, diff, None, images,  # conflicts: the rebase handler
-                        pr_lint.read_sources(names, tree), pr_lint.strict_swift_gate(tree), pr_lint.has_android_gate(tree))
+                        pr_lint.read_sources(names, tree), pr_lint.strict_swift_gate(tree), pr_lint.has_android_gate(tree),
+                        spec=spec)
 
 
 # Pre-check findings about the PR report only (pr_lint.body_findings): a factory test run at the head answers them.
@@ -2216,7 +2219,7 @@ def targeted_runner(tree):
                                     text=True, timeout=SELF_CHECK_TIMEOUT + 60, env={**os.environ, "PWD": tree})
 
 
-def self_check(pr, tree, body, findings):
+def self_check(pr, tree, body, findings, spec=""):
     """(findings, body) after the factory answers report-only findings itself (owner 2026-12-15: 7 of 10 first fails
     were PR-body paperwork, each a 10-35 min builder session). It runs the targeted tests at the head, writes them
     into the PR body's factory Acceptance section and lints again. A failing test is a real fail with its output.
@@ -2240,7 +2243,7 @@ def self_check(pr, tree, body, findings):
     sh("gh", "pr", "edit", str(pr["number"]), "--repo", REPO, "--body-file", "-", input=body)
     if failed:
         return failed, body
-    return [f for f in pre_check(pr, tree, body) if not PAPERWORK.match(f)], body
+    return [f for f in pre_check(pr, tree, body, spec) if not PAPERWORK.match(f)], body
 
 
 def scan_pr(tree):
@@ -2552,7 +2555,8 @@ def review(pr, st=None):
         shots = body + "\n" + sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
                                  "-q", "[.comments[].body]|join(\"\\n\")").stdout  # builders often post screenshots in comments
         found = scan_pr(tree)
-        lint, body = self_check(pr, tree, body, pre_check(pr, tree, body) + found["block"])
+        spec = (iss.get("description") or "").replace("\\", "")
+        lint, body = self_check(pr, tree, body, pre_check(pr, tree, body, spec) + found["block"], spec)
         if not lint and BACKEND == "github":
             lint = acceptance_gate(body, sha, st)
         if lint:  # mechanical fail: skip the LLM review, post it as a fail round

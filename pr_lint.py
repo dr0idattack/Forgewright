@@ -162,12 +162,45 @@ def has_android_gate(root="."):
     return os.path.isfile(os.path.join(root, "scripts", "android-gate.sh"))
 
 
+SPEC_ACCEPTANCE = re.compile(r"^#+\s*(?:Acceptance|Wanted)\b[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
+CHECKLIST = re.compile(r"^#+\s*Acceptance checklist[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
+BULLET = re.compile(r"^\s*[*-]\s+\S", re.M)
+CHECK_ITEM = re.compile(r"^\s*[*-]\s*\[([ xX])\]\s*(.*)$", re.M)
+NO_EVIDENCE = re.compile(r"^(none|n/?a|todo|tbd|pending|-|\?)?\W*$", re.I)
+
+
+def acceptance_findings(spec, body):
+    """The PR body's `## Acceptance checklist` answers each `## Acceptance` bullet of the issue with evidence
+    (owner 2026-12-18: 96 LLM review fails were "spec not met", 52 "no evidence"; a cheap check asks first)."""
+    need = sum(len(BULLET.findall(m)) for m in SPEC_ACCEPTANCE.findall(spec or ""))
+    if not need:
+        return []
+    fix = (f"Add `## Acceptance checklist` to the PR body: one `- [x] <item> — evidence: <test name, file, or link>` "
+           f"line for each of the issue's {need} Wanted and Acceptance items.")
+    c = CHECKLIST.search(body or "")
+    items = CHECK_ITEM.findall(c.group(1)) if c else []
+    if not items:
+        return [f"No Acceptance checklist in PR body. {fix}"]
+    out = []
+    if len(items) < need:
+        out.append(f"Acceptance checklist has {len(items)} of {need} items. {fix}")
+    for n, (mark, text) in enumerate(items, 1):
+        ev = re.search(r"evidence:\s*(.*)$", text, re.I)
+        if mark == " ":
+            out.append(f"Acceptance checklist item {n} is not checked. Meet it, or say in the item why it cannot be met.")
+        if not ev or NO_EVIDENCE.match(ev.group(1).strip()):
+            out.append(f"Acceptance checklist item {n} has no evidence. Name the test, file, or link that shows it.")
+    return out
+
+
 def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, sources=None, strict_swift=False,
-         android_gate=False):
+         android_gate=False, spec=None):
     """Short finding strings. body None means no PR yet: body checks are skipped."""
     docs_only = bool(changed_files) and all(f.lower().endswith(".md") for f in changed_files)  # no tests to run
     site_only = bool(changed_files) and all(f.startswith("site/") or f == "scripts/test_site.py" for f in changed_files)
     out = [] if body is None else body_findings(body, head_sha, docs_only, site_only)
+    if body is not None and spec:
+        out += acceptance_findings(spec, body)
     for f in changed_files:
         if SCRATCH.search(f) or (XCODEPROJ.search(f) and not f.startswith(TRACKED_XCODEPROJ)) \
                 or (CONTACT.search(f) and not EVIDENCE.search(f)):
@@ -235,7 +268,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     sha, files, diff, mergeable, images, sources = collect_local()
     body = pr_body(args.pr, args.repo) if args.pr and args.repo else None
-    findings = lint(body, sha, files, diff, mergeable, images, sources, strict_swift_gate(), has_android_gate())
+    spec = ""
+    if os.path.isfile(os.path.join(".factory", "ISSUE.md")):
+        with open(os.path.join(".factory", "ISSUE.md"), encoding="utf-8", errors="replace") as fh:
+            spec = fh.read()
+    findings = lint(body, sha, files, diff, mergeable, images, sources, strict_swift_gate(), has_android_gate(), spec)
     import scanners  # the same free scanners the review runs, so the builder fixes their findings first (2026-12-15)
     found = scanners.scan(".", [f for f in files if os.path.isfile(f)], diff)
     findings += found["block"]
