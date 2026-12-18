@@ -105,8 +105,8 @@ TIERS = {
         "art": "opus",  # only Opus drives `paint` (owner 2026-11-19). Never Fable unless the owner asks.
     },
     "antigravity": {
-        "plan": ("gemini-4-neon", "medium"),  # owner 2026-11-27: Neon plans, Hydrogen executes; never Argon
-        "exec": ("gemini-4-hydrogen", "medium"),
+        "plan": ("gemini-4-neon", "medium"),  # owner 2026-11-27: Neon plans; never Argon
+        "exec": ("gemini-helium", "medium"),  # owner 2026-12-18: Helium is more efficient than Hydrogen
         "art": ("gemini-4-neon", "medium"),  # owner 2026-11-19: try Neon; Hydrogen's poses drifted
     },
     "grok": {  # owner 2026-11-30: Grok CLI, its own agent and side slot (Cyrus has no Grok runner)
@@ -1169,7 +1169,7 @@ def agy_reset_seconds(output):
 
 
 def agy_other(model):
-    """The other Antigravity model: Neon plans, Hydrogen executes. One stands in while the other is out of quota."""
+    """The other Antigravity model: Neon plans, Helium executes. One stands in while the other is out of quota."""
     ex, plan = TIERS["antigravity"]["exec"][0], TIERS["antigravity"]["plan"][0]
     return plan if model == ex else ex
 
