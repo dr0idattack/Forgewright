@@ -4937,11 +4937,18 @@ class PreCheckTests(unittest.TestCase):
 
     def test_app_test_target_comes_from_xcodegen_and_the_script_from_the_lane(self):
         files = {"Tests/FooTests.swift": "final class FooTests: XCTestCase {\n    func testNew() {}\n}\n",
-                 "scripts/gate.sh": "",
+                 "scripts/gate.sh": "", "App.xcodeproj/project.pbxproj": "",
                  "project.yml": "targets:\n  App:\n    sources:\n      - Sources\n  AppTests:\n    sources:\n      - Tests\n"}
         diff = "+++ b/Tests/FooTests.swift\n+    func testNew() {}\n"
         with mock.patch.dict(os.environ, {"FACTORY_APP_TEST_SCRIPT": "scripts/gate.sh"}):
             self.assertEqual(self._targeted(files, diff), ["scripts/gate.sh -only-testing:AppTests/FooTests"])
+
+    def test_app_test_generates_the_missing_xcode_project_first(self):
+        files = {"AppTests/FooTests.swift": "final class FooTests: XCTestCase {\n    func testNew() {}\n}\n",
+                 "project.yml": "targets:\n  AppTests:\n    sources:\n      - AppTests\n"}
+        diff = "+++ b/AppTests/FooTests.swift\n+    func testNew() {}\n"
+        self.assertEqual(self._targeted(files, diff, sim=True),
+                         ["xcodegen generate --quiet && scripts/sim-test.sh -only-testing:AppTests/FooTests"])
 
     def test_builders_are_told_to_write_the_acceptance_checklist(self):
         self.assertIn("## Acceptance checklist", _review.BUILDER_PR_RULE)
