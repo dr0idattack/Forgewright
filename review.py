@@ -2146,8 +2146,9 @@ def pre_check(pr, tree, body):
 PAPERWORK = re.compile(r"^(No head SHA in PR body|Stale PR body:|PR body says '|No test result in PR body"
                        r"|A `swift test` run in the PR body has no `-Xswiftc -warnings-as-errors`"
                        r"|New test in class \w+, but the PR body names no run)")
-SELF_CHECK_TIMEOUT = 1200  # seconds for one targeted test command
+SELF_CHECK_TIMEOUT = 1800  # seconds for one targeted test command (a simulator run builds the app first)
 JS_TEST = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
+XCTEST_CLASS = re.compile(r"^\s*(?:@\w+\s+)*(?:final\s+)?class\s+(\w+)\s*:\s*XCTestCase", re.M)
 
 
 def swift_package(tree, path):
@@ -2161,22 +2162,49 @@ def swift_package(tree, path):
         d = os.path.dirname(d)
 
 
+def xcodegen_targets(tree):
+    """{source folder: target name} from an XcodeGen project.yml ({} without one): Raindoku's Tests/ is RaindokuTests."""
+    out, target = {}, None
+    try:
+        with open(os.path.join(tree, "project.yml"), encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = re.match(r"^  ([\w.-]+):\s*$", line)
+                if m:
+                    target = m.group(1)
+                    continue
+                m = re.match(r"^\s+-\s+(?:path:\s*)?([\w.-]+)/?\s*$", line)
+                if target and m:
+                    out.setdefault(m.group(1), target)
+    except OSError:
+        pass
+    return out
+
+
 def targeted_commands(tree):
     """Test commands the factory can run without a simulator for the PR's new tests; [] when an app test needs one."""
     base = "origin/main...HEAD"
     names = sh("git", "diff", "--name-only", base, cwd=tree).stdout.split()
     diff = sh("git", "diff", base, cwd=tree).stdout
-    pkgs = {}
+    pkgs, app = {}, []
+    script = projectcfg.get("app_test_script", "scripts/sim-test.sh")  # Raindoku: scripts/gate.sh -only-testing:...
+    sim = os.path.isfile(os.path.join(tree, script))
+    targets = xcodegen_targets(tree)
     for path, src in pr_lint.read_sources(names, tree).items():
-        classes = pr_lint.new_test_classes(diff, {path: src})
+        classes = pr_lint.new_test_classes(diff, {path: src}) or XCTEST_CLASS.findall(src)
         if not classes:
             continue
         pkg = swift_package(tree, path)
-        if pkg is None:
+        if pkg is None and not sim:
             return []
-        pkgs.setdefault(pkg, []).extend(classes)
+        if pkg is None:  # an app test: the simulator, as builders are told (2026-12-18: 138 Jukedrops paperwork fails)
+            folder = path.split("/")[0]
+            app += [f"{targets.get(folder, folder)}/{c}" for c in classes]
+        else:
+            pkgs.setdefault(pkg, []).extend(classes)
     cmds = [f"swift test --package-path {shlex.quote(p)} -c release -Xswiftc -enable-testing -Xswiftc -warnings-as-errors "
             f"--filter {shlex.quote('|'.join(c))}" for p, c in pkgs.items()]
+    if app:
+        cmds.append(f"{script} " + " ".join(f"-only-testing:{shlex.quote(t)}" for t in app))
     js = [n for n in names if JS_TEST.search(n) and os.path.isfile(os.path.join(tree, n))]
     if js and os.path.isfile(os.path.join(tree, "package.json")):
         cmds.append("npm ci && npm test -- " + " ".join(shlex.quote(n) for n in js))
@@ -2191,8 +2219,9 @@ def targeted_runner(tree):
 def self_check(pr, tree, body, findings):
     """(findings, body) after the factory answers report-only findings itself (owner 2026-12-15: 7 of 10 first fails
     were PR-body paperwork, each a 10-35 min builder session). It runs the targeted tests at the head, writes them
-    into the PR body's factory Acceptance section and lints again. A failing test is a real fail with its output."""
-    if not findings or not all(PAPERWORK.match(f) for f in findings):
+    into the PR body's factory Acceptance section and lints again. A failing test is a real fail with its output.
+    It also runs on a clean pre-check: no LLM review until the static checks and unit tests pass (owner 2026-12-18)."""
+    if not all(PAPERWORK.match(f) for f in findings):
         return findings, body
     cmds = targeted_commands(tree)
     if not cmds:
