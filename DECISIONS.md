@@ -678,3 +678,6 @@ In two weeks the LLM reviews gave 96 "spec not met" findings and 52 "no evidence
 
 ## 2026-12-18: Antigravity builds on Gemini Helium
 Owner: Helium is a more efficient Gemini model. `TIERS["antigravity"]["exec"]` is now `gemini-helium` (medium); it was `gemini-4-hydrogen`. Neon still plans, paints art, and stands in while Helium is out of quota. Argon stays banned. An issue tag `[model=gemini-4-hydrogen]` still picks Hydrogen. To undo, set exec back to `gemini-4-hydrogen`.
+
+## 2026-12-18: a sign-in failure frees the issue and pushes the owner's phone
+An Antigravity job (PLA-1494) stopped at the Google sign-in prompt after a CLI update. The lane counted the issue done, so it never ran again. Now a side-lane job whose log shows a sign-in failure frees its issue (`fx:ready`), marks the lane out until the next probe, and alarms the owner once: "<lane> needs sign-in". Every Mac alarm now also pushes the phone through ntfy (`phone_push.py`), as linuxbox alarms already did (owner 2026-12-18: "it should use ntfy to me when it can't auth").

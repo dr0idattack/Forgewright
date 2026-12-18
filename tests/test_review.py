@@ -611,6 +611,12 @@ class AlarmTest(unittest.TestCase):
         alarm(st, "k", "subject", "body", send=lambda s, b: sent.append(s))
         self.assertEqual(sent, ["subject"])
 
+    def test_alarm_pushes_the_phone_on_the_mac_too(self):  # owner 2026-12-18: a sign-in failure should reach the phone
+        from review import alarm
+        with mock.patch.object(_review, "HOST", "mac"), mock.patch.object(_review.phone_push, "push") as push:
+            alarm({}, "k", "antigravity needs sign-in", "body", send=lambda s, b: None)
+        self.assertEqual(push.call_args.args[0], "antigravity needs sign-in")
+
     def test_stall_after_four_hours_of_no_change(self):
         from review import stalled
         st = {}
@@ -5261,6 +5267,24 @@ class GrokQuotaTests(unittest.TestCase):
         self.assertNotIn("PLA-980", st["grok_done"])
         self.assertFalse(st["grok_ok"])
         self.assertFalse(side_quota_hit("grok", {"grok_done": ["PLA-1"]}, "PLA-1", "done, no change"))
+
+
+class SideAuthTests(unittest.TestCase):
+    """2026-12-18: an Antigravity job died at Google sign-in; the lane counted the issue done and never ran it again."""
+    LOG = "Authentication required. Please visit the URL to log in:\nError: authentication timed out.\nerror: authentication failed or timed out"
+
+    def test_sign_in_failure_requeues_issue_and_marks_lane_out(self):
+        from review import side_auth_hit
+        st = {"agy_done": ["PLA-1494"], "antigravity_ok": True}
+        with mock.patch.object(_review, "alarm") as al:
+            self.assertTrue(side_auth_hit("antigravity", st, "PLA-1494", self.LOG))
+        self.assertNotIn("PLA-1494", st["agy_done"])
+        self.assertFalse(st["antigravity_ok"])
+        self.assertIn("sign", al.call_args.args[2].lower())
+
+    def test_other_failures_are_not_sign_in(self):
+        from review import side_auth_hit
+        self.assertFalse(side_auth_hit("antigravity", {"agy_done": ["PLA-1"]}, "PLA-1", "done, no change"))
 
 
 class SideLaneFixOwnerTests(unittest.TestCase):

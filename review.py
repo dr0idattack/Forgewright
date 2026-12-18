@@ -1319,7 +1319,10 @@ def alarm(st, key, subject, body, send=None):
         del alarmed[old]
     print(f"ALARM {subject}", file=sys.stderr)
     if HOST == "linux":
-        desktop_notify(subject, body)
+        desktop_notify(subject, body)  # also pushes the phone
+    else:
+        text, url = notify_text(subject, body)
+        phone_push.push(subject, text, url if url.startswith("https://") else "")  # owner 2026-12-18: Mac alarms too
     try:
         (send or mail)(subject, body)
     except Exception as e:
@@ -3553,6 +3556,24 @@ def side_quota_hit(lane, st, key, log):
     return True
 
 
+AUTH_FAIL = re.compile(r"authentication required|authentication failed|authentication timed out|not logged in", re.I)
+
+
+def side_auth_hit(lane, st, key, log):
+    """A side-lane job that died at sign-in (2026-12-18: Antigravity asked for Google login) frees its issue,
+    marks the lane out until the next probe, and tells the owner once to sign in."""
+    if not AUTH_FAIL.search(log or ""):
+        return False
+    job = SIDE_LANES[lane]["job"]
+    if key in st.get(f"{job}_done", []):
+        st[f"{job}_done"].remove(key)
+    st[f"{lane}_ok"], st[f"{lane}_checked"] = False, time.time()
+    alarm(st, f"auth-{lane}", f"{PROJECT} factory: {lane} needs sign-in",
+          f"A {lane} job stopped at the sign-in prompt. Run `{job}` once in a terminal and sign in; "
+          f"the issue goes back to the queue.\n\n{(log or '')[-600:]}")
+    return True
+
+
 def push_branch(tree, branch, replace=False, lease=None):
     """Push HEAD to branch; when the branch moved on meanwhile, merge it first. False on a conflict (PLA-357, Nov 19);
     None when the remote cannot be reached, so the caller retries instead of calling the owner (Dec 9).
@@ -3713,6 +3734,9 @@ def run_side(lane, issues, st, prs):
                        "--title", title, "--body", body, cwd=tree)
                 comment(iid, f"{NAME} finished. PR: {r.stdout.strip() or r.stderr[-300:]}\n\n```\n{log}\n```")
                 set_state(iid, "fx:review" if r.returncode == 0 else "fx:needs-owner")
+        elif side_auth_hit(lane, st, key, log):
+            comment(iid, f"{NAME} stopped at its sign-in prompt, so another builder takes this issue.\n\n```\n{log}\n```")
+            set_state(iid, "fx:ready")
         elif side_quota_hit(lane, st, key, log):
             comment(iid, f"{NAME} is out of quota or credits, so another builder takes this issue.\n\n```\n{log}\n```")
             set_state(iid, "fx:ready")
