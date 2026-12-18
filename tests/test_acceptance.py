@@ -187,6 +187,21 @@ class Commands(unittest.TestCase):
         self.assertEqual(r.leftover_message("DR-5"), "DR-5: Antigravity changes (committed by the factory)")
         self.assertEqual(review.leftover_message("PLA-1", "M2: x"), "PLA-1: Antigravity changes (committed by the factory)")
 
+    def test_marked_report_keeps_first_row_and_excludes_log(self):
+        report = "BLOCKED: missing sample\n" + "row 1\n" + "sample\n" * 500
+        log = "debug output\nBEGIN PR REPORT\n" + report + "END PR REPORT\ntrailing noise"
+        _, body = self.r.agy_pr_text("T-5", "Thing", [], log, "m")
+        self.assertIn(report.strip(), body)
+        self.assertTrue(body.startswith("Refs #5"))
+        self.assertNotIn("debug output", body)
+        self.assertNotIn("trailing noise", body)
+
+    def test_incomplete_or_oversized_report_does_not_close_issue(self):
+        for text in ("partial", "x" * 24001 + "\nEND PR REPORT"):
+            _, body = self.r.agy_pr_text("T-5", "Thing", [], "BEGIN PR REPORT\n" + text, "m")
+            self.assertTrue(body.startswith("Refs #5"))
+            self.assertIn("BLOCKED:", body)
+
     def test_long_summary_starts_on_a_whole_line(self):
         _, body = self.r.agy_pr_text("DR-5", "Thing", ["DR-5: add the thing"], "x" * 3000 + "\nlast line", "m")
         summary = body.split("## Summary\n\n")[1]
