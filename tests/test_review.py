@@ -367,9 +367,9 @@ class ModelTierTests(unittest.TestCase):
         self.assertEqual(TIERS["codex"], {"plan": "gpt-6.1-terra", "exec": "gpt-6.1-terra", "easy": "gpt-6-luna"})
         self.assertEqual(TIERS["opencode"], {
             "plan": "opencode-go/kimi-k3.1-pro",
-            "exec": "opencode-go/kimi-k3.1-pro",
+            "exec": "opencode/muse-ember-1.1-free",  # owner 2026-12-18: Ember or brainiac more than Kimi
             "easy": "linuxbox/linuxbox-model",
-            "free": "opencode/muse-ember-1.1-free",  # owner 2026-12-16: try Muse Ember while Kimi is out
+            "free": "opencode-go/kimi-k3.1-pro",  # the fallback while Ember is down
         })
 
     def test_argon_override_is_replaced_with_the_exec_model(self):  # owner 2026-11-27: never Argon
@@ -424,7 +424,7 @@ class ModelTierTests(unittest.TestCase):
 
     def test_opencode_easy_is_local_qwen_ud(self):
         self.assertEqual(agent_config("opencode", "Fix typo in hero quip", "")["model"], "linuxbox/linuxbox-model")
-        self.assertEqual(agent_config("opencode", "Write new boss dialogue lines", "")["model"], "opencode-go/kimi-k3.1-pro")
+        self.assertEqual(agent_config("opencode", "Write new boss dialogue lines", "")["model"], "opencode/muse-ember-1.1-free")
 
     def test_never_astra(self):
         self.assertEqual(agent_config("codex", "Add unit test", "[model=gpt-6-astra]")["model"], "gpt-6.1-terra")
@@ -433,7 +433,7 @@ class ModelTierTests(unittest.TestCase):
         opencode_plan = agent_config("opencode", "Spec dialogue flow for boss intro", "")
         self.assertEqual(opencode_plan, {"agent": "opencode", "tier": "plan", "model": "opencode-go/kimi-k3.1-pro"})
         opencode_exec = agent_config("opencode", "Rewrite dialogue quips for rivet vendor", "")
-        self.assertEqual(opencode_exec, {"agent": "opencode", "tier": "exec", "model": "opencode-go/kimi-k3.1-pro"})
+        self.assertEqual(opencode_exec, {"agent": "opencode", "tier": "exec", "model": "opencode/muse-ember-1.1-free"})
 
     def test_agent_config_overrides(self):
         cfg = agent_config("antigravity", "Fix audio", "model=gemini-4-neon effort=high")
@@ -1993,7 +1993,7 @@ def epoch_of(iso):
     return datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
 
 
-FLINT = "opencode-go/kimi-k3.1-pro"  # the exec cloud model (was Flint)
+FLINT = "opencode/muse-ember-1.1-free"  # the exec cloud model (was Flint, then Kimi)
 LOCAL = "linuxbox/linuxbox-model"
 QUOTA_JSON = ('{"type":"error","timestamp":1,"error":{"type":"provider.free-limit","message":"limit",'
               '"status":429,"retryAfterMs":35796000}}')
@@ -2093,7 +2093,7 @@ class FallbackModelTest(unittest.TestCase):
     def test_cloud_down_free_up_uses_the_free_model(self):
         from review import fallback_model, TIERS
         free = TIERS["opencode"]["free"]
-        self.assertTrue(free.endswith("-free"))
+        self.assertEqual(free, "opencode-go/kimi-k3.1-pro")  # owner 2026-12-18: Ember builds, Kimi stands in
         self.assertEqual(fallback_model(FLINT, lambda m: m in (free, LOCAL)), free)
 
     def test_opencode_up_when_only_the_free_model_is_up(self):

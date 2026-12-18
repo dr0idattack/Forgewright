@@ -681,3 +681,6 @@ Owner: Helium is a more efficient Gemini model. `TIERS["antigravity"]["exec"]` i
 
 ## 2026-12-18: a sign-in failure frees the issue and pushes the owner's phone
 An Antigravity job (PLA-1494) stopped at the Google sign-in prompt after a CLI update. The lane counted the issue done, so it never ran again. Now a side-lane job whose log shows a sign-in failure frees its issue (`fx:ready`), marks the lane out until the next probe, and alarms the owner once: "<lane> needs sign-in". Every Mac alarm now also pushes the phone through ntfy (`phone_push.py`), as linuxbox alarms already did (owner 2026-12-18: "it should use ntfy to me when it can't auth").
+
+## 2026-12-18: OpenCode builds on Muse Ember, Kimi stands in
+Owner: "I want open code to try to use latest ember or braniac more than kimi". `TIERS["opencode"]["exec"]` is now `opencode/muse-ember-1.1-free` (it was Kimi on Go). `free`, the fallback while the exec model is down, is now Kimi. Hard planning stays on Kimi, and easy work stays on the brainiac/linuxbox local model. Ember free uses no Go quota.
