@@ -684,3 +684,6 @@ An Antigravity job (PLA-1494) stopped at the Google sign-in prompt after a CLI u
 
 ## 2026-12-18: OpenCode builds on Muse Ember, Kimi stands in
 Owner: "I want open code to try to use latest ember or braniac more than kimi". `TIERS["opencode"]["exec"]` is now `opencode/muse-ember-1.1-free` (it was Kimi on Go). `free`, the fallback while the exec model is down, is now Kimi. Hard planning stays on Kimi, and easy work stays on the brainiac/linuxbox local model. Ember free uses no Go quota.
+
+## 2026-12-18: A main gate that gives up runs once more
+A main gate gave up after 60 minutes under a load of 40 to 130, and main stayed unchecked until the next merge. Now a gate that gives up runs again once on the same commit (`main_timeout_sha`). A second timeout on that commit waits for a new commit, so a gate that always times out cannot loop.
