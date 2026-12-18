@@ -675,3 +675,6 @@ Rework grew from 1.0 to 1.8 failed reviews per passed review (weeks 47 to 51). I
 
 ## 2026-12-18: the PR body answers each acceptance item with evidence
 In two weeks the LLM reviews gave 96 "spec not met" findings and 52 "no evidence" findings (683 in all). Now an issue whose description has `## Wanted` or `## Acceptance` lists needs a PR body with `## Acceptance checklist`: one checked `- [x] <item> — evidence: <test, file, or link>` line for each item. pr_lint (the builder, from `.factory/ISSUE.md`) and the pre-check (the factory, from the issue) fail a missing checklist, too few items, an unchecked item, or empty evidence. The LLM review then reads a map of claims to check, not a free-form report. The check counts items; it does not judge if the evidence is true. That stays with the review.
+
+## 2026-12-18: Antigravity builds on Gemini Helium
+Owner: Helium is a more efficient Gemini model. `TIERS["antigravity"]["exec"]` is now `gemini-helium` (medium); it was `gemini-4-hydrogen`. Neon still plans, paints art, and stands in while Helium is out of quota. Argon stays banned. An issue tag `[model=gemini-4-hydrogen]` still picks Hydrogen. To undo, set exec back to `gemini-4-hydrogen`.

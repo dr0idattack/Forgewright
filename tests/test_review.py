@@ -360,8 +360,8 @@ class ModelTierTests(unittest.TestCase):
     def test_configured_tiers(self):
         self.assertEqual(TIERS["claude"], {"plan": "opus", "exec": "sonnet", "easy": "haiku", "art": "opus"})  # owner 2026-11-19
         self.assertEqual(TIERS["antigravity"], {
-            "plan": ("gemini-4-neon", "medium"),  # owner 2026-11-27: Neon plans, Hydrogen executes; never Argon
-            "exec": ("gemini-4-hydrogen", "medium"),
+            "plan": ("gemini-4-neon", "medium"),  # owner 2026-11-27: Neon plans; never Argon
+            "exec": ("gemini-helium", "medium"),  # owner 2026-12-18: Helium is more efficient than Hydrogen
             "art": ("gemini-4-neon", "medium"),
         })
         self.assertEqual(TIERS["codex"], {"plan": "gpt-6.1-terra", "exec": "gpt-6.1-terra", "easy": "gpt-6-luna"})
@@ -372,9 +372,9 @@ class ModelTierTests(unittest.TestCase):
             "free": "opencode/muse-ember-1.1-free",  # owner 2026-12-16: try Muse Ember while Kimi is out
         })
 
-    def test_argon_override_is_replaced_with_hydrogen(self):  # owner 2026-11-27: never Argon
+    def test_argon_override_is_replaced_with_the_exec_model(self):  # owner 2026-11-27: never Argon
         cfg = agent_config("antigravity", "Fix audio", "model=gemini-4-argon-high effort=high")
-        self.assertEqual(cfg["model"], "gemini-4-hydrogen")
+        self.assertEqual(cfg["model"], "gemini-helium")
 
     def test_is_planning_detection(self):
         self.assertTrue(is_planning_task("Architecture RFC for perk engine", ""))
@@ -400,7 +400,7 @@ class ModelTierTests(unittest.TestCase):
         })
         agy_exec = agent_config("antigravity", "Wire up bumper sound effect", "")
         self.assertEqual(agy_exec, {
-            "agent": "antigravity", "tier": "exec", "model": "gemini-4-hydrogen", "effort": "medium"
+            "agent": "antigravity", "tier": "exec", "model": "gemini-helium", "effort": "medium"
         })
 
         codex_plan = agent_config("codex", "RFC for save file schema migration", "")
@@ -2544,16 +2544,16 @@ class AgyDownUntilTest(unittest.TestCase):
         """2026-11-27: Hydrogen hit a 132 h quota while Neon still worked; the factory marked all of Antigravity
         down and moved art to Opus."""
         import review
-        self.stub_probe_by_model({"gemini-4-hydrogen": QUOTA_TEXT, "gemini-4-neon": "ok"})
+        self.stub_probe_by_model({"gemini-helium": QUOTA_TEXT, "gemini-4-neon": "ok"})
         st = {}
         self.assertTrue(review.agy_ok(st, now=1000))
         self.assertNotIn("agy_down_until", st)
-        self.assertEqual(review.agy_live_model(st, "gemini-4-hydrogen", now=1000), "gemini-4-neon")
+        self.assertEqual(review.agy_live_model(st, "gemini-helium", now=1000), "gemini-4-neon")
         self.assertEqual(review.agy_live_model(st, "gemini-4-neon", now=1000), "gemini-4-neon")
 
     def test_both_models_out_of_quota_is_down(self):
         import review
-        self.stub_probe_by_model({"gemini-4-hydrogen": QUOTA_TEXT, "gemini-4-neon": QUOTA_TEXT})
+        self.stub_probe_by_model({"gemini-helium": QUOTA_TEXT, "gemini-4-neon": QUOTA_TEXT})
         st = {}
         self.assertFalse(review.agy_ok(st, now=1000))
         self.assertIn("agy_down_until", st)
@@ -2563,7 +2563,7 @@ class AgyDownUntilTest(unittest.TestCase):
         the factory then marked all of Antigravity down."""
         import review
         reset = 1000 + 93 * 3600 + 45 * 60 + 46
-        st = {"agy_model_down": {"gemini-4-hydrogen": reset}}
+        st = {"agy_model_down": {"gemini-helium": reset}}
         review.note_agy_quota(st, QUOTA_TEXT, now=1000, model="gemini-4-neon")
         self.assertNotIn("agy_down_until", st)
         self.assertNotIn("gemini-4-neon", st["agy_model_down"])
@@ -2571,10 +2571,10 @@ class AgyDownUntilTest(unittest.TestCase):
     def test_job_quota_error_marks_only_its_model(self):
         import review
         st = {}
-        review.note_agy_quota(st, QUOTA_TEXT, now=1000, model="gemini-4-hydrogen")
+        review.note_agy_quota(st, QUOTA_TEXT, now=1000, model="gemini-helium")
         self.assertNotIn("agy_down_until", st)
-        self.assertEqual(review.agy_live_model(st, "gemini-4-hydrogen", now=1000), "gemini-4-neon")
-        self.assertEqual(review.agy_live_model(st, "gemini-4-hydrogen", now=10**9), "gemini-4-hydrogen")
+        self.assertEqual(review.agy_live_model(st, "gemini-helium", now=1000), "gemini-4-neon")
+        self.assertEqual(review.agy_live_model(st, "gemini-helium", now=10**9), "gemini-helium")
 
     def test_probe_runs_a_tool(self):
         """2026-11-27: Neon answered a chat-only probe, but every job that ran a tool hit the shared quota."""
@@ -2586,9 +2586,9 @@ class AgyDownUntilTest(unittest.TestCase):
     def test_old_outage_is_probed_again_each_hour(self):
         """2026-12-09: a stale 75 h reset kept Antigravity out of reviews, but Hydrogen answered ok again."""
         import review
-        self.stub_probe_by_model({"gemini-4-hydrogen": "ok", "gemini-4-neon": QUOTA_TEXT})
+        self.stub_probe_by_model({"gemini-helium": "ok", "gemini-4-neon": QUOTA_TEXT})
         now = time.time()
-        st = {"agy_down_until": now + 10**6, "agy_model_down": {"gemini-4-hydrogen": now + 10**6},
+        st = {"agy_down_until": now + 10**6, "agy_model_down": {"gemini-helium": now + 10**6},
               "antigravity_checked": now - 4000, "antigravity-alt_checked": now - 4000}
         self.assertTrue(review.agy_ok(st, now=now))
         self.assertNotIn("agy_down_until", st)
@@ -4167,7 +4167,7 @@ class AgyNeonArtTests(unittest.TestCase):
     def test_antigravity_art_runs_on_neon(self):
         from review import agent_config
         self.assertEqual(agent_config("antigravity", "New creature: Lamplighter", "Paint the poses.", art=True)["model"], "gemini-4-neon")
-        self.assertEqual(agent_config("antigravity", "Fix a test", "Change the assertion.")["model"], "gemini-4-hydrogen")
+        self.assertEqual(agent_config("antigravity", "Fix a test", "Change the assertion.")["model"], "gemini-helium")
 
 
 class ClaudeArtBackTests(unittest.TestCase):
