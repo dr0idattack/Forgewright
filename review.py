@@ -3414,7 +3414,7 @@ def builder_prompt(key, text):
                 f"{text}{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:', key)}"
                 "\n\nCommit your work on this branch. Do not push and do not open a PR; the factory does that. "
                 f"{GITHUB_BUILDER_RULE} "
-                "End with a short summary: what changed, what you tested, what is not done.")
+                "Put your final summary and all requested evidence between standalone lines BEGIN PR REPORT and END PR REPORT. Keep BLOCKED inside if applicable.")
     return (f"You work on Linear issue {key} in this git worktree. Follow AGENTS.md (red/green TDD; run "
             f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}\n\n"
             "Commit your work on this branch. Do not push and do not open a PR; the factory does that. "
@@ -4452,7 +4452,15 @@ def agy_pr_text(key, issue_title, commits, summary, model, checks=""):
     first = re.sub(rf"^{key}:\s*", "", commits[0]).strip() if commits else ""
     if BACKEND == "github":
         summary = clean_output(summary)
-        if len(summary.strip()) > 2500:  # keep whole lines: a tail cut mid-line read as noise (demogame #130)
+        lines = summary.strip().splitlines()
+        if "BEGIN PR REPORT" in lines:
+            start = len(lines) - lines[::-1].index("BEGIN PR REPORT")
+            if "END PR REPORT" in lines[start:]:
+                report = "\n".join(lines[start:lines.index("END PR REPORT", start)])
+                summary = report if len(report) <= 24000 else "BLOCKED: PR report exceeds 24000 characters."
+            else:
+                summary = "BLOCKED: incomplete PR report."
+        elif len(summary.strip()) > 2500:
             summary = "\n".join(summary.strip()[-2500:].split("\n")[1:])
     title = first if len(first.split()) >= 3 else issue_title.strip()
     summary = re.sub(r"file://\S*?/(?:agy|grok)-worktrees/[^/\s]+/", "", summary)  # worktree links become repo paths
@@ -4463,7 +4471,9 @@ def agy_pr_text(key, issue_title, commits, summary, model, checks=""):
     unfinished = re.search(r"^[\s*>-]*BLOCKED:", summary, re.M) or re.search(rf"\bRefs #{num}\b", summary)
     closes = f"{'Refs' if unfinished else 'Closes'} #{num}\n\n" if BACKEND == "github" else ""
     checks = f"{checks.strip()}\n\n" if checks.strip() else ""
-    body = (f"{closes}Issue: {key} {issue_title.strip()}\n\n{checks}## Summary\n\n{summary.strip()[-2500:] or 'No summary.'}\n\n"
+    if BACKEND != "github":
+        summary = summary.strip()[-2500:]
+    body = (f"{closes}Issue: {key} {issue_title.strip()}\n\n{checks}## Summary\n\n{summary.strip() or 'No summary.'}\n\n"
             "## Commits\n\n" + "\n".join(f"- {c}" for c in commits) +
             "\n\n<!-- generated-by-cyrus -->")  # no agent attribution (AGENTS.md)
     return f"{key}: {title}"[:90], body
