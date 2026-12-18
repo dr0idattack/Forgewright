@@ -234,10 +234,36 @@ def worktree_newest(path):
     return newest
 
 
-def quiet_issues(keys, lines, now):
-    """{issue key: seconds since its last Cyrus event or worktree change}."""
+def newest_process_starts(lsof_out, ps_out, now):
+    """{issue key: epoch of the newest process start in its worktree}, from `lsof -Fpn` cwd and `ps -o pid=,etime=`
+    output. A Codex builder that works in /tmp logs no Cyrus event, but its new tool processes start in the worktree."""
+    ages = {}
+    for line in ps_out.splitlines():
+        m = re.match(r"\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*$", line)
+        if m:
+            d, h, mi, sec = (int(x or 0) for x in m.groups()[1:])
+            ages[m.group(1)] = ((d * 24 + h) * 60 + mi) * 60 + sec
+    out, pid = {}, None
+    for line in lsof_out.splitlines():
+        if line.startswith("p"):
+            pid = line[1:]
+        m = re.search(r"^n.*/\.cyrus/(?:agy-)?worktrees/(PLA-\d+)$", line)
+        if m and pid in ages:
+            out[m.group(1)] = max(out.get(m.group(1), 0), now - ages[pid])
+    return out
+
+
+def quiet_issues(keys, lines, now, procs=None):
+    """{issue key: seconds since its last Cyrus event, worktree change or new worktree process}."""
     events = last_events(lines)
-    return {k: max(0, now - max(events.get(k, 0), worktree_newest(os.path.join(WORKTREES, k)))) for k in keys}
+    return {k: max(0, now - max(events.get(k, 0), (procs or {}).get(k, 0),
+                                worktree_newest(os.path.join(WORKTREES, k)))) for k in keys}
+
+
+def worktree_process_starts(now):
+    lsof = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpn"], capture_output=True, text=True).stdout
+    ps = subprocess.run(["ps", "-axo", "pid=,etime="], capture_output=True, text=True).stdout
+    return newest_process_starts(lsof, ps, now)
 
 
 def cyrus_lines():
@@ -295,7 +321,7 @@ def main():
             pass
     cyrus = cyrus_lines()
     live = live_issues(now, cyrus)
-    problems = find_problems(red, prs, live, log_age, now, no_pr_counts(lines, now), quiet_issues(live, cyrus, now),
+    problems = find_problems(red, prs, live, log_age, now, no_pr_counts(lines, now), quiet_issues(live, cyrus, now, worktree_process_starts(now)),
                              queued_only(cyrus, now, process_issues()),
                              review_issues(subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True,
                                                           text=True).stdout))

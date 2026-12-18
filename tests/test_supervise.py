@@ -5,8 +5,8 @@ import tempfile
 import time
 import calendar
 
-from supervise import (find_problems, last_events, loop_age, new_problems, no_pr_counts, queued_only, queued_sessions,
-                       review_issues, session_starts)
+from supervise import (find_problems, last_events, loop_age, new_problems, newest_process_starts, no_pr_counts,
+                       queued_only, queued_sessions, review_issues, session_starts)
 
 NOW = 1_000_000.0
 MIN = 60
@@ -131,6 +131,18 @@ class LastEventsTests(unittest.TestCase):
                  "2026-12-07T23:11:44.038Z [WARN ] [AgentSessionManager] {session=a, platform=linear, issue=PLA-1227} Unknown message type",
                  "2026-12-07T23:12:00.000Z [INFO ] other"]
         self.assertEqual(last_events(lines), {"PLA-1227": calendar.timegm((2026, 12, 7, 23, 11, 44, 0, 0, 0))})
+
+
+class ProcessStartTests(unittest.TestCase):
+    """PLA-1495 (2026-12-18): a Codex art builder made files in /tmp and started an ssh mesh job 5 min before,
+    yet logged no Cyrus event and changed no worktree file, so supervise woke Claude for 'may be hung'."""
+
+    def test_newest_process_start_per_worktree(self):
+        lsof = "p3679\nn/Users/x/.cyrus/worktrees/PLA-1495\np290\nn/Users/x/.cyrus/worktrees/PLA-1495\n" \
+               "p11\nn/Users/x/.cyrus/agy-worktrees/PLA-9\np12\nn/Users/x/dev/other\n"
+        ps = "  3679   05:42\n  290   07:38\n   11 1-02:03:04\n   12   00:01\n"
+        self.assertEqual(newest_process_starts(lsof, ps, NOW),
+                         {"PLA-1495": NOW - (5 * 60 + 42), "PLA-9": NOW - (26 * 3600 + 3 * 60 + 4)})
 
 
 class NewProblemsTests(unittest.TestCase):

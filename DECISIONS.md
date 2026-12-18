@@ -687,3 +687,9 @@ Owner: "I want open code to try to use latest ember or braniac more than kimi". 
 
 ## 2026-12-18: A main gate that gives up runs once more
 A main gate gave up after 60 minutes under a load of 40 to 130, and main stayed unchecked until the next merge. Now a gate that gives up runs again once on the same commit (`main_timeout_sha`). A second timeout on that commit waits for a new commit, so a gate that always times out cannot loop.
+
+## 2026-12-18: a new process in the worktree counts as builder activity
+
+A Codex art builder wrote to /tmp and started a fresh ssh mesh job, yet logged no Cyrus event and changed no
+worktree file. supervise.py woke Claude for "may be hung" after 66 min. The quiet clock now also resets when a
+process starts in the worktree (`lsof` cwd + `ps etime`).
