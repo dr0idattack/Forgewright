@@ -4852,6 +4852,16 @@ class PreCheckTests(unittest.TestCase):
         self.assertEqual(len(prompts), 1)  # the LLM review runs, with the factory section in the body
         self.assertIn("## Acceptance (run by the factory at abc1234def)", prompts[0])
 
+    def test_clean_precheck_still_runs_targeted_tests_before_the_llm_review(self):
+        prompts, posted, ran, bodies = self._review_self_check([[], []])
+        self.assertEqual(ran, ["swift test --filter FooTests"])
+        self.assertEqual(len(prompts), 1)
+
+    def test_clean_precheck_with_a_failing_test_skips_the_llm_review(self):
+        prompts, posted, ran, bodies = self._review_self_check([[]], run_code=1)
+        self.assertEqual(prompts, [])  # owner 2026-12-18: no code review until static checks and unit tests pass
+        self.assertIn("FooTests.testX failed", posted[0])
+
     def test_failing_targeted_test_sends_fix_round_with_output(self):
         prompts, posted, ran, bodies = self._review_self_check([[self.NO_SHA]], run_code=1)
         self.assertEqual(prompts, [])
@@ -4895,6 +4905,37 @@ class PreCheckTests(unittest.TestCase):
             diff = "+++ b/AppTests/FooTests.swift\n+    func testNew() {}\n"
             with mock.patch.object(_review, "sh", side_effect=lambda *a, **k: mock.Mock(stdout=names if "--name-only" in a else diff)):
                 self.assertEqual(_review.targeted_commands(d), [])
+
+    def _targeted(self, files, diff, sim=False):
+        with tempfile.TemporaryDirectory() as d:
+            for path, text in files.items():
+                os.makedirs(os.path.join(d, os.path.dirname(path)), exist_ok=True)
+                with open(os.path.join(d, path), "w") as fh:
+                    fh.write(text)
+            if sim:
+                os.makedirs(os.path.join(d, "scripts"))
+                open(os.path.join(d, "scripts", "sim-test.sh"), "w").close()
+            names = "\n".join(files) + "\n"
+            with mock.patch.object(_review, "sh", side_effect=lambda *a, **k: mock.Mock(stdout=names if "--name-only" in a else diff)):
+                return _review.targeted_commands(d)
+
+    def test_app_test_runs_on_the_simulator_when_the_repo_has_sim_test(self):
+        files = {"AppTests/FooTests.swift": "final class FooTests: XCTestCase {\n    func testNew() {}\n}\n"}
+        diff = "+++ b/AppTests/FooTests.swift\n+    func testNew() {}\n"
+        self.assertEqual(self._targeted(files, diff, sim=True), ["scripts/sim-test.sh -only-testing:AppTests/FooTests"])
+
+    def test_changed_test_file_without_a_new_test_still_runs_its_classes(self):
+        files = {"AppTests/FooTests.swift": "final class FooTests: XCTestCase {\n    func testOld() {\n        XCTAssertTrue(true)\n    }\n}\n"}
+        diff = "+++ b/AppTests/FooTests.swift\n+        XCTAssertTrue(true)\n"
+        self.assertEqual(self._targeted(files, diff, sim=True), ["scripts/sim-test.sh -only-testing:AppTests/FooTests"])
+
+    def test_app_test_target_comes_from_xcodegen_and_the_script_from_the_lane(self):
+        files = {"Tests/FooTests.swift": "final class FooTests: XCTestCase {\n    func testNew() {}\n}\n",
+                 "scripts/gate.sh": "",
+                 "project.yml": "targets:\n  App:\n    sources:\n      - Sources\n  AppTests:\n    sources:\n      - Tests\n"}
+        diff = "+++ b/Tests/FooTests.swift\n+    func testNew() {}\n"
+        with mock.patch.dict(os.environ, {"FACTORY_APP_TEST_SCRIPT": "scripts/gate.sh"}):
+            self.assertEqual(self._targeted(files, diff), ["scripts/gate.sh -only-testing:AppTests/FooTests"])
 
     def test_builders_are_told_to_run_pr_lint(self):
         self.assertIn("pr_lint.py", _review.BUILDER_PR_RULE)

@@ -669,3 +669,6 @@ An issue that says "the owner already approved" its audio now merges after a pas
 
 ## 2026-12-16: an upload with code names is builder evidence
 The PR relay skips an unmarked comment that has an upload and three or more inline code spans, as it skips one with a head SHA. A builder fix-round report with two audio clips and no SHA was relayed as an owner comment and woke the builder for an extra round. The owner writes plain words; a builder report names code.
+
+## 2026-12-18: the factory runs the targeted tests before every LLM review
+Rework grew from 1.0 to 1.8 failed reviews per passed review (weeks 47 to 51). In two weeks, 179 of the failures were pre-check PR-body paperwork, such as no head SHA, no test result or "pending", and each one cost a builder fix round. The factory self-check that answers paperwork ran almost never: it skipped app tests that need the simulator, and test files that changed with no new test. Now the factory runs app tests with the lane's `app_test_script` (default `scripts/sim-test.sh`; Raindoku sets `scripts/gate.sh`) and takes the target from an XcodeGen `project.yml`. It runs every class in a changed test file, and it runs the tests on a clean pre-check too. No LLM review starts until the static checks and the unit tests pass. A failing test goes back to the builder with its output.
