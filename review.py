@@ -92,7 +92,7 @@ PR_LINT_RULE = (TARGETED_TESTS + " Before you push, run `python3 ~/.cyrus/factor
                 "a new sound has an audio file that fits the creature; "
                 "a changed screen has a screenshot beside the iPhone 17 Pro one. "
                 "Add `## Acceptance checklist` to the PR body: one `- [x] <item> — evidence: <test name, file, or link>` "
-                "line for each Acceptance item of the issue; pr_lint and the pre-check fail a missing item or evidence.")
+                "line for each Wanted and Acceptance item of the issue; pr_lint and the pre-check fail a missing item or evidence.")
 BUILDER_PR_RULE += " " + PR_LINT_RULE
 RELAY_MAX_PER_HOUR = 3  # per PR; stops a relay loop
 

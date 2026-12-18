@@ -162,7 +162,7 @@ def has_android_gate(root="."):
     return os.path.isfile(os.path.join(root, "scripts", "android-gate.sh"))
 
 
-SPEC_ACCEPTANCE = re.compile(r"^#+\s*Acceptance\b[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
+SPEC_ACCEPTANCE = re.compile(r"^#+\s*(?:Acceptance|Wanted)\b[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
 CHECKLIST = re.compile(r"^#+\s*Acceptance checklist[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
 BULLET = re.compile(r"^\s*[*-]\s+\S", re.M)
 CHECK_ITEM = re.compile(r"^\s*[*-]\s*\[([ xX])\]\s*(.*)$", re.M)
@@ -172,12 +172,11 @@ NO_EVIDENCE = re.compile(r"^(none|n/?a|todo|tbd|pending|-|\?)?\W*$", re.I)
 def acceptance_findings(spec, body):
     """The PR body's `## Acceptance checklist` answers each `## Acceptance` bullet of the issue with evidence
     (owner 2026-12-18: 96 LLM review fails were "spec not met", 52 "no evidence"; a cheap check asks first)."""
-    m = SPEC_ACCEPTANCE.search(spec or "")
-    need = len(BULLET.findall(m.group(1))) if m else 0
+    need = sum(len(BULLET.findall(m)) for m in SPEC_ACCEPTANCE.findall(spec or ""))
     if not need:
         return []
     fix = (f"Add `## Acceptance checklist` to the PR body: one `- [x] <item> — evidence: <test name, file, or link>` "
-           f"line for each of the issue's {need} Acceptance items.")
+           f"line for each of the issue's {need} Wanted and Acceptance items.")
     c = CHECKLIST.search(body or "")
     items = CHECK_ITEM.findall(c.group(1)) if c else []
     if not items:

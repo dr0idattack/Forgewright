@@ -378,3 +378,8 @@ class AcceptanceChecklistTests(unittest.TestCase):
     def test_lint_runs_the_checklist_when_given_the_spec(self):
         out = pr_lint.lint("## Tests\n`x` passed at abc1234", "abc1234", ["a.py"], "", "MERGEABLE", spec=self.SPEC)
         self.assertTrue(any("Acceptance checklist" in f for f in out))
+
+    def test_wanted_items_count_with_acceptance_items(self):
+        spec = "## Wanted\n\n* A.\n* B.\n\n## Acceptance\n\n* Test.\n"
+        out = " ".join(pr_lint.acceptance_findings(spec, "## Acceptance checklist\n- [x] Test — evidence: `T`\n"))
+        self.assertIn("1 of 3", out)
