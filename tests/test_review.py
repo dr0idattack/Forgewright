@@ -3098,6 +3098,29 @@ class GateLeftoverTests(unittest.TestCase):
         finally:
             gate.kill()
 
+    # 2026-12-18 Jukedrops: the gate on 5b155d94 gave up after 60 minutes under load 40-130, and main stayed
+    # unchecked: a gate that gives up must run again once, but not loop on a commit that always times out.
+    def test_gate_that_gives_up_runs_again_once(self):
+        import review
+        sha = "a" * 40
+
+        def give_up(st):
+            with mock.patch.object(review, "read_text", return_value=None), \
+                 mock.patch.object(review.os, "killpg"), \
+                 mock.patch.object(review, "checkout_detached", return_value=True), \
+                 mock.patch.object(review.os.path, "isdir", return_value=True), \
+                 mock.patch.object(review.os, "getloadavg", return_value=(1.0, 1.0, 1.0)), \
+                 mock.patch.object(review.subprocess, "Popen", return_value=mock.Mock(pid=777)) as popen, \
+                 mock.patch.object(review, "sh", return_value=mock.Mock(stdout=sha)):
+                review.main_gate(st, [], now=review.GATE_GIVE_UP + 1)
+            return popen
+
+        st = {"main_gate": {"sha": sha, "started": 0, "pid": 4242}, "main_red": None, "main_checked": sha}
+        give_up(st).assert_called_once()  # the same commit gates again
+        st["main_gate"]["started"] = 0
+        give_up(st).assert_not_called()  # a second timeout on the same commit waits for a new commit
+        self.assertIsNone(st["main_gate"])
+
     def test_new_gate_records_its_pid(self):
         import review
         st = {"main_gate": None, "main_red": None, "main_checked": "a" * 40}

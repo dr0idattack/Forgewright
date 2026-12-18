@@ -5839,6 +5839,8 @@ def main_gate(st, issues, now=None):
     if state == "timeout":
         print(f"main gate on {gate['sha']} gave up after {GATE_GIVE_UP // 60} minutes", file=sys.stderr)
         st["main_gate"] = None
+        if st.get("main_timeout_sha") != gate["sha"]:  # one more try on the same commit, then wait for a new one
+            st["main_timeout_sha"], st["main_checked"] = gate["sha"], None
     elif state == "killed":
         print(f"main gate on {gate['sha'][:9]} was killed by a signal; it runs again")
         st["main_gate"], st["main_checked"] = None, None
