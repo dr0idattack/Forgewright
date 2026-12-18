@@ -348,3 +348,33 @@ class StraySidecarTests(unittest.TestCase):
         out = pr_lint.lint(None, SHA, ["assets/x/briar.glb", "assets/x/briar.glb.import",
                                        "scripts/a.gd", "scripts/a.gd.uid"], "", "MERGEABLE")
         self.assertFalse([f for f in out if "Stray sidecar" in f])
+
+
+class AcceptanceChecklistTests(unittest.TestCase):
+    # Owner 2026-12-18: 96 LLM fails were "spec not met" and 52 "no evidence"; the pre-check asks for both first.
+    SPEC = "Do X.\n\n## Acceptance\n\n* Failing test first: X works.\n* Screenshot of the screen.\n\n## Notes\n\n* not a bullet to check\n"
+
+    def test_no_acceptance_section_needs_no_checklist(self):
+        self.assertEqual(pr_lint.acceptance_findings("Do X.", "body"), [])
+
+    def test_missing_checklist_is_a_finding(self):
+        out = pr_lint.acceptance_findings(self.SPEC, "## Tests\nok")
+        self.assertEqual(len(out), 1)
+        self.assertIn("Acceptance checklist", out[0])
+        self.assertIn("2", out[0])
+
+    def test_full_checklist_with_evidence_passes(self):
+        body = ("## Acceptance checklist\n- [x] Failing test first — evidence: `FooTests.testX` red then green\n"
+                "- [x] Screenshot — evidence: https://github.com/user-attachments/assets/abc\n")
+        self.assertEqual(pr_lint.acceptance_findings(self.SPEC, body), [])
+
+    def test_short_checklist_unchecked_item_and_empty_evidence_fail(self):
+        body = "## Acceptance checklist\n- [ ] Failing test first — evidence: pending\n"
+        out = " ".join(pr_lint.acceptance_findings(self.SPEC, body))
+        self.assertIn("1 of 2", out)
+        self.assertIn("not checked", out)
+        self.assertIn("no evidence", out)
+
+    def test_lint_runs_the_checklist_when_given_the_spec(self):
+        out = pr_lint.lint("## Tests\n`x` passed at abc1234", "abc1234", ["a.py"], "", "MERGEABLE", spec=self.SPEC)
+        self.assertTrue(any("Acceptance checklist" in f for f in out))

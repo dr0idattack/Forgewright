@@ -4767,7 +4767,7 @@ class PreCheckTests(unittest.TestCase):
              mock.patch.object(_review, "issue", return_value={"id": "i", "description": "d", "title": "t"}), \
              mock.patch.object(_review, "set_status"), mock.patch.object(_review, "owner_labeled", return_value=False), \
              mock.patch.object(_review, "pr_tree", side_effect=lambda *a: contextlib.nullcontext("/t")), \
-             mock.patch.object(_review, "pre_check", side_effect=lambda pr, tree, body: seen.append(body) or ["x"]), \
+             mock.patch.object(_review, "pre_check", side_effect=lambda pr, tree, body, spec="": seen.append(body) or ["x"]), \
              mock.patch.object(_review.scanners, "scan", return_value={"block": [], "warn": []}), \
              mock.patch.object(_review, "pr_open", return_value=True), \
              mock.patch.object(_review, "comment"), mock.patch.object(_review, "linear"), \
@@ -4936,6 +4936,16 @@ class PreCheckTests(unittest.TestCase):
         diff = "+++ b/Tests/FooTests.swift\n+    func testNew() {}\n"
         with mock.patch.dict(os.environ, {"FACTORY_APP_TEST_SCRIPT": "scripts/gate.sh"}):
             self.assertEqual(self._targeted(files, diff), ["scripts/gate.sh -only-testing:AppTests/FooTests"])
+
+    def test_builders_are_told_to_write_the_acceptance_checklist(self):
+        self.assertIn("## Acceptance checklist", _review.BUILDER_PR_RULE)
+
+    def test_pre_check_gives_the_issue_spec_to_pr_lint(self):
+        seen = {}
+        with mock.patch.object(_review, "sh", return_value=mock.Mock(stdout="")), \
+             mock.patch.object(_review.pr_lint, "lint", side_effect=lambda *a, **k: seen.update(k) or []):
+            _review.pre_check({"headRefOid": "abc"}, "/t", "body", spec="## Acceptance\n* x\n")
+        self.assertEqual(seen.get("spec"), "## Acceptance\n* x\n")
 
     def test_builders_are_told_to_run_pr_lint(self):
         self.assertIn("pr_lint.py", _review.BUILDER_PR_RULE)
