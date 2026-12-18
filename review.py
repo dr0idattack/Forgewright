@@ -2210,7 +2210,10 @@ def targeted_commands(tree):
     cmds = [f"swift test --package-path {shlex.quote(p)} -c release -Xswiftc -enable-testing -Xswiftc -warnings-as-errors "
             f"--filter {shlex.quote('|'.join(c))}" for p, c in pkgs.items()]
     if app:
-        cmds.append(f"{script} " + " ".join(f"-only-testing:{shlex.quote(t)}" for t in app))
+        # A fresh review tree has no generated Xcode project: xcodebuild says "'App.xcodeproj' does not exist".
+        gen = ("xcodegen generate --quiet && " if os.path.isfile(os.path.join(tree, "project.yml"))
+               and not glob.glob(os.path.join(tree, "*.xcodeproj")) else "")
+        cmds.append(f"{gen}{script} " + " ".join(f"-only-testing:{shlex.quote(t)}" for t in app))
     js = [n for n in names if JS_TEST.search(n) and os.path.isfile(os.path.join(tree, n))]
     if js and os.path.isfile(os.path.join(tree, "package.json")):
         cmds.append("npm ci && npm test -- " + " ".join(shlex.quote(n) for n in js))
