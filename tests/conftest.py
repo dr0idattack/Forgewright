@@ -5,6 +5,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "mac"), os.path.join(ROOT, "github")]  # shared, Mac-only and GitHub-only scripts
 
+for _k in [k for k in os.environ if k.startswith("FACTORY_")]:  # the shell's factory settings (supervise.py)
+    del os.environ[_k]  # must not change test results either (2026-12-19: 12 prompt tests failed in the retro)
 os.environ["FORGEWRIGHT_LOCAL_ENV"] = ""  # an install's factory.local.env must not change test results
 os.environ["FORGEWRIGHT_NO_POPUPS"] = "1"
 

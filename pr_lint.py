@@ -186,7 +186,9 @@ def without_full_gate(spec):
 def acceptance_findings(spec, body):
     """The PR body's `## Acceptance checklist` answers each `## Acceptance` bullet of the issue with evidence
     (owner 2026-12-18: 96 LLM review fails were "spec not met", 52 "no evidence"; a cheap check asks first)."""
-    need = sum(len(BULLET.findall(m)) for m in SPEC_ACCEPTANCE.findall(without_full_gate(spec)))
+    # Count each bullet once: an issue comment can quote the Wanted and Acceptance lists again (2026-12-19).
+    need = len({line.strip() for m in SPEC_ACCEPTANCE.findall(without_full_gate(spec))
+                for line in m.splitlines() if BULLET.match(line)})
     if not need:
         return []
     fix = (f"Add `## Acceptance checklist` to the PR body: one `- [x] <item> — evidence: <test name, file, or link>` "
