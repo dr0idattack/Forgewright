@@ -391,6 +391,34 @@ class AcceptanceChecklistTests(unittest.TestCase):
                 "- [ ] Full `scripts/gate.sh` passes — evidence: not run, the main gate runs it\n")
         self.assertEqual(pr_lint.acceptance_findings(self.FULL_GATE_SPEC, body), [])
 
+    # Redgrain PR #4 (PLA-1526): item 6 stayed unchecked because the full gate runs on main, not on the PR.
+    # The item said why it cannot be met, and the pre-check still blocked the PR twice.
+    def test_unchecked_item_with_a_cannot_be_met_reason_passes(self):
+        body = ("## Acceptance checklist\n"
+                "- [x] Failing test first — evidence: `FooTests.testX` red then green\n"
+                "- [ ] Screenshot of the screen — cannot be met in this PR: the screen is not in the diff\n")
+        self.assertEqual(pr_lint.acceptance_findings(self.SPEC, body), [])
+
+    def test_unchecked_item_with_cannot_be_met_reason_and_evidence_passes(self):
+        body = ("## Acceptance checklist\n"
+                "- [x] Failing test first — evidence: `FooTests.testX` red then green\n"
+                "- [ ] Screenshot of the screen — cannot be met: no screen changed; evidence: `FooTests.testX`\n")
+        self.assertEqual(pr_lint.acceptance_findings(self.SPEC, body), [])
+
+    def test_unchecked_item_saying_cannot_be_met_with_no_reason_fails(self):
+        body = ("## Acceptance checklist\n"
+                "- [x] Failing test first — evidence: `FooTests.testX` red then green\n"
+                "- [ ] Screenshot of the screen — cannot be met\n")
+        out = " ".join(pr_lint.acceptance_findings(self.SPEC, body))
+        self.assertIn("not checked", out)
+
+    def test_unchecked_item_with_another_reason_still_fails(self):
+        body = ("## Acceptance checklist\n"
+                "- [x] Failing test first — evidence: `FooTests.testX` red then green\n"
+                "- [ ] Screenshot of the screen — not done yet, will do it later\n")
+        out = " ".join(pr_lint.acceptance_findings(self.SPEC, body))
+        self.assertIn("not checked", out)
+
     def test_lint_runs_the_checklist_when_given_the_spec(self):
         out = pr_lint.lint("## Tests\n`x` passed at abc1234", "abc1234", ["a.py"], "", "MERGEABLE", spec=self.SPEC)
         self.assertTrue(any("Acceptance checklist" in f for f in out))

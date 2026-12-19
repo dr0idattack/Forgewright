@@ -170,6 +170,10 @@ NO_EVIDENCE = re.compile(r"^(none|n/?a|todo|tbd|pending|-|\?)?\W*$", re.I)
 
 
 FULL_GATE = re.compile(r"full\s+`?(?:scripts/)?gate\.sh|full gate|main gate runs", re.I)
+# An unchecked item that says why it cannot be met, with words after the phrase, does not block the PR
+# (Redgrain PR #4, PLA-1526: item 6 said the full gate runs on main, and the pre-check blocked it twice).
+# The LLM review still judges whether the reason holds. A bare "cannot be met" with no reason still fails.
+CANNOT_BE_MET = re.compile(r"\bcan(?:not|'t| not) be (?:met|satisfied)\b[^\w]*(\w.*)$", re.I)
 
 
 def without_full_gate(spec):
@@ -196,6 +200,8 @@ def acceptance_findings(spec, body):
         out.append(f"Acceptance checklist has {len(items)} of {need} items. {fix}")
     for n, (mark, text) in enumerate(items, 1):
         ev = re.search(r"evidence:\s*(.*)$", text, re.I)
+        if mark == " " and CANNOT_BE_MET.search(text):
+            continue  # the printed reason stands in for the check and its evidence; the LLM review judges it
         if mark == " ":
             out.append(f"Acceptance checklist item {n} is not checked. Meet it, or say in the item why it cannot be met.")
         if not ev or NO_EVIDENCE.match(ev.group(1).strip()):
