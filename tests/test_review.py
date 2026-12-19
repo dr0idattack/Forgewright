@@ -630,6 +630,21 @@ class AlarmTest(unittest.TestCase):
         stalled(st, "fp1", waiting=True, now=0)
         self.assertFalse(stalled(st, "fp2", waiting=True, now=5 * 3600))
 
+    def test_stall_mail_says_locked_screen_and_has_no_local_link(self):
+        # 2026-12-19: the Redgrain stall mail sent the owner's phone to http://127.0.0.1:3457, and it did not say
+        # that merges waited only for an unlocked screen.
+        st = {"fp_at": 0, "gui_wait_at": 4 * 3600}
+        prs = [{"number": 20, "headRefOid": "a", "isDraft": False}]
+        with mock.patch.object(_review, "factory_waiting", return_value=["PR #20"]), \
+             mock.patch.object(_review, "statuses", return_value=[]), \
+             mock.patch.object(_review.time, "time", return_value=4 * 3600 + 1), \
+             mock.patch.object(_review, "alarm") as alarm:
+            st["fp"] = json.dumps([[[20, "a", False, None]], [], None, None])
+            _review.check_stall(st, prs, [])
+        body = alarm.call_args.args[3]
+        self.assertNotIn("127.0.0.1", body)
+        self.assertIn("unlock", body)
+
     def test_no_waiting_work_is_not_a_stall(self):
         from review import stalled
         st = {}
@@ -3093,6 +3108,7 @@ class GateHostFaultTests(unittest.TestCase):
         alarm.assert_not_called()
         popen.assert_not_called()
         self.assertIsNone(st["main_red"])
+        self.assertEqual(st["gui_wait_at"], 100)  # the stall mail names the locked screen
         _, _, popen = self.run_gate(st, now=100 + review.RED_RERUN_AFTER + 1)
         popen.assert_called_once()
 

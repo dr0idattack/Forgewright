@@ -699,3 +699,6 @@ Redgrain PR #9 failed three reviews on the issue item "Full `scripts/gate.sh` pa
 
 ## 2026-12-18: A locked screen is not a red main
 The Redgrain gate passed every code step, but the screen locked during the app smoke ("UNVERIFIED 9 app smoke (no GUI session)"). The factory filed a red-main issue and paused merges. Now a gate whose only gap is that line files no issue and no alarm, and runs again in an hour. A gate with any FAIL step is still red.
+
+## 2026-12-19: The stall mail names a locked screen and has no local link
+The Redgrain stall mail sent the owner phone to http://127.0.0.1:3457, which only opens on the Mac, and it did not say why nothing moved. Now it says "On the Mac" in place of the link, and when the last main gate waited for an unlocked screen, it says so first.
