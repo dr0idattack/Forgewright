@@ -703,5 +703,7 @@ The Redgrain gate passed every code step, but the screen locked during the app s
 ## 2026-12-19: The stall mail names a locked screen and has no local link
 The Redgrain stall mail sent the owner phone to http://127.0.0.1:3457, which only opens on the Mac, and it did not say why nothing moved. Now it says "On the Mac" in place of the link, and when the last main gate waited for an unlocked screen, it says so first.
 
+## 2026-12-19: an unchecked acceptance item that says why it cannot be met does not block the PR
+Redgrain PR #4 failed the pre-check twice on acceptance item 6. The item was unchecked, said the full gate runs on main and not on the PR, and the pre-check still blocked it. Now an unchecked item with `cannot be met: <reason>` (or `can't be met` / `cannot be satisfied`) passes the pre-check, with no evidence item needed. A bare `cannot be met` with no reason after it still fails. Picked reading (PLA-1526): pass here, not a trip to the arbiter. The pre-check is deterministic and cheap; the LLM review that follows still judges whether the reason holds, and the arbiter still decides after repeated review fails. Undo: remove `CANNOT_BE_MET` and its `continue` in `acceptance_findings` in `pr_lint.py`.
 ## 2026-12-19: Agent cards show the tool and its command
 The status page showed the last raw line of a Claude session log, such as "- **timeout**: 590000" or "[object Object]". Now `card_line` shows the last response text, or the last tool with its description, command or first plain parameter.
