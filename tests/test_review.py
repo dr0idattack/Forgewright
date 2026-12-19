@@ -22,6 +22,14 @@ from review import with_spec
 
 
 import review as _review
+
+
+class NoRealGateTest(unittest.TestCase):
+    # 2026-12-19: test_gate_that_gives_up_stops_its_session reached the real Popen after #46 and started the real
+    # Riveting gate (Pegforge simulator tests at 100%+ CPU) on each suite run. A test run must never start a gate.
+    def test_a_test_run_cannot_start_a_real_gate(self):
+        self.assertFalse(_review.MAIN_GATE_DIR.startswith(_review.HOME), _review.MAIN_GATE_DIR)
+        self.assertFalse(_review.MAIN_GATE_LOG.startswith(_review.HOME), _review.MAIN_GATE_LOG)
 from localcfg import get
 
 
@@ -3129,6 +3137,7 @@ class GateLeftoverTests(unittest.TestCase):
         st = {"main_gate": {"sha": "a" * 40, "started": 0, "pid": 4242}, "main_red": None, "main_checked": "a" * 40}
         with mock.patch.object(review, "read_text", return_value=None), \
              mock.patch.object(review.os, "killpg", side_effect=ProcessLookupError) as killpg, \
+             mock.patch.object(review.subprocess, "Popen"), \
              mock.patch.object(review, "sh", return_value=mock.Mock(stdout="a" * 40)):
             review.main_gate(st, [], now=review.GATE_GIVE_UP + 1)
         killpg.assert_called_once_with(4242, review.signal.SIGTERM)  # a session that is gone is no error
@@ -3141,6 +3150,7 @@ class GateLeftoverTests(unittest.TestCase):
               "main_checked": "a" * 40}
         try:
             with mock.patch.object(review, "read_text", return_value=None), \
+                 mock.patch.object(review.subprocess, "Popen"), \
                  mock.patch.object(review, "sh", return_value=mock.Mock(stdout="a" * 40)):
                 review.main_gate(st, [], now=review.GATE_GIVE_UP + 1)
             self.assertIsNotNone(gate.wait(timeout=5), "the gate's session is stopped")
