@@ -3078,6 +3078,31 @@ class GateHostFaultTests(unittest.TestCase):
         _, _, popen = self.run_gate(st, now=100 + review.RED_RERUN_AFTER + 1)
         popen.assert_called_once()
 
+    # 2026-12-18 Redgrain: every code step passed, but the screen locked during the app smoke
+    # ("UNVERIFIED 9 app smoke (no GUI session)"). That is the host: no red issue, no alarm; run again in an hour.
+    LOCKED = ("PASS         7 benchmark\nUNVERIFIED: screen locked during the run (menu-journey)\n"
+              "UNVERIFIED   9 app smoke (no GUI session)\nGATE: FAIL\n")
+
+    def test_locked_screen_files_no_issue_and_runs_again_later(self):
+        import review
+        self.LOG = self.LOCKED
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": None,
+              "main_checked": "a" * 40}
+        create, alarm, popen = self.run_gate(st, now=100)
+        create.assert_not_called()
+        alarm.assert_not_called()
+        popen.assert_not_called()
+        self.assertIsNone(st["main_red"])
+        _, _, popen = self.run_gate(st, now=100 + review.RED_RERUN_AFTER + 1)
+        popen.assert_called_once()
+
+    def test_locked_screen_with_a_real_failure_is_still_red(self):
+        self.LOG = "FAIL         2 swift test (1 failed)\n" + self.LOCKED
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": None,
+              "main_checked": "a" * 40}
+        create, _, _ = self.run_gate(st, now=100)
+        create.assert_called_once()
+
 
 class GateLeftoverTests(unittest.TestCase):
     # 2026-12-08: main gates on d6cbe399 and 80c974dc gave up after 60 minutes. Each left its xcodebuild test

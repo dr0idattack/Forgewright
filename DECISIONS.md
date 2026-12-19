@@ -696,3 +696,6 @@ process starts in the worktree (`lsof` cwd + `ps etime`).
 
 ## 2026-12-18: Full-gate items in an issue are not builder items
 Redgrain PR #9 failed three reviews on the issue item "Full `scripts/gate.sh` passes", and it reached the owner. Builders run targeted tests; the main gate runs the full gate after merge. Now `pr_lint.without_full_gate` drops spec bullets that ask for the full gate. The pre-check does not count them, and it ignores an unchecked full-gate line in the acceptance checklist. The reviewer and arbiter prompts get the spec without them.
+
+## 2026-12-18: A locked screen is not a red main
+The Redgrain gate passed every code step, but the screen locked during the app smoke ("UNVERIFIED 9 app smoke (no GUI session)"). The factory filed a red-main issue and paused merges. Now a gate whose only gap is that line files no issue and no alarm, and runs again in an hour. A gate with any FAIL step is still red.

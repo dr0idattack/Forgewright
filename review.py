@@ -5729,6 +5729,11 @@ def host_fault(log_text):
     return next((l.strip() for l in log_text.splitlines() if any(f in l for f in HOST_FAULTS)), "")
 
 
+def gui_wait(log_text):
+    """The gate's only gap is an app smoke that needed the screen (locked, or no GUI session): the host, not the code."""
+    return "no GUI session" in log_text and not re.search(r"^FAIL[:\s]", log_text, re.M)
+
+
 def gate_rerun_due(st, issues, now=None):
     """Run the gate again on the same commit, or merges stay paused for good: at once when the fix issue
     is closed, and once an hour after a red while it is open (a flaky test, or a fix session that died)."""
@@ -5848,6 +5853,12 @@ def main_gate(st, issues, now=None):
         st["main_gate"], st["main_checked"] = None, None
         if os.path.exists(MAIN_GATE_DONE):
             os.remove(MAIN_GATE_DONE)
+    elif state == "red" and gui_wait(read_text(MAIN_GATE_LOG) or ""):
+        print(f"main gate on {gate['sha'][:9]}: app smoke needs the screen (locked); no issue, it runs again in an hour")
+        st["main_gate"], st["main_checked"], st["host_fault_at"] = None, None, now
+        if os.path.exists(MAIN_GATE_DONE):
+            os.remove(MAIN_GATE_DONE)
+        return
     elif state == "red" and host_fault(read_text(MAIN_GATE_LOG) or ""):
         alarm(st, f"host-fault-{gate['sha'][:9]}", f"{REPO}: main gate cannot run, the host toolchain is broken",
               host_fault(read_text(MAIN_GATE_LOG)) + "\nFix the host (after an Xcode update: sudo xcodebuild -runFirstLaunch; "
