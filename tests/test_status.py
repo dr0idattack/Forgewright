@@ -1,7 +1,7 @@
 import unittest
 import json
 import time
-from status import agents, descendants, opencode_steps, model_states, pr_line, active_trees, FACTORY
+from status import card_line, agents, descendants, opencode_steps, model_states, pr_line, active_trees, FACTORY
 
 PS = """  PID     ELAPSED COMMAND
   101    05:10 /x/claude-agent-sdk-darwin-arm64/claude --output-format stream-json
@@ -566,3 +566,22 @@ class LaneModelHealthTest(unittest.TestCase):
         self.assertTrue(rows["k"].startswith("down until "))
         self.assertEqual(rows["b"], "ok")
         self.assertEqual(rows["never"], "not checked")
+
+
+class CardLineTests(unittest.TestCase):
+    # 2026-12-19: agent cards showed "- **timeout**: 590000" and "- **links**: [object Object],[object Object]".
+    def test_card_shows_the_tool_and_its_command_not_a_raw_parameter(self):
+        log = ["### 15:57:00 - Tool: Bash", "", "- **command**: cd ~/w && swift test --filter X", "- **timeout**: 590000", ""]
+        self.assertEqual(card_line(log), "Bash: cd ~/w && swift test --filter X")
+
+    def test_card_prefers_a_description_and_skips_object_dumps(self):
+        log = ["### 15:57:21 - Tool: mcp__linear__save_issue", "", "- **id**: PLA-1530", "- **state**: Done",
+               "- **links**: [object Object],[object Object]"]
+        self.assertEqual(card_line(log), "mcp__linear__save_issue: PLA-1530")
+        log = ["### 15:57:10 - Tool: Bash", "- **command**: gh pr close 15", "- **description**: Close PR 15"]
+        self.assertEqual(card_line(log), "Bash: Close PR 15")
+
+    def test_card_shows_the_last_response_text(self):
+        log = ["### 15:57:00 - Tool: Bash", "- **command**: ls", "", "## 15:57:46 - Claude Response", "",
+               "Updating the AI test to report what the AI did."]
+        self.assertEqual(card_line(log), "Updating the AI test to report what the AI did.")

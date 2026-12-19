@@ -163,6 +163,33 @@ def tail(path, n=6):
         return []
 
 
+def card_line(lines):
+    """One readable line for an agent card from a Cyrus session log: the last response text, or the last tool with its
+    description, command or first plain parameter (never a raw "- **timeout**" or "[object Object]" line)."""
+    params, last = {}, ""
+    for line in lines:
+        line = line.rstrip()
+        m = re.match(r"#+ [\d:]+ - Tool: (\S+)", line)
+        if m:
+            params, last = {}, m.group(1)
+            continue
+        if re.match(r"#+ [\d:]+ - ", line):
+            params, last = {}, ""
+            continue
+        p = re.match(r"- \*\*(\w+)\*\*: (.*)", line)
+        if p and last:
+            if "[object Object]" not in p.group(2):
+                params.setdefault(p.group(1), p.group(2))
+            continue
+        if line and not last and not line.startswith(("-", "#", "`")):
+            params = {"_text": line}
+    if last:
+        val = params.get("description") or params.get("command") or next(
+            (v for k, v in params.items() if k not in ("timeout", "max_results")), "")
+        return f"{last}: {val}" if val else last
+    return params.get("_text", "")
+
+
 def latest_log(row):
     if row["agent"] == "antigravity":
         return HOME / "agy-worktrees" / f"{row['issue']}-agy.log"
@@ -692,7 +719,7 @@ def page():
             lines = " ".join((opencode_recent(cwd_of(r["pid"]), 1) or [""])[-1].split())
         else:
             log = latest_log(r) if r["issue"] else None
-            lines = " ".join((tail(log, 1) or [""])[-1].split()) if log else ""
+            lines = " ".join(card_line(tail(log, 40)).split()) if log else ""
         role = f' {r["role"]}' if r["role"] in ("review", "probe", "plan") else ""
         cards += (f'<a class="agent" href="/agent/{e(r["pid"])}"><div class="ah">'
                   f'<b>{e(r["issue"] or "-")}</b><span class="tag">{e(r["agent"] + role)}</span>'

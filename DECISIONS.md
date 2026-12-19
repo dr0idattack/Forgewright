@@ -702,3 +702,6 @@ The Redgrain gate passed every code step, but the screen locked during the app s
 
 ## 2026-12-19: The stall mail names a locked screen and has no local link
 The Redgrain stall mail sent the owner phone to http://127.0.0.1:3457, which only opens on the Mac, and it did not say why nothing moved. Now it says "On the Mac" in place of the link, and when the last main gate waited for an unlocked screen, it says so first.
+
+## 2026-12-19: Agent cards show the tool and its command
+The status page showed the last raw line of a Claude session log, such as "- **timeout**: 590000" or "[object Object]". Now `card_line` shows the last response text, or the last tool with its description, command or first plain parameter.
