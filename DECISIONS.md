@@ -708,3 +708,6 @@ Redgrain PR #4 failed the pre-check twice on acceptance item 6. The item was unc
 
 ## 2026-12-19: Agent cards show the tool and its command
 The status page showed the last raw line of a Claude session log, such as "- **timeout**: 590000" or "[object Object]". Now `card_line` shows the last response text, or the last tool with its description, command or first plain parameter.
+
+## 2026-12-19: A test run never starts a real gate
+After #46, `test_gate_that_gives_up_stops_its_session` reached the real Popen and started the real Riveting gate on each suite run: Pegforge simulator tests ran at 100%+ CPU with no change on main. Now `tests/conftest.py` points the main gate tree, log and done file at a temp dir, and the two give-up tests mock Popen. `NoRealGateTest` guards it.
