@@ -412,6 +412,15 @@ class AcceptanceChecklistTests(unittest.TestCase):
         out = " ".join(pr_lint.acceptance_findings(self.SPEC, body))
         self.assertIn("not checked", out)
 
+    # 2026-12-19: an issue comment quoted the edited Wanted and Acceptance lists again. The pre-check counted
+    # each repeat and asked for 35 items where the issue had 9, and the builder could not get it clean.
+    def test_a_bullet_repeated_in_a_comment_counts_once(self):
+        spec = self.SPEC + "\n## Comments\n\n### 2026-12-19\n\n## Acceptance\n\n* Failing test first: X works.\n" \
+                           "* Screenshot of the screen.\n"
+        body = ("## Acceptance checklist\n- [x] Failing test first — evidence: `FooTests.testX` red then green\n"
+                "- [x] Screenshot — evidence: https://github.com/user-attachments/assets/abc\n")
+        self.assertEqual(pr_lint.acceptance_findings(spec, body), [])
+
     def test_unchecked_item_with_another_reason_still_fails(self):
         body = ("## Acceptance checklist\n"
                 "- [x] Failing test first — evidence: `FooTests.testX` red then green\n"
