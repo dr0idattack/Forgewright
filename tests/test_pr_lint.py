@@ -375,6 +375,22 @@ class AcceptanceChecklistTests(unittest.TestCase):
         self.assertIn("not checked", out)
         self.assertIn("no evidence", out)
 
+    # 2026-12-18 Redgrain PR #9: the issue asked "Full `scripts/gate.sh` passes", but builders run targeted tests
+    # and the main gate runs the full gate after merge. Three reviews failed on that item and it reached the owner.
+    FULL_GATE_SPEC = ("## Acceptance\n\n* Failing test first: storms are seeded.\n* Full `scripts/gate.sh` passes.\n"
+                      "* The targeted tests pass. The main gate runs the full `scripts/gate.sh` after merge.\n")
+
+    def test_full_gate_items_are_not_builder_items(self):
+        self.assertEqual(pr_lint.without_full_gate(self.FULL_GATE_SPEC),
+                         "## Acceptance\n\n* Failing test first: storms are seeded.\n")
+        body = "## Acceptance checklist\n- [x] Failing test first — evidence: `StormTests.testSeeded` red then green\n"
+        self.assertEqual(pr_lint.acceptance_findings(self.FULL_GATE_SPEC, body), [])
+
+    def test_unchecked_full_gate_item_in_the_checklist_is_no_finding(self):
+        body = ("## Acceptance checklist\n- [x] Failing test first — evidence: `StormTests.testSeeded` red then green\n"
+                "- [ ] Full `scripts/gate.sh` passes — evidence: not run, the main gate runs it\n")
+        self.assertEqual(pr_lint.acceptance_findings(self.FULL_GATE_SPEC, body), [])
+
     def test_lint_runs_the_checklist_when_given_the_spec(self):
         out = pr_lint.lint("## Tests\n`x` passed at abc1234", "abc1234", ["a.py"], "", "MERGEABLE", spec=self.SPEC)
         self.assertTrue(any("Acceptance checklist" in f for f in out))

@@ -693,3 +693,6 @@ A main gate gave up after 60 minutes under a load of 40 to 130, and main stayed 
 A Codex art builder wrote to /tmp and started a fresh ssh mesh job, yet logged no Cyrus event and changed no
 worktree file. supervise.py woke Claude for "may be hung" after 66 min. The quiet clock now also resets when a
 process starts in the worktree (`lsof` cwd + `ps etime`).
+
+## 2026-12-18: Full-gate items in an issue are not builder items
+Redgrain PR #9 failed three reviews on the issue item "Full `scripts/gate.sh` passes", and it reached the owner. Builders run targeted tests; the main gate runs the full gate after merge. Now `pr_lint.without_full_gate` drops spec bullets that ask for the full gate. The pre-check does not count them, and it ignores an unchecked full-gate line in the acceptance checklist. The reviewer and arbiter prompts get the spec without them.
