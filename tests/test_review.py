@@ -3025,6 +3025,27 @@ class GreenClosesRedTests(unittest.TestCase):
         closed = [a[3] for a in calls if a[:3] == ("gh", "pr", "close")]
         self.assertEqual(closed, ["846"])
 
+    def test_green_rerun_of_the_same_commit_keeps_the_fix_pr(self):
+        # 2026-12-19: 7b9fbf508 went red on a flaky test, then green on a rerun of the same commit. The factory closed
+        # fix PR #258 and its issue, so the fix was lost and the same test made main red again 12 hours later.
+        import review
+        prs = '[{"number": 258, "headRefName": "examplefactory/pla-1539-main-is-red"}]'
+        for listed, want_issue in ((prs, []), ("[]", ["PLA-1539"])):
+            st = {"main_gate": {"sha": "a" * 40, "started": 0},
+                  "main_red": {"sha": "a" * 40, "issue": "PLA-1539", "at": 0}, "main_checked": "a" * 40}
+            calls, closed = [], []
+            def sh(*a, **k):
+                calls.append(a)
+                return mock.Mock(stdout=listed if a[:3] == ("gh", "pr", "list") else "a" * 40)
+            with mock.patch.object(review, "read_text", return_value="0\n"), \
+                 mock.patch.object(review.os, "remove"), \
+                 mock.patch.object(review, "close_issue", side_effect=lambda k, b: closed.append(k)), \
+                 mock.patch.object(review, "sh", side_effect=sh):
+                review.main_gate(st, [{"identifier": "PLA-1539"}], now=100)
+            self.assertEqual([a for a in calls if a[:3] == ("gh", "pr", "close")], [])
+            self.assertEqual(closed, want_issue)
+            self.assertIsNone(st["main_red"])  # merges go on
+
     def test_green_gate_without_red_closes_nothing(self):
         import review
         st = {"main_gate": {"sha": "b" * 40, "started": 0}, "main_red": None, "main_checked": "b" * 40}
