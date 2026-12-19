@@ -5659,10 +5659,13 @@ def check_stall(st, prs, issues):
                              (statuses(p["headRefOid"]) or [{}])[0].get("state")) for p in prs),
                      sorted((i["identifier"], i["state"]["type"], bool(i.get("delegate"))) for i in issues),
                      st.get("agy"), st.get("grok")])
-    if stalled(st, fp, bool(waiting), time.time()):
+    now = time.time()
+    if stalled(st, fp, bool(waiting), now):
+        why = ("Merges wait for the main gate: its app smoke needs an unlocked Mac screen. Unlock the Mac; the gate "
+               "runs again within the hour.\n\n" if now - st.get("gui_wait_at", 0) < 2 * RED_RERUN_AFTER else "")
         alarm(st, f"stall-{zlib.crc32(fp.encode())}", f"{PROJECT} factory: nothing moved for 4 hours",
-              "Factory work waits, but no PR, review status, issue state or agent run changed for 4 hours.\n\n"
-              "Waiting: " + ", ".join(waiting) + "\n\nCheck review.log and the status page (http://127.0.0.1:3457).")
+              "Factory work waits, but no PR, review status, issue state or agent run changed for 4 hours.\n\n" + why +
+              "Waiting: " + ", ".join(waiting) + "\n\nOn the Mac, check the review log and the factory status page.")
 
 
 # ---- keep main green: gate each new origin/main in a dedicated worktree and file a bug when it is red ----
@@ -5855,7 +5858,7 @@ def main_gate(st, issues, now=None):
             os.remove(MAIN_GATE_DONE)
     elif state == "red" and gui_wait(read_text(MAIN_GATE_LOG) or ""):
         print(f"main gate on {gate['sha'][:9]}: app smoke needs the screen (locked); no issue, it runs again in an hour")
-        st["main_gate"], st["main_checked"], st["host_fault_at"] = None, None, now
+        st["main_gate"], st["main_checked"], st["host_fault_at"], st["gui_wait_at"] = None, None, now, now
         if os.path.exists(MAIN_GATE_DONE):
             os.remove(MAIN_GATE_DONE)
         return
