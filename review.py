@@ -1949,6 +1949,7 @@ Set "taste": true only when a finding is a pure matter of taste, with nothing br
 
 
 def prompt(key, desc, number, body="", title=""):
+    desc = pr_lint.without_full_gate(desc)  # the main gate runs the full gate after merge
     if BACKEND == "github":
         return github_prompt(key, desc, number, body, title)
     return f"""You are an adversarial code reviewer. Another AI agent wrote GitHub PR #{number}
@@ -2423,6 +2424,7 @@ def blocked_reason(pr_body, backend=None):
 
 
 def arbiter_prompt(issue_key, description, pr_number, review_bodies, blocked=""):
+    description = pr_lint.without_full_gate(description)
     reviews = "\n\n=====\n\n".join(review_bodies)
     stopped = (f"\nThe builder stopped with `BLOCKED: {blocked}`. Decide what unblocks the card: merge the finished part and "
                "put the rest in \"followups\" with what must change, or give a fix that removes the block.\n") if blocked else ""

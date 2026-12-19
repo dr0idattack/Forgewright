@@ -169,16 +169,26 @@ CHECK_ITEM = re.compile(r"^\s*[*-]\s*\[([ xX])\]\s*(.*)$", re.M)
 NO_EVIDENCE = re.compile(r"^(none|n/?a|todo|tbd|pending|-|\?)?\W*$", re.I)
 
 
+FULL_GATE = re.compile(r"full\s+`?(?:scripts/)?gate\.sh|full gate|main gate runs", re.I)
+
+
+def without_full_gate(spec):
+    """Drop spec bullets that ask for the full gate: builders run targeted tests, and the main gate runs the
+    full gate after merge (2026-12-18 Redgrain PR #9 failed three reviews on such an item)."""
+    return "".join(line for line in (spec or "").splitlines(keepends=True)
+                   if not (BULLET.match(line) and FULL_GATE.search(line)))
+
+
 def acceptance_findings(spec, body):
     """The PR body's `## Acceptance checklist` answers each `## Acceptance` bullet of the issue with evidence
     (owner 2026-12-18: 96 LLM review fails were "spec not met", 52 "no evidence"; a cheap check asks first)."""
-    need = sum(len(BULLET.findall(m)) for m in SPEC_ACCEPTANCE.findall(spec or ""))
+    need = sum(len(BULLET.findall(m)) for m in SPEC_ACCEPTANCE.findall(without_full_gate(spec)))
     if not need:
         return []
     fix = (f"Add `## Acceptance checklist` to the PR body: one `- [x] <item> — evidence: <test name, file, or link>` "
            f"line for each of the issue's {need} Wanted and Acceptance items.")
     c = CHECKLIST.search(body or "")
-    items = CHECK_ITEM.findall(c.group(1)) if c else []
+    items = [i for i in (CHECK_ITEM.findall(c.group(1)) if c else []) if not FULL_GATE.search(i[1])]
     if not items:
         return [f"No Acceptance checklist in PR body. {fix}"]
     out = []

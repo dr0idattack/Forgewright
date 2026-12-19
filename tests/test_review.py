@@ -1383,6 +1383,14 @@ class PromptTest(unittest.TestCase):
         self.assertIn("Acceptance: Victory plays at the end.", text)
         self.assertIn("cannot reach GitHub", text)
 
+    def test_reviewers_and_arbiter_do_not_see_full_gate_items(self):
+        # 2026-12-18 Redgrain PR #9: three reviews failed on "Full `scripts/gate.sh` passes"; the main gate runs it.
+        import review
+        desc = "## Acceptance\n\n* Storms are seeded.\n* Full `scripts/gate.sh` passes.\n"
+        for text in (prompt("PLA-1", desc, 5), review.arbiter_prompt("PLA-1", desc, 5, ["**Adversarial review**"])):
+            self.assertIn("Storms are seeded.", text)
+            self.assertNotIn("Full `scripts/gate.sh` passes", text)
+
 
 class HealTest(unittest.TestCase):
     """Stuck cases the factory fixes itself instead of mailing the owner."""
