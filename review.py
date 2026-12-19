@@ -5896,11 +5896,14 @@ def main_gate(st, issues, now=None):
                 print(f"main is still red at {gate['sha'][:9]} after a rerun")
         else:
             if st.get("main_red"):
-                close_issue(st["main_red"]["issue"], f"Main gate is green again at {gate['sha'][:9]}. Closing.")
                 prs = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--json", "number,headRefName").stdout or "[]")
-                for pr in prs:
-                    if pr_key(pr) == st["main_red"]["issue"]:
-                        sh("gh", "pr", "close", str(pr["number"]), "--repo", REPO, "--delete-branch", "--comment",
+                fixes = [pr["number"] for pr in prs if pr_key(pr) == st["main_red"]["issue"]]
+                if fixes and st["main_red"]["sha"] == gate["sha"]:  # same commit, red then green: a flaky test, and the PR may cure it
+                    print(f"main is green on a rerun of {gate['sha'][:9]}; the fix PR {fixes} for {st['main_red']['issue']} stays open")
+                else:
+                    close_issue(st["main_red"]["issue"], f"Main gate is green again at {gate['sha'][:9]}. Closing.")
+                    for number in fixes:
+                        sh("gh", "pr", "close", str(number), "--repo", REPO, "--delete-branch", "--comment",
                            f"<!-- factory -->\nMain is green again at {gate['sha'][:9]}, so this red-main fix is no longer needed.")
             st["main_red"] = None
         st["main_gate"] = None
