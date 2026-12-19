@@ -711,3 +711,6 @@ The status page showed the last raw line of a Claude session log, such as "- **t
 
 ## 2026-12-19: A test run never starts a real gate
 After #46, `test_gate_that_gives_up_stops_its_session` reached the real Popen and started the real Riveting gate on each suite run: Pegforge simulator tests ran at 100%+ CPU with no change on main. Now `tests/conftest.py` points the main gate tree, log and done file at a temp dir, and the two give-up tests mock Popen. `NoRealGateTest` guards it.
+
+## 2026-12-19: A replay builder cannot reach the merged answer
+The replay clone was made with `git clone --shared`, so every later commit was readable, and the session logs show that builders read or cherry-picked the merged PR in most runs. A logged-out gh config did not help: gh's git helper still found the token in the keyring. All replay results before this change are invalid. Now the clone holds only the history up to the base commit, and bubblewrap hides the factory home, the login and old sessions; without bubblewrap a replay stops. Most tasks also tested names that the issue never gives, so `replay_show_tests` gives the tests to the builder; grading still uses the PR's own copy. A run where the builder tool itself fails is not counted.

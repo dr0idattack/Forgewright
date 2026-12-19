@@ -94,6 +94,8 @@ lessons_file = "docs/lessons.md"           # recommended: turns on the learning 
 # lessons_holdout = 0.2                   # optional A/B test: this share of issues gets no lessons (0 = off)
 # replay_tests = "tests/test_*.py"         # optional replay benchmark: which changed files are hidden tests
 # replay_check = "uv run pytest -q {tests}" # and the command that grades them (see "Replay benchmark" below)
+# replay_show_tests = true                  # give the builder those tests too (default: hidden)
+# replay_hide = ["~/dev/app"]               # more folders a replay builder must not see
 # head = "codex"                           # optional: a different head model (head.py)
 ```
 
@@ -193,7 +195,8 @@ The supervisor starts the head model for all other stuck cards.
 
 The A/B holdout needs weeks of live issues. The replay benchmark tests a model, a lane or the lessons file on past
 issues in one night. Each task is a merged PR that changed code and the tests that `replay_tests` matches. A builder
-starts from the commit before the PR with only the issue text. Then the PR's tests are put back and `replay_check`
+starts from the commit before the PR with only the issue text (and the PR's tests, with `replay_show_tests = true`: use it
+when your issues do not name the functions the tests call). Then the PR's tests are put back and `replay_check`
 grades the result. A task is kept only when its check passes at the PR and fails before it, so doing nothing scores 0.
 
 ```bash
@@ -203,8 +206,9 @@ python3 replay.py run --lane opencode --lessons off --until 05:30
 python3 replay.py report                                            # pass rate per configuration
 ```
 
-Run it with the project's `FACTORY_PROJECT`. Builders work in a private clone that cannot push, with GitHub logged
-out. Results go to `<home>/replay.jsonl`, and a configuration skips the tasks it already ran.
+Run it with the project's `FACTORY_PROJECT`. It needs Linux with bubblewrap (`bwrap`). Builders work in a private clone
+that has no later commits and no remote, and the sandbox hides the factory home, the GitHub login, the keyring and old
+sessions. List your other checkouts of the project in `replay_hide`: a builder that finds the merged PR copies it. Results go to `<home>/replay.jsonl`, and a configuration skips the tasks it already ran.
 
 ## The Linear and Cyrus path (Mac)
 

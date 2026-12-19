@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -52,6 +53,15 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(review.lessons_text.__module__, "review")
 
 
+    def test_shown_tests_are_named_in_the_prompt(self):
+        task = dict(self.TASK, tests=["t/test_a.py"])
+        with mock.patch.object(replay, "SHOW_TESTS", True):
+            self.assertIn("t/test_a.py", replay.prompt(task, lessons=False))
+            self.assertTrue(replay.config_label("l", "m", True).endswith(":tests-shown"))
+        with mock.patch.object(replay, "SHOW_TESTS", False):
+            self.assertNotIn("t/test_a.py", replay.prompt(task, lessons=False))
+
+
 class SandboxTests(unittest.TestCase):
     def test_builder_env_is_logged_out_of_github(self):
         with mock.patch.dict(os.environ, {"GH_TOKEN": "t", "GITHUB_TOKEN": "t"}):
@@ -59,6 +69,9 @@ class SandboxTests(unittest.TestCase):
         self.assertNotIn("GH_TOKEN", env)
         self.assertNotIn("GITHUB_TOKEN", env)
         self.assertEqual((env["GH_CONFIG_DIR"], env["PWD"]), ("/empty", "/tree"))
+        out = subprocess.run(["git", "config", "--get-urlmatch", "credential.helper", "https://github.com"], env=env,
+                             capture_output=True, text=True).stdout.strip()
+        self.assertEqual(out, "")  # no helper can hand out the keyring's token
 
     def test_clone_cannot_push_and_tests_come_back(self):
         with tempfile.TemporaryDirectory() as d:
@@ -79,6 +92,8 @@ class SandboxTests(unittest.TestCase):
             task = {"key": "AB-1", "base": base, "ref": ref, "tests": ["t/test_a.py"]}
             with mock.patch.object(replay, "SOURCE", src), mock.patch.object(replay, "RUNS", os.path.join(d, "runs")):
                 tree = replay.clone_at(base, "run-AB-1")
+                self.assertFalse(replay.has_commit(tree, ref))  # the answer is not in the clone
+                self.assertEqual(replay.named_commits(dict(task, spec=f"see {ref} and {base}")), [base])
                 self.assertFalse(os.path.exists(os.path.join(tree, "t", "test_a.py")))
                 push = subprocess.run(["git", "push", "origin", "HEAD:main"], cwd=tree, capture_output=True, text=True)
                 self.assertNotEqual(push.returncode, 0)
@@ -90,6 +105,32 @@ class SandboxTests(unittest.TestCase):
                 self.assertFalse(replay.run_check(tree, task, check)[0])  # the base fails the hidden test
                 open(os.path.join(tree, "a.py"), "w").write("A = 2\n")
                 self.assertTrue(replay.run_check(tree, task, check)[0])
+                tree = replay.clone_at(base, "run-AB-1")
+                replay.show_tests(tree, task)
+                self.assertTrue(os.path.exists(os.path.join(tree, "t", "test_a.py")))
+                self.assertEqual(replay.git("status", "--porcelain", cwd=tree).stdout, "")
+                self.assertFalse(replay.has_commit(tree, ref))
+
+    @unittest.skipUnless(shutil.which("bwrap"), "needs bubblewrap")
+    def test_sandbox_hides_the_factory_home_and_keeps_the_clone(self):
+        with tempfile.TemporaryDirectory(dir=os.path.expanduser("~")) as d:
+            home, other = os.path.join(d, "home"), os.path.join(d, "checkout")
+            tree, box = os.path.join(home, "replay-runs", "run-AB-1"), os.path.join(home, "replay-runs", "box")
+            for path in (tree, box, other, os.path.join(home, "repo")):
+                os.makedirs(path)
+            for path in (tree, other, os.path.join(home, "repo")):
+                open(os.path.join(path, "answer.txt"), "w").write("x")
+            with mock.patch.multiple(replay, HOME=home, SOURCE=os.path.join(home, "repo"), HIDE=[other]):
+                cmd = replay.sandbox(tree, box)
+            probe = subprocess.run(cmd + ["true"], capture_output=True, text=True)
+            if probe.returncode:
+                self.skipTest("bubblewrap cannot start here: " + probe.stderr.strip()[-120:])
+            seen = subprocess.run(cmd + ["find", d, "-name", "answer.txt"], capture_output=True, text=True).stdout.split()
+            self.assertEqual(seen, [os.path.join(os.path.realpath(tree), "answer.txt")])
+
+    def test_no_bubblewrap_no_replay(self):
+        with mock.patch.object(shutil, "which", return_value=None), self.assertRaises(SystemExit):
+            replay.sandbox("/tree", "/box")
 
 
 class ScoreTests(unittest.TestCase):

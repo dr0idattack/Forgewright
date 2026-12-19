@@ -15,9 +15,14 @@ Settings (projects/<project>.toml):
   replay_tests = "tools/tests/test_*.py"           which changed files are hidden tests (fnmatch globs, a list is fine)
   replay_check = "uv run pytest -q {tests}"        the grading command; {tests} is the hidden test files
 
+  replay_show_tests = true                         give the builder those tests (graded with the PR's own copy), for
+                                                   projects whose issues do not name the functions the tests call
+  replay_hide = ["~/dev/app"]                      more folders the builder must not see: other checkouts, old sessions
+
 A task counts only when the check passes at the merged PR and fails at the commit before it with the hidden tests
-added, so a builder that does nothing scores zero. Builders run in a private clone that cannot push, with GitHub
-logged out, and with their own prompt mark, so the factory never mistakes a replay for one of its lane jobs.
+added, so a builder that does nothing scores zero. The builder must not find the merged answer: its clone holds only
+the history up to the base commit and has no remote, and bubblewrap hides the factory home, the GitHub login, the
+keyring and old sessions from it.
 """
 import argparse
 import datetime
@@ -44,6 +49,9 @@ CHECK_TIMEOUT = 1800
 _tests = projectcfg.get("replay_tests", "", local=False)
 TEST_GLOBS = [_tests] if isinstance(_tests, str) and _tests else list(_tests or [])
 CHECK = projectcfg.get("replay_check", "", local=False)
+SHOW_TESTS = bool(projectcfg.get("replay_show_tests", False, local=False))
+HIDE = list(projectcfg.get("replay_hide", [], local=False) or [])
+DEPTH = 30  # commits of history in the builder's clone
 SPEC_END = re.compile(r"^## (?:Local model plan|Acceptance \(run by the factory)", re.M)
 CODE = (".py", ".gd", ".gdshader", ".tscn", ".tres", ".json", ".swift", ".ts", ".js", ".kt", ".rs", ".go", ".sh")
 
@@ -95,22 +103,67 @@ def candidates(scan):
     return found
 
 
-def clone_at(sha, name):
-    """A private clone at sha that shares SOURCE's objects and cannot push anywhere."""
+def has_commit(tree, sha):
+    return git("cat-file", "-e", f"{sha}^{{commit}}", cwd=tree).returncode == 0
+
+
+def clone_at(sha, name, extra=()):
+    """A private clone with the history up to sha only (plus the extra commits) and no remote. Never --shared: that made
+    every later commit readable, and builders copied the merged answer (2026-12-19)."""
     os.makedirs(RUNS, exist_ok=True)
     tree = os.path.join(RUNS, name)
     shutil.rmtree(tree, ignore_errors=True)
-    git("clone", "-q", "--shared", "--no-checkout", SOURCE, tree, check=True, timeout=1800)
-    git("remote", "set-url", "--push", "origin", "replay-cannot-push", cwd=tree, check=True)
+    git("init", "-q", "-b", "replay", tree, check=True)
+    url = "file://" + os.path.abspath(SOURCE)
+    git("fetch", "-q", "--no-tags", "--depth", str(DEPTH), url, sha, cwd=tree, check=True, timeout=1800)
+    for i, commit in enumerate(extra):
+        git("fetch", "-q", "--no-tags", "--depth", "1", url, f"{commit}:refs/replay/{i}", cwd=tree, check=True, timeout=1800)
+    git("remote", "add", "origin", "replay-has-no-remote", cwd=tree, check=True)
+    git("update-ref", "refs/remotes/origin/main", sha, cwd=tree, check=True)
     git("checkout", "-q", "--detach", sha, cwd=tree, check=True, timeout=1800)
     return tree
 
 
+def named_commits(task):
+    """Full commit ids in the issue that the builder may read: they exist and do not contain the merged answer."""
+    return [c for c in dict.fromkeys(re.findall(r"\b[0-9a-f]{40}\b", task["spec"]))
+            if has_commit(SOURCE, c) and git("merge-base", "--is-ancestor", task["ref"], c).returncode == 1]
+
+
 def sandbox_env(tree, gh_dir):
-    """The builder's environment: GitHub logged out (an empty gh config, no tokens), $PWD in the clone."""
-    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")}
-    env.update(PWD=tree, GH_CONFIG_DIR=gh_dir, GIT_TERMINAL_PROMPT="0")
+    """The builder's environment: $PWD in the clone, no GitHub token, and no git credential helper or ssh key. (An empty
+    gh config alone is not enough: gh's git helper still finds the token in the keyring.)"""
+    drop = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS")
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update(PWD=tree, GH_CONFIG_DIR=gh_dir, GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="false", GIT_CONFIG_COUNT="2",
+               GIT_CONFIG_KEY_0="credential.https://github.com.helper", GIT_CONFIG_VALUE_0="",
+               GIT_CONFIG_KEY_1="credential.helper", GIT_CONFIG_VALUE_1="")
     return env
+
+
+def sandbox(tree, box):
+    """The bubblewrap prefix: the whole machine except the places that hold the answer, each covered by an empty folder
+    of box. The clone is visible again inside the hidden factory home."""
+    if not shutil.which("bwrap"):
+        sys.exit("replay needs bubblewrap (bwrap): without it a builder can read the merged answer in the factory's clone")
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    hidden = [HOME, SOURCE, "~/.config/gh", "~/.local/share/opencode", "~/.local/share/keyrings", "/tmp", runtime, *HIDE]
+    paths = sorted({os.path.realpath(os.path.expanduser(p)) for p in hidden if p})
+    cmd = ["bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--die-with-parent"]
+    covered = []
+    for i, path in enumerate(p for p in paths if os.path.isdir(p)):
+        if any(path.startswith(c + os.sep) for c in covered):
+            continue  # an outer folder already hides it
+        covered.append(path)
+        empty = os.path.join(box, f"hide-{i}")
+        os.makedirs(empty)
+        cmd += ["--bind", empty, path]
+    sockets = ["/tmp/.X11-unix"] + ([os.path.join(runtime, os.environ.get("WAYLAND_DISPLAY", "wayland-0"))] if runtime else [])
+    for s in sockets:  # a builder may take screenshots
+        cmd += ["--bind-try", s, s]
+    gh_dir, tree = os.path.join(box, "gh"), os.path.realpath(tree)
+    os.makedirs(gh_dir)
+    return cmd + ["--bind", gh_dir, gh_dir, "--bind", tree, tree, "--chdir", tree]
 
 
 def run_check(tree, task, template=None):
@@ -121,12 +174,28 @@ def run_check(tree, task, template=None):
 
 
 def put_back_tests(tree, task):
-    """The hidden tests exactly as the merged PR left them (a test the builder changed is overwritten)."""
+    """The PR's tests exactly as it left them (a test the builder changed is overwritten). Read from SOURCE: the
+    builder's clone does not have the merged commit."""
     for f in task["tests"]:
-        if git("cat-file", "-e", f"{task['ref']}:{f}", cwd=tree).returncode == 0:
-            git("checkout", task["ref"], "--", f, cwd=tree, check=True)
-        elif os.path.exists(os.path.join(tree, f)):
-            os.remove(os.path.join(tree, f))
+        path = os.path.join(tree, f)
+        blob = subprocess.run(["git", "show", f"{task['ref']}:{f}"], cwd=SOURCE, capture_output=True, timeout=600)
+        if blob.returncode == 0:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as out:
+                out.write(blob.stdout)
+        elif git("cat-file", "-e", task["ref"]).returncode:
+            raise RuntimeError(f"{task['key']}: the merged commit {task['ref'][:9]} is not in {SOURCE}")
+        elif os.path.exists(path):
+            os.remove(path)
+
+
+def show_tests(tree, task):
+    """Commit the PR's tests on top of the base, so the builder starts with them."""
+    put_back_tests(tree, task)
+    git("add", "-A", "--", *task["tests"], cwd=tree, check=True)
+    git("-c", "user.name=replay", "-c", "user.email=replay@localhost", "commit", "-q", "--no-verify", "-m",
+        "Add the tests for this issue", cwd=tree, check=True)
+    git("update-ref", "refs/remotes/origin/main", "HEAD", cwd=tree, check=True)
 
 
 def validate(task):
@@ -181,11 +250,16 @@ def prompt(task, lessons):
         text = review.builder_prompt(task["key"], task["spec"])
     finally:
         review.lessons_text = real
-    return text.replace(review.LANE_MARK, REPLAY_MARK)
+    note = ("\n\nThis clone has no remote and GitHub is not reachable: origin/main is the commit you start from, and commits "
+            "the issue names are already here. Do not fetch.")
+    if SHOW_TESTS:
+        note += (" These test files are already in the tree and must pass at the end; build what they call, with the names "
+                 "they use, and do not change them: " + ", ".join(task.get("tests", [])) + ".")
+    return text.replace(review.LANE_MARK, REPLAY_MARK) + note
 
 
 def config_label(lane, model, lessons):
-    return f"{lane}:{model}:lessons-{'on' if lessons else 'off'}"
+    return f"{lane}:{model}:lessons-{'on' if lessons else 'off'}" + (":tests-shown" if SHOW_TESTS else "")
 
 
 def done_before(label, suite_made):
@@ -209,16 +283,26 @@ def past(until, now=None):
 
 
 def run_task(task, lane, model, lessons, label, suite_made):
-    tree = clone_at(task["base"], f"run-{task['key']}")
-    gh_dir = tempfile.mkdtemp(prefix="replay-gh-")
+    """The result row, also written to RESULTS; None when the run says nothing about the model (nothing is written)."""
+    tree = clone_at(task["base"], f"run-{task['key']}", named_commits(task))
+    box = tempfile.mkdtemp(prefix=f"box-{task['key']}-", dir=RUNS)
     started = time.time()
-    log = os.path.join(RUNS, f"{task['key']}-{lane}.log")
+    log = os.path.join(RUNS, f"{task['key']}-{re.sub(r'[^A-Za-z0-9.-]+', '-', label)}.log")
     try:
-        cmd = review.lane_command(lane, model, prompt(task, lessons), tree=tree)
+        if SHOW_TESTS:
+            show_tests(tree, task)
+        if has_commit(tree, task["ref"]):
+            raise RuntimeError(f"{task['key']}: the merged answer is in the builder's clone")
+        start = git("rev-parse", "HEAD", cwd=tree).stdout.strip()
+        cmd = sandbox(tree, box) + review.lane_command(lane, model, prompt(task, lessons), tree=os.path.realpath(tree))
         with open(log, "w") as out:
-            built = subprocess.run(cmd, cwd=tree, stdout=out, stderr=subprocess.STDOUT, env=sandbox_env(tree, gh_dir))
+            built = subprocess.run(cmd, cwd=tree, stdout=out, stderr=subprocess.STDOUT,
+                                   env=sandbox_env(os.path.realpath(tree), os.path.join(box, "gh")))
         changed = bool(git("status", "--porcelain", cwd=tree).stdout.strip()) or \
-            git("rev-parse", "HEAD", cwd=tree).stdout.strip() != task["base"]
+            git("rev-parse", "HEAD", cwd=tree).stdout.strip() != start
+        if has_commit(tree, task["ref"]) or (built.returncode not in (0, 124) and not changed):
+            print(f"{task['key']}: not counted (exit {built.returncode}, see {log})", flush=True)
+            return None
         put_back_tests(tree, task)
         passed, tail = run_check(tree, task)
         row = {"ts": time.time(), "suite": suite_made, "config": label, "task": task["key"], "pr": task["pr"],
@@ -226,7 +310,7 @@ def run_task(task, lane, model, lessons, label, suite_made):
                "tail": tail[-400:]}
     finally:
         shutil.rmtree(tree, ignore_errors=True)
-        shutil.rmtree(gh_dir, ignore_errors=True)
+        shutil.rmtree(box, ignore_errors=True)
     with open(RESULTS, "a") as f:
         f.write(json.dumps(row) + "\n")
     return row
@@ -244,7 +328,8 @@ def run(lane, model, lessons, limit, until, only, again=False):
             print(f"stopped at {until}: {len(todo) - todo.index(task)} tasks left", flush=True)
             break
         row = run_task(task, lane, model, lessons, label, suite["made"])
-        print(f"{task['key']}: {'PASS' if row['passed'] else 'fail'} ({row['secs']} s, changed={row['changed']})", flush=True)
+        if row:
+            print(f"{task['key']}: {'PASS' if row['passed'] else 'fail'} ({row['secs']} s, changed={row['changed']})", flush=True)
 
 
 def summary(rows):
