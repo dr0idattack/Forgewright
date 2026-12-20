@@ -729,3 +729,6 @@ A new lane was listed in `FACTORY_SUPERVISE_REPOS` as `owner/repo`, not `repo:st
 
 ## 2026-12-19: A locked-screen gate ends an earlier code red
 Main went red on a benchmark step. The next gate passed every code step, but the screen was locked, so the app smoke was UNVERIFIED. The old red stayed, and merges stayed paused all night. Now a locked-screen gate closes the red issue and clears the red, unless the red was an app smoke failure (`main_red.smoke`), which only an unlocked screen can clear. Undo: drop the `red` lines in the `gui_wait` branch of `main_gate()`.
+
+## 2026-12-19: A follow-up about the factory is not a product card
+The arbiter filed two follow-ups that change the pre-check as cards in a product lane. Builders there cannot read the factory code (denied), so both ended with no PR and sat In Progress. Now `file_followups` skips a follow-up whose title starts with "Factory" or that names the pre-check, `pr_lint` or `review.py`, and logs it. Factory faults are fixed in this repo. Undo: drop the `FACTORY_FOLLOWUP` check.
