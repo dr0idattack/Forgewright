@@ -60,7 +60,7 @@ class SmtpSendTests(unittest.TestCase):
         self.assertEqual(sent[0], ("connect", "smtp.gmail.com", 465))
         self.assertEqual(sent[1], ("login", "factory@example.com", "pw"))
         msg = sent[2][1]
-        self.assertEqual(msg["From"], "Example Factory <factory@example.com>")
+        self.assertEqual(msg["From"], "Forgewright <factory@example.com>")
         self.assertEqual(msg["To"], "owner@example.com")
         self.assertEqual(msg.get_content_type(), "text/plain")
         self.assertEqual(msg.get_content().strip(), "Line one\nLine two")
@@ -100,6 +100,27 @@ class MailReadyTests(unittest.TestCase):
         finally:
             report.get = saved[0]
             os.environ["HOME"] = saved[1]
+
+
+def test_mail_sender_is_the_title_not_the_linear_user_name(monkeypatch):
+    import report
+    sent = []
+
+    class SMTP:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def login(self, *a): pass
+        def send_message(self, m): sent.append(m["From"])
+
+    monkeypatch.setattr(report.localcfg, "NAME", "Shop Factory")
+    monkeypatch.setattr(report.localcfg, "TITLE", "Forgewright")
+    report.smtp_send("owner@example.com", "Hi", "Body", "pw", smtp=SMTP)
+    monkeypatch.setattr(report, "smtp_password", lambda: None)
+    monkeypatch.setattr(report.sys, "platform", "darwin")
+    monkeypatch.setattr(report, "mail_app_send", lambda cmd: sent.append(cmd[-1]))
+    report.send("owner@example.com", "Hi", "Body")
+    assert sent[0].startswith("Forgewright <") and sent[1] == "Forgewright"
 
 
 def test_linux_without_mail_pushes_the_report_to_the_phone():
