@@ -2366,6 +2366,17 @@ def file_followups(followups, number):
         titles.append(title)
 
 
+def file_held_followups(st, open_numbers):
+    """File the follow-ups of a PR that the arbiter approved while main was red, once that PR is merged."""
+    held = st.get("held_followups", {})
+    for number in [n for n in held if int(n) not in open_numbers]:
+        state = sh("gh", "pr", "view", number, "--repo", REPO, "--json", "state", "--jq", ".state").stdout.strip()
+        if state == "MERGED":
+            file_followups(held[number], int(number))
+        if state in ("MERGED", "CLOSED"):
+            del held[number]
+
+
 def heic_previews(names):
     """(heic, png) pairs: reviewers cannot open HEIC, so changed HEIC images get PNG copies under .review-images/."""
     return [(n, ".review-images/" + os.path.splitext(n)[0] + ".png") for n in names if n.lower().endswith(".heic")]
@@ -2767,10 +2778,9 @@ def escalate(pr, iss, st, body, failures, blocked=""):
             note = f"{body}\n\nThe arbiter decided to merge PR #{number}: {v['reason']}"
             if merge_paused(st, pr["headRefName"]):
                 comment(iss["id"], note + "\n\nMain is red, so the merge waits until main is green.")
-                merged = True  # main() merges it once main is green
-            else:
-                merged = merge(number, iss["id"], note, branch=pr["headRefName"])
-            if merged:
+                st.setdefault("held_followups", {})[str(number)] = v["followups"]
+                return  # main() merges it once main is green
+            if merge(number, iss["id"], note, branch=pr["headRefName"]):
                 file_followups(v["followups"], number)
                 return
     to_owner(pr, iss, body, failures, v["reason"])
@@ -4703,6 +4713,10 @@ def main():
         print(f"held mail flush crashed: {e}", file=sys.stderr)
     prs = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--json",
                         "number,title,labels,headRefName,headRefOid,isDraft,body,mergeable,commits").stdout or "[]")
+    try:
+        file_held_followups(st, {p["number"] for p in prs})
+    except Exception as e:  # tried again on the next pass
+        print(f"held follow-ups: {e}", file=sys.stderr)
     issues, linear_error = [], None
     try:
         issues = factory_issues(st)
