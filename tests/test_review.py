@@ -2417,6 +2417,38 @@ class RetryCrashedTest(unittest.TestCase):
         self.assertTrue(posted[1][2])
         self.assertIn("PLA-74", st["oc_retried"])
 
+    def run_retry(self, log=LOG, live=None, title="t"):
+        import review
+        issue = {"identifier": "PLA-74", "id": "i", "title": title, "description": self.desc,
+                 "state": {"type": "started"}, "inverseRelations": {"nodes": []}}
+        posted, killed = [], []
+        with mock.patch.object(review, "read_cyrus_log", lambda: log), \
+                mock.patch.object(review, "check_model", lambda st, m, now=None: m == LOCAL), \
+                mock.patch.object(review, "linear", lambda q, v, **k: posted.append(v)), \
+                mock.patch.object(review, "comment", lambda i, b, as_owner=False: posted.append(b)), \
+                mock.patch.object(review, "local_plan", lambda title, desc, key="": "1. Do it."), \
+                mock.patch.object(review, "opencode_pids", lambda out, key: [42]), \
+                mock.patch.object(review, "sh", lambda *a, **k: mock.Mock(stdout="")), \
+                mock.patch.object(review.os, "kill", lambda pid, sig: killed.append(pid)):
+            review.retry_crashed({}, [], [issue], now=1794492600 + 120, live=live or ())
+        return posted, killed
+
+    def test_retry_crashed_acts_on_a_dead_session(self):
+        posted, killed = self.run_retry()
+        self.assertTrue(posted)
+        self.assertEqual(killed, [42])
+
+    def test_retry_crashed_skips_a_live_session(self):
+        self.assertEqual(self.run_retry(live={"PLA-74"}), ([], []))
+
+    def test_retry_crashed_skips_a_session_restarted_after_the_error(self):
+        log = LOG + ("2026-11-12T14:12:00.000Z [INFO ] [EdgeWorker] {session=bbb, issue=PLA-74} "
+                     "Starting agent session for issue PLA-74\n")
+        self.assertEqual(self.run_retry(log=log), ([], []))
+
+    def test_retry_crashed_skips_an_owner_held_issue(self):
+        self.assertEqual(self.run_retry(title="Fix it (owner)"), ([], []))
+
 
 class RunProbeTest(unittest.TestCase):
     def run_with(self, model, exc):
@@ -4226,6 +4258,20 @@ class CodexOutRerouteTests(unittest.TestCase):
         self.assertTrue(hung_kill_target("claude"))
         for c in ("opencode", "codex", "node", "adb"):
             self.assertFalse(hung_kill_target(c), c)
+
+    def test_stop_idle_opencode_posts_one_comment_for_two_pids(self):
+        import review
+        lsof = "p1\ncopencode\nn" + review.WORKTREES + "/PLA-5\np2\ncopencode\nn" + review.WORKTREES + "/PLA-5\n"
+        issue = {"identifier": "PLA-5", "id": "i5", "description": "[agent=opencode] x"}
+        posted, killed = [], []
+        with mock.patch.object(review, "worktree_newest", lambda path: 0), \
+                mock.patch.object(review.os.path, "isdir", lambda p: True), \
+                mock.patch.object(review, "process_starts", lambda pids: {}), \
+                mock.patch.object(review.os, "kill", lambda pid, sig: killed.append(pid)), \
+                mock.patch.object(review, "comment", lambda i, b, as_owner=False: posted.append(b)):
+            review.stop_idle_opencode([issue], {"PLA-5"}, 10 ** 9, lsof)
+        self.assertEqual(sorted(killed), [1, 2])
+        self.assertEqual(len(posted), 1)
 
     def test_idle_opencode_sessions_are_stopped_by_worktree_age(self):
         # Nov 25: two linuxbox OpenCode sessions held 2 of 3 Cyrus slots for 3 h (PLA-692 idle, 0% CPU) while 14 starts
