@@ -109,6 +109,45 @@ class FollowupDedupe(unittest.TestCase):
         self.assertEqual(made, ["Finish the arbiter's fix for PR #700"], "PR #700's fix was lost to PR #638's issue")
 
 
+class FollowupWaitsForTheMerge(unittest.TestCase):
+    def setUp(self):
+        from test_lanes import load_review
+        self.r = load_review("demogame")
+
+    def escalate(self, st):
+        r, out = self.r, mock.Mock(stdout='{"files": [], "state": "OPEN"}')
+        verdict = {"decision": "merge", "reason": "ok", "fix": "", "followups": [{"title": "Guard x", "text": "y"}]}
+        pr = {"number": 26, "headRefOid": "abc", "headRefName": "examplefactory/pla-5-x", "mergeable": "MERGEABLE"}
+        with mock.patch.object(r, "sh", return_value=out), mock.patch.object(r, "arbiter_due", return_value=True), \
+             mock.patch.object(r, "pr_tree", mock.MagicMock()), mock.patch.object(r, "run_arbiter", return_value=""), \
+             mock.patch.object(r, "arbiter_prompt", return_value=""), mock.patch.object(r, "parse_arbiter", return_value=verdict), \
+             mock.patch.object(r, "final_decision", return_value=verdict), mock.patch.object(r, "auto_merge_ok", return_value=True), \
+             mock.patch.object(r, "set_status"), mock.patch.object(r, "comment"), mock.patch.object(r, "merge", return_value=True), \
+             mock.patch.object(r, "file_followups") as filed:
+            r.escalate(pr, {"id": "i", "description": ""}, st, "body", 3)
+        return filed
+
+    def test_a_merge_that_waits_for_green_main_holds_its_followups(self):
+        # PR #26 was approved while main was red. Its follow-ups said "PR #26 is merged" and three builders found nothing.
+        st = {"main_red": {"issue": "PLA-9"}}
+        self.escalate(st).assert_not_called()
+        self.assertEqual(st["held_followups"], {"26": [{"title": "Guard x", "text": "y"}]})
+
+    def test_a_real_merge_files_them_at_once(self):
+        st = {}
+        self.escalate(st).assert_called_once()
+        self.assertFalse(st.get("held_followups"))
+
+    def test_held_followups_are_filed_after_the_merge_and_dropped_after_a_close(self):
+        st = {"held_followups": {"26": ["a"], "27": ["b"], "28": ["c"], "29": ["d"]}}
+        states = {"27": "MERGED", "28": "CLOSED", "29": ""}  # 29: GitHub gave no answer
+        with mock.patch.object(self.r, "sh", lambda *a, **k: mock.Mock(stdout=states[a[3]])), \
+             mock.patch.object(self.r, "file_followups") as filed:
+            self.r.file_held_followups(st, open_numbers={26})
+        filed.assert_called_once_with(["b"], 27)
+        self.assertEqual(st["held_followups"], {"26": ["a"], "29": ["d"]})
+
+
 class FactoryFollowupStaysOut(unittest.TestCase):
     def test_a_followup_about_the_factory_is_not_a_product_card(self):
         # Two arbiter follow-ups about the pre-check became product cards; builders there cannot reach the factory

@@ -738,3 +738,6 @@ Arbiter follow-ups such as "Merge PR #15", "Run scripts/gate.sh (full) on main" 
 
 ## 2026-12-19: A live fix builder silences its supervise alarm
 The 15-minute check woke a supervisor for a red main 14 minutes after review.py had sent the fix, and for a needs-owner PR whose fix round had run for 48 minutes. Both were already moving. Now `find_problems` skips a red main whose issue has a live builder, and a needs-owner PR whose issue has one. A hung builder still shows by its LONG_RUN line. Undo: drop the two `live` checks.
+
+## 2026-12-20: Follow-ups wait for the real merge
+The arbiter approved a PR while main was red. The merge had to wait, but its follow-ups were filed at once with the text "PR #26 is merged". The PR then went back to review, and three builders started from a main without that code and ended with no PR. Now `escalate` keeps such follow-ups in `held_followups`, and `file_held_followups` files them on the first pass after the merge, or drops them if the PR is closed. Undo: file them in the `merge_paused` branch again.
