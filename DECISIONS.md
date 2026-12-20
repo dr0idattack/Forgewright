@@ -747,3 +747,6 @@ The 2026-12-19 filter knew only the exact words "Run scripts/gate.sh". Eleven op
 
 ## 2026-12-20: A Stop hook runs the PR check before a builder finishes
 Builders are told to run `pr_lint.py`, but 125 of 1,226 failed reviews in five lanes were still small PR mistakes that it finds, and each one cost a fix round. Now `stop_lint.py`, a Claude Code Stop hook in the user settings, runs it when a Claude builder with a ready PR wants to finish, and sends it back with the findings, 3 times at most. It runs no tests, and does nothing outside `~/.cyrus/worktrees` or for a draft. Other builders do not have it; the review still runs the same check. Undo: remove the hook from `~/.claude/settings.json`.
+
+## 2026-12-20: The arbiter never merges a PR with red checks
+On its second look the arbiter could not ask for a fix: `final_decision` turned "fix" into "merge". Redgrain PR #43 was merged that way although the arbiter wrote that it could not merge, because three tests failed. Main went red and the PR was reverted. Now the arbiter reports `breaks_main`. Such a PR gets up to 3 arbiter fix rounds and then goes to the owner. Other second-look fixes still merge with a follow-up. Undo: remove `breaks_main` from `final_decision`.
