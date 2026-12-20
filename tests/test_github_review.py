@@ -175,5 +175,16 @@ class FactoryFollowupStaysOut(unittest.TestCase):
                               {"title": "Run and report scripts/gate.sh --fast for the bench fix", "text": "x"},
                               {"title": "Record that PR #15 was closed and its work reached main", "text": "x"},
                               {"title": "Fix PR #4 body: replace 'pending'", "text": "x"},
+                              {"title": "Run full gate with GUI session to confirm main is green after PR #16", "text": "x"},
+                              {"title": "Run full scripts/gate.sh on main after the merge", "text": "x"},
+                              {"title": "Run fast gate app smoke with unlocked screen after PLA-15", "text": "x"},
+                              {"title": "PLA-15: run the full gate on main with the screen unlocked", "text": "x"},
+                              {"title": "Run packaged smoke for PLA-15 checks when GUI session is unlocked", "text": "x"},
+                              {"title": "Run the PLA-15 packaged smoke checks in a GUI session", "text": "x"},
+                              {"title": "Confirm the gate ran for the PR #15 icon change", "text": "x"},
+                              {"title": "Close PR #15 if it is still open", "text": "x"},
+                              {"title": "Extend the gate's winner check beyond seed 1", "text": "z"},
+                              {"title": "Verify the forecast HUD in packaged smoke", "text": "z"},
                               {"title": "Run the bench on a quiet machine", "text": "z"}], 19)
-        self.assertEqual(made, ["Run the bench on a quiet machine"])
+        self.assertEqual(made, ["Extend the gate's winner check beyond seed 1", "Verify the forecast HUD in packaged smoke",
+                                "Run the bench on a quiet machine"])
