@@ -717,3 +717,6 @@ The replay clone was made with `git clone --shared`, so every later commit was r
 
 ## 2026-12-19: A red-main fix PR stays open when the same commit goes green on a rerun
 A commit went red on a timing test, then green on a rerun with no change. The factory closed the fix PR and its issue, so the fix was lost, and the same test made main red again 12 hours later. Red then green on one commit means a flaky test. Now, when such a rerun is green and a fix PR is open, the PR and its issue stay open and go through review; other merges continue. A green gate on a different commit, or a red with no fix PR, closes as before.
+
+## 2026-12-19: Mail comes from the title, not the Linear user name
+Mail for every project still came from `FACTORY_NAME`, the name of one project's Linear user. The sender is now `FACTORY_TITLE` (default "Forgewright"), like the status page and the daily mail subject. `FACTORY_NAME` is only the Linear user name.

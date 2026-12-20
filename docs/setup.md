@@ -117,7 +117,8 @@ FACTORY_SMTP_PASSWORD=<a Gmail app password>    # without all three, mail is off
 Name your install in the same file. The code holds no project names. Each name has a placeholder default:
 
 ```sh
-FACTORY_NAME=<My Factory>                 # status page, mail sender; also the factory's Linear user name
+FACTORY_NAME=<My Factory>                 # the factory's Linear user name
+FACTORY_TITLE=<Forgewright>               # status page title and mail sender name
 FACTORY_BOT_LOGIN=<myfactory>             # the factory's tracker handle (@myfactory) and branch prefix (myfactory/)
 FACTORY_PRIMARY=<Shop>                    # primary project: runs the shared jobs; launchd labels com.<shop>.*
 FACTORY_APP=<ShopApp>                     # primary app's Xcode name: ShopApp.xcodeproj, ShopApp/ sources

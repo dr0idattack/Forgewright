@@ -175,7 +175,7 @@ def smtp_send(to, subject, body, password, smtp=None):
     import smtplib
     from email.message import EmailMessage
     msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = f"{localcfg.NAME} <{FACTORY_FROM}>", to, subject
+    msg["From"], msg["To"], msg["Subject"] = f"{localcfg.TITLE} <{FACTORY_FROM}>", to, subject
     msg.set_content(body)
     with (smtp or smtplib.SMTP_SSL)("smtp.gmail.com", 465, timeout=60) as s:
         s.login(FACTORY_FROM, password)
@@ -200,7 +200,7 @@ def send(to, subject, body):
     send m
   end tell
 end run'''
-    mail_app_send(["osascript", "-e", script, to, subject, body, FACTORY_FROM, localcfg.NAME])
+    mail_app_send(["osascript", "-e", script, to, subject, body, FACTORY_FROM, localcfg.TITLE])
 
 
 MAIL_RESTART = os.path.expanduser("~/.cyrus/factory/mail-restart")  # epoch of the last restart of a hung Mail
