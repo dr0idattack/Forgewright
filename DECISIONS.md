@@ -750,3 +750,6 @@ Builders are told to run `pr_lint.py`, but 125 of 1,226 failed reviews in five l
 
 ## 2026-12-20: The arbiter never merges a PR with red checks
 On its second look the arbiter could not ask for a fix: `final_decision` turned "fix" into "merge". Redgrain PR #43 was merged that way although the arbiter wrote that it could not merge, because three tests failed. Main went red and the PR was reverted. Now the arbiter reports `breaks_main`. Such a PR gets up to 3 arbiter fix rounds and then goes to the owner. Other second-look fixes still merge with a follow-up. Undo: remove `breaks_main` from `final_decision`.
+
+## 2026-12-20: A benchmark on a busy Mac does not turn main red
+Redgrain's benchmark reports UNVERIFIED when it is over budget while other jobs load the Mac, and the gate then exits with an error. The factory read that as a red main, which files an issue and pauses merges with no code fault. Now a gate with that result and no FAIL line is handled like a locked screen: no issue, and it runs again in an hour. Undo: remove `bench_wait`.

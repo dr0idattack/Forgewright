@@ -5728,6 +5728,11 @@ def gui_wait(log_text):
     return "no GUI session" in log_text and not re.search(r"^FAIL[:\s]", log_text, re.M)
 
 
+def bench_wait(log_text):
+    """The benchmark was over budget on a busy machine, and no step failed: the result says nothing about the code."""
+    return "over budget on a busy machine" in log_text and not re.search(r"^FAIL[:\s]", log_text, re.M)
+
+
 def gate_rerun_due(st, issues, now=None):
     """Run the gate again on the same commit, or merges stay paused for good: at once when the fix issue
     is closed, and once an hour after a red while it is open (a flaky test, or a fix session that died)."""
@@ -5847,12 +5852,16 @@ def main_gate(st, issues, now=None):
         st["main_gate"], st["main_checked"] = None, None
         if os.path.exists(MAIN_GATE_DONE):
             os.remove(MAIN_GATE_DONE)
-    elif state == "red" and gui_wait(read_text(MAIN_GATE_LOG) or ""):
-        print(f"main gate on {gate['sha'][:9]}: app smoke needs the screen (locked); no issue, it runs again in an hour")
-        st["main_gate"], st["main_checked"], st["host_fault_at"], st["gui_wait_at"] = None, None, now, now
+    elif state == "red" and (gui_wait(read_text(MAIN_GATE_LOG) or "") or bench_wait(read_text(MAIN_GATE_LOG) or "")):
+        screen = gui_wait(read_text(MAIN_GATE_LOG) or "")
+        why = "app smoke needs the screen (locked)" if screen else "the Mac was too busy for the benchmark"
+        print(f"main gate on {gate['sha'][:9]}: {why}; no issue, it runs again in an hour")
+        st["main_gate"], st["main_checked"], st["host_fault_at"] = None, None, now
+        if screen:
+            st["gui_wait_at"] = now
         red = st.get("main_red")
-        if red and not red.get("smoke"):  # every code step passed, so a code red is over; merges go on
-            close_issue(red["issue"], f"Every code step passed at {gate['sha'][:9]}; only the app smoke waits for the screen. Closing.")
+        if red and not red.get("smoke" if screen else "bench"):  # every code step passed, so a code red is over; merges go on
+            close_issue(red["issue"], f"Every code step passed at {gate['sha'][:9]}; only this is open: {why}. Closing.")
             st["main_red"] = None
         if os.path.exists(MAIN_GATE_DONE):
             os.remove(MAIN_GATE_DONE)
@@ -5883,7 +5892,8 @@ def main_gate(st, issues, now=None):
                 log = read_text(MAIN_GATE_LOG) or ""
                 title, desc = red_issue(gate["sha"][:9], failing_tests(log), log)
                 st["main_red"] = {"sha": gate["sha"], "issue": create_issue(title, desc, priority=1), "at": now,
-                                  "smoke": bool(re.search(r"^FAIL[:\s].*app smoke", log, re.M))}
+                                  "smoke": bool(re.search(r"^FAIL[:\s].*app smoke", log, re.M)),
+                                  "bench": bool(re.search(r"^FAIL[:\s].*benchmark", log, re.M))}
                 print(f"main is red at {gate['sha'][:9]}: {st['main_red']['issue']}")
             elif st["main_red"]["sha"] != gate["sha"]:
                 st["main_red"].update(sha=gate["sha"], at=now, rerun=False)

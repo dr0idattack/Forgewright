@@ -3131,6 +3131,41 @@ class GateHostFaultTests(unittest.TestCase):
         _, _, popen = self.run_gate(st, now=100 + review.RED_RERUN_AFTER + 1)
         popen.assert_called_once()
 
+    # 2026-12-20 Redgrain 5e9ca50d: every step passed, but the Mac was busy, so the benchmark could not judge its time.
+    BUSY = ("PASS         2 swift test\nUNVERIFIED   7 benchmark (over budget on a busy machine; log: x)\n"
+            "PASS         9 app smoke (reports: dist/smoke/)\nGATE: passed except UNVERIFIED steps: 7 benchmark\n")
+
+    def test_busy_benchmark_files_no_issue_and_runs_again_later(self):
+        import review
+        self.LOG = self.BUSY
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": None,
+              "main_checked": "a" * 40}
+        create, alarm, popen = self.run_gate(st, now=100)
+        create.assert_not_called()
+        alarm.assert_not_called()
+        popen.assert_not_called()
+        self.assertIsNone(st["main_red"])
+        self.assertNotIn("gui_wait_at", st)  # the screen was not the problem
+        _, _, popen = self.run_gate(st, now=100 + review.RED_RERUN_AFTER + 1)
+        popen.assert_called_once()
+
+    def test_busy_benchmark_clears_a_code_red_but_not_a_benchmark_red(self):
+        self.LOG = self.BUSY
+        for bench in (False, True):
+            red = {"sha": "b" * 40, "issue": "PLA-9", "at": 0, "smoke": False, "bench": bench}
+            st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": red, "main_checked": "a" * 40}
+            with mock.patch("review.close_issue") as close:
+                self.run_gate(st, now=100)
+            self.assertEqual(close.called, not bench)
+            self.assertEqual(st["main_red"], red if bench else None)
+
+    def test_busy_benchmark_with_a_real_failure_is_still_red(self):
+        self.LOG = self.BUSY.replace("PASS         9 app smoke (reports: dist/smoke/)", "FAIL: cutscene-intro")
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": None,
+              "main_checked": "a" * 40}
+        create, _, _ = self.run_gate(st, now=100)
+        create.assert_called_once()
+
     def test_locked_screen_with_a_real_failure_is_still_red(self):
         self.LOG = "FAIL         2 swift test (1 failed)\n" + self.LOCKED
         st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": None,
