@@ -2334,6 +2334,9 @@ def open_issue_titles():
 # A follow-up that changes the factory's own checks: product builders cannot reach the factory code (denied), so
 # such cards ended with no PR. Factory faults are fixed in the factory repo (AGENTS.md).
 FACTORY_FOLLOWUP = re.compile(r"\bpre-check\b|\bpr_lint\b|\breview\.py\b", re.I)
+# A follow-up that only merges a PR, runs the gate, or records a PR's state: the factory merges and gates main itself,
+# and each such card became a docs-only PR that failed review.
+PROCESS_FOLLOWUP = re.compile(r"^(merge pr #|run (and report )?`?scripts/gate\.sh|record that pr #|fix pr #\d+ body)", re.I)
 
 
 def file_followups(followups, number):
@@ -2345,6 +2348,9 @@ def file_followups(followups, number):
             title = f"{title} for PR #{number}"  # the bare title was filed twice for different PRs (#295, #303)
         if title.lower().startswith("factory ") or FACTORY_FOLLOWUP.search(f"{title}\n{f.get('text', '')}"):
             print(f"follow-up of PR #{number} is a factory fault, not filed in the product lane: {title}", file=sys.stderr)
+            continue
+        if PROCESS_FOLLOWUP.match(title):
+            print(f"follow-up of PR #{number} is factory process, not filed: {title}", file=sys.stderr)
             continue
         dup = same_followup(title, titles)
         if dup:
