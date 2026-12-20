@@ -164,7 +164,7 @@ def has_android_gate(root="."):
 
 SPEC_ACCEPTANCE = re.compile(r"^#+\s*(?:Acceptance|Wanted)\b[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
 CHECKLIST = re.compile(r"^#+\s*Acceptance checklist[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
-BULLET = re.compile(r"^\s*[*-]\s+\S", re.M)
+BULLET = re.compile(r"^[*-]\s+\S", re.M)  # top-level only: a nested bullet is detail, not an item
 CHECK_ITEM = re.compile(r"^\s*[*-]\s*\[([ xX])\]\s*(.*)$", re.M)
 NO_EVIDENCE = re.compile(r"^(none|n/?a|todo|tbd|pending|-|\?)?\W*$", re.I)
 
