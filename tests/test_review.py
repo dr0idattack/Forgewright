@@ -318,12 +318,40 @@ class AgyFixTests(unittest.TestCase):
         calls = []
         def fake(*a, **k):
             calls.append(a)
-            out = " M ApponeTests/StringInflectionTests.swift\n" if a[:2] == ("git", "status") else ""
+            out = " M ApponeTests/StringInflectionTests.swift\n" if a[:2] == ("git", "status") and len(calls) == 1 else ""
             return mock.Mock(stdout=out, stderr="", returncode=0)
         with mock.patch.object(review, "sh", side_effect=fake):
             self.assertTrue(review.commit_leftovers("/tree", "PLA-337"))
         self.assertIn(("git", "add", "-A"), [c[:3] for c in calls])
         self.assertTrue(any(c[:2] == ("git", "commit") for c in calls))
+
+    def test_git_failures_keep_job_and_worktree(self):
+        import review
+        job = {"tree": "/tree", "key": "PLA-1612", "issue": "id", "pid": 123, "log": "/missing"}
+        state = {review.SIDE_LANES["antigravity"]["job"]: job}
+        calls = []
+
+        for failure in ("status", "add", "commit", "dirty", "rev-list"):
+            with self.subTest(failure=failure):
+                calls.clear()
+                state[review.SIDE_LANES["antigravity"]["job"]] = job
+
+                def fake(*args, **kwargs):
+                    calls.append(args)
+                    command = args[1] if args[0] == "git" else ""
+                    status_calls = sum(c[:2] == ("git", "status") for c in calls)
+                    dirty = command == "status" and failure != "rev-list" and (status_calls == 1 or failure == "dirty")
+                    return mock.Mock(stdout=" M file\n" if dirty else "", stderr="",
+                                     returncode=1 if command == failure else 0)
+
+                with mock.patch.object(review, "BACKEND", "linear"), mock.patch.object(review, "sh", side_effect=fake), \
+                     mock.patch.object(review.subprocess, "run", return_value=mock.Mock(returncode=1)), \
+                     mock.patch.object(review, "comment"), mock.patch.object(review, "set_state"), \
+                     mock.patch.object(review, "side_auth_hit", return_value=False), \
+                     mock.patch.object(review, "side_quota_hit", return_value=False):
+                    review.run_side("antigravity", [], state, [])
+                self.assertIs(state[review.SIDE_LANES["antigravity"]["job"]], job)
+                self.assertFalse(any(args[:3] == ("git", "worktree", "remove") for args in calls))
 
     def test_clean_agy_tree_commits_nothing(self):
         import review

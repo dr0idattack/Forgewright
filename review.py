@@ -3708,11 +3708,17 @@ def leftover_message(key, title=""):
 
 def commit_leftovers(tree, key, title=""):
     """Commit edits an Antigravity run left uncommitted, so cleanup never deletes finished work (PR #302)."""
-    if not sh("git", "status", "--porcelain", cwd=tree).stdout.strip():
+    status = sh("git", "status", "--porcelain", cwd=tree)
+    if status.returncode != 0:
+        return None
+    if not status.stdout.strip():
         return False
-    sh("git", "add", "-A", cwd=tree)
-    sh("git", "commit", "-q", "-m", leftover_message(key, title), cwd=tree)
-    return True
+    if sh("git", "add", "-A", cwd=tree).returncode != 0:
+        return None
+    if sh("git", "commit", "-q", "-m", leftover_message(key, title), cwd=tree).returncode != 0:
+        return None
+    status = sh("git", "status", "--porcelain", cwd=tree)
+    return True if status.returncode == 0 and not status.stdout.strip() else None
 
 
 AGY_HUNG = 20 * 60  # agy can wait up to 90 min on its own `tail -f` background tasks after it is done
@@ -3802,8 +3808,14 @@ def run_side(lane, issues, st, prs):
             leftover_title = issue(key)["title"] if BACKEND == "github" else ""
         except Exception:  # the tracker is down: commit with the plain message rather than lose the work
             leftover_title = ""
-        commit_leftovers(tree, key, leftover_title)
-        ahead = sh("git", "rev-list", "--count", f"{job.get('base', 'origin/main')}..HEAD", cwd=tree).stdout.strip()
+        if commit_leftovers(tree, key, leftover_title) is None:
+            print(f"{NAME} job on {key}: could not save work in {tree}; retrying next pass")
+            return
+        result = sh("git", "rev-list", "--count", f"{job.get('base', 'origin/main')}..HEAD", cwd=tree)
+        if result.returncode != 0:
+            print(f"{NAME} job on {key}: could not check commits in {tree}; retrying next pass")
+            return
+        ahead = result.stdout.strip()
         action = agy_finish_action(job, open_pr_for(key)) if ahead and ahead != "0" else None
         if action == "drop":
             comment(iid, f"{NAME} finished a fix round, but its PR was merged or closed meanwhile, so the work was dropped.\n\n```\n{log}\n```")
