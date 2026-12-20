@@ -5645,6 +5645,20 @@ class AlreadyFixedTest(unittest.TestCase):
                 "PR #40 validation updated; `pr_lint.py` passes. Worktree clean.")
         self.assertEqual(already_fixed([self.issue(body)], live=set(), with_pr=set()), ["PLA-1098"])
 
+    def test_unsaved_work_in_the_worktree_keeps_the_issue_open(self):
+        """PLA-1604: "26 passed, 0 failed ... No PR exists" in an incomplete report closed the issue, and the close
+        deleted the worktree with the unsaved sprites."""
+        body = ("Work remains incomplete. Saved changes remain in worktree; no commit, push, or PR update. "
+                "ArtLibraryTests: 26 passed, 0 failed. No PR exists for this branch.")
+        with (tempfile.TemporaryDirectory() as root, mock.patch.object(_review, "WORKTREES", root),
+              mock.patch.object(_review, "sh", _real_sh)):  # git runs in the temporary folder only
+            tree = os.path.join(root, "PLA-1098")
+            subprocess.run(["git", "init", "-q", tree], check=True)
+            self.assertEqual(_review.already_fixed([self.issue(body)], live=set(), with_pr=set()), ["PLA-1098"])
+            with open(os.path.join(tree, "unit.svg"), "w") as f:
+                f.write("<svg/>")
+            self.assertEqual(_review.already_fixed([self.issue(body)], live=set(), with_pr=set()), [])
+
     def test_failed_report_without_change_stays_open(self):
         from review import already_fixed
         self.assertEqual(already_fixed([self.issue("The gate failed one UI test. No source files changed.")],
