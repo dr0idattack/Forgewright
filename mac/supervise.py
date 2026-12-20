@@ -19,8 +19,19 @@ from localcfg import get  # noqa: E402
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # factory root: logs and state files live there
 # repo:state-file pairs, one per lane; the lane's log is the state file's name with review for state (state-x.json: review-x.log)
-REPOS = dict(p.split(":", 1) for p in get("FACTORY_SUPERVISE_REPOS",
-             "appone:state.json,apptwo:state-apptwo.json,appthree:state-appfour.json").split(",") if ":" in p)
+def parse_repos(text):
+    """({repo: state file}, [entries with no state file]): a bad entry once left a lane with no supervision in silence."""
+    entries = [p.strip() for p in text.split(",") if p.strip()]
+    return dict(p.split(":", 1) for p in entries if ":" in p), [p for p in entries if ":" not in p]
+
+
+def setting_problems(bad):
+    return [f"FACTORY_SUPERVISE_REPOS entry '{p}' has no state file (want repo:state-x.json): that lane is not supervised"
+            for p in bad]
+
+
+REPOS, BAD_REPOS = parse_repos(get("FACTORY_SUPERVISE_REPOS",
+                                   "appone:state.json,apptwo:state-apptwo.json,appthree:state-appfour.json"))
 OWNER = get("FACTORY_OWNER_LOGIN", "example-owner")
 STALE = 30 * 60
 LONG_RUN = 60 * 60  # owner 2026-12-03: a builder past an hour may be hung
@@ -325,6 +336,7 @@ def main():
                              queued_only(cyrus, now, process_issues()),
                              review_issues(subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True,
                                                           text=True).stdout))
+    problems += setting_problems(BAD_REPOS)
     try:
         seen = json.load(open(SEEN))
     except (OSError, ValueError):

@@ -103,3 +103,16 @@ class GitHubSupervisorKeepsForgewrightClean(unittest.TestCase):
             self.assertIn("Forgewright is a public repo", text)
             self.assertIn("never borrow another repo's identity", text)
         self.assertIn("never borrow another repo's identity", supervise.RETRO)
+
+
+class RepoListTests(unittest.TestCase):
+    def test_an_entry_with_no_state_file_is_reported_not_dropped(self):
+        """Redgrain was listed as owner/repo, so it had no retro and no stuck-PR check, and nothing said so."""
+        repos, bad = supervise.parse_repos("app:state.json, own/grain ,two:state-two.json,")
+        self.assertEqual(repos, {"app": "state.json", "two": "state-two.json"})
+        self.assertEqual(bad, ["own/grain"])
+        problems = supervise.setting_problems(bad)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("own/grain", problems[0])
+        self.assertIn("FACTORY_SUPERVISE_REPOS", problems[0])
+        self.assertEqual(supervise.setting_problems([]), [])

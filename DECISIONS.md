@@ -723,3 +723,6 @@ Mail for every project still came from `FACTORY_NAME`, the name of one project's
 
 ## 2026-12-19: No mail per PR and no "all done" mail
 Owner: too many mails. A PR that starts to wait for the owner now gets only its `needs-owner` label, and the daily report lists it for every project. Linux keeps its popup and phone push. The "all done, main is green" mail is gone, because the supervisor uploads TestFlight builds without a request. Alarms (stall, sign-in, disk, broken CLI, a builder's question) still go out at once.
+
+## 2026-12-19: A bad supervise entry is reported, not dropped
+A new lane was listed in `FACTORY_SUPERVISE_REPOS` as `owner/repo`, not `repo:state-x.json`. The parser dropped it in silence, so the lane had no daily retro, no lessons file and no stuck-PR check. None of its first 28 reviewed PRs passed at the first review. Now `supervise.py` reports such an entry as a problem.
