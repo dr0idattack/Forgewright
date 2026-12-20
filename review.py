@@ -61,6 +61,7 @@ CONFIG = os.path.expanduser("~/.cyrus/config.json")
 WORK = os.path.join(HOME, "review-worktrees")
 STATUS = "factory/review"
 MAX_ROUNDS = 2
+PRECHECK_MAX = 6  # pre-check fails (PR body paperwork) a PR may have before it leaves the fix rounds
 OWNER = projectcfg.get("owner_name", "owner", env="FACTORY_OWNER_NAME")
 OWNER_QUEUE_URL = f"https://github.com/{REPO}/pulls?q=is%3Aopen+label%3Aneeds-owner"
 OWNER_ID = projectcfg.get("owner_id", "", env="FACTORY_OWNER_LINEAR_ID")  # Linear user id (GitHub: login) of the owner
@@ -95,6 +96,10 @@ PR_LINT_RULE = (TARGETED_TESTS + " Before you push, run `python3 ~/.cyrus/factor
                 "line for each Wanted and Acceptance item of the issue; pr_lint and the pre-check fail a missing item or evidence. "
                 "An item that cannot be met in this PR stays `- [ ]` and says why, in the words `cannot be met: <reason>`.")
 BUILDER_PR_RULE += " " + PR_LINT_RULE
+# The first dispatch gets the PR rules too, not only the fix rounds (Redgrain PR #60 failed the pre-check three times).
+# Linear may escape the text it stores, so the plain mark finds the rules again.
+DISPATCH_MARK = "Factory rules: lessons from earlier failed reviews are in .factory/ISSUE.md"
+DISPATCH_RULES = f"\n\n---\n{DISPATCH_MARK}; follow each one that fits. {PR_LINT_RULE}"
 RELAY_MAX_PER_HOUR = 3  # per PR; stops a relay loop
 
 # Model tiers: "plan" (large/deep models for architectural/design work) vs "exec" (fast/efficient models for implementation)
@@ -2671,8 +2676,7 @@ def review(pr, st=None):
     if CURRENT.get("st") is not None:  # GitHub projects: the pass state, saved at the end of the pass
         record_review(CURRENT["st"], key, v["verdict"], time.time(), lessons_version(), fail_kinds(v, reviewer),
                       lessons_arm(key))
-    failures = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
-                  "--jq", '[.comments[].body | select(startswith("**Adversarial review") and contains(": FAIL"))] | length').stdout.strip()
+    failures = pr_fail_rounds(pr["number"])
     if ok:
         if not small and not auto_merge_ok(pr_files(pr["number"]), iss["description"]):
             ask_owner(pr, f"Review passed, but PR #{pr['number']} touches risky files or its issue says not to merge, so you must merge it.")
@@ -2682,7 +2686,7 @@ def review(pr, st=None):
             print(f"PR {pr['number']}: passed, merge waits for green main")  # main() merges it once main is green
         else:
             merge(pr["number"], iss["id"], f"{body}\n\nReview passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"])
-    elif int(failures or 0) <= MAX_ROUNDS and not taste_only(v) and not blocked:  # taste calls, BLOCKED builds: straight to the arbiter
+    elif failures <= MAX_ROUNDS and not taste_only(v) and not blocked:  # taste calls, BLOCKED builds: straight to the arbiter
         sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO, "--undo")
         builder = fix_owner(builder, st or {})
         if builder is None:
@@ -2706,6 +2710,24 @@ def review(pr, st=None):
         print(f"review PR #{pr['number']}: fix round {failures} sent to {builder}")
     else:
         escalate(pr, iss, st, body, failures, blocked=blocked)
+
+
+FAILS_JQ = '[.comments[].body | select(startswith("**Adversarial review") and contains(": FAIL")) | .[:80]]'
+
+
+def fail_rounds(bodies):
+    """Failed review rounds from the failed review comments. A pre-check fail is paperwork, not a review round, so it
+    does not count (Redgrain PR #60 went to the owner after three). Past PRECHECK_MAX of them the rounds end anyway."""
+    pre = sum(1 for b in bodies if b.startswith("**Adversarial review (pre-check)"))
+    return MAX_ROUNDS + 1 if pre > PRECHECK_MAX else len(bodies) - pre
+
+
+def pr_fail_rounds(number):
+    out = sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "comments", "--jq", FAILS_JQ).stdout
+    try:
+        return fail_rounds(json.loads(out or "[]"))
+    except ValueError:
+        return 0
 
 
 def pr_notes(bodies, limit=3000):
@@ -3406,6 +3428,8 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
                 print(f"queued {i['identifier']} for {agent} ({cfg['model']})")
             active -= 1  # Antigravity runs one job at a time on its own; its queue takes no Cyrus slot
             continue
+        if DISPATCH_MARK not in desc:
+            desc += DISPATCH_RULES
         delegate_to_factory(i["id"], desc)
         i["description"] = desc  # agent_loads() counts this pick for the next issue in this pass
         print(f"dispatched {i['identifier']} to {agent} ({cfg['model']})")
@@ -3901,8 +3925,7 @@ def run_side(lane, issues, st, prs):
         review_text = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
                          "--jq", '[.comments[].body | select(startswith("**Adversarial review"))] | last // ""').stdout
         status = fix_status(statuses(pr["headRefOid"]), review_text)
-        fails = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments", "--jq",
-                   '[.comments[].body | select(startswith("**Adversarial review") and contains(": FAIL"))] | length').stdout.strip()
+        fails = pr_fail_rounds(pr["number"])
         plan = arbiter_fix_text(st, pr["headRefOid"]) if BACKEND == "github" and lane == "claude" else ""
         kind = agy_round_due(pr, status, builder_for(i["description"]), st.setdefault(f"{J}_fixed", []), int(fails or 0), lane,
                              arbiter=bool(plan))
@@ -5206,7 +5229,7 @@ def reroute_codex_out(st, issues, live, open_keys):
 
 def with_spec(body, description):
     """Add the issue description to a factory comment. A fresh worktree has no .factory/ISSUE.md yet."""
-    spec = re.sub(r"\\?\[(?:agent|builder|model|tier)=[^\]\\]*\\?\]\s*", "", description or "").strip()
+    spec = re.sub(r"\\?\[(?:agent|builder|model|tier)=[^\]\\]*\\?\]\s*", "", (description or "").split(DISPATCH_MARK)[0].rstrip().removesuffix("---")).strip()
     if not spec:
         return body
     return body + "\n\n---\nIssue description (also in .factory/ISSUE.md):\n\n" + spec + "\n\n---\n" + PR_LINT_RULE
@@ -5602,9 +5625,7 @@ def heal_prs(st, prs, issues, live, now):
         elif not arbiter_fix_pending(st, pr["headRefOid"], now, running=session_running(live, key)) and owner_due(
                 pr, state, age, builder_for(iss["description"]), st["rereviewed"], art=is_art_issue(iss),
                 running=session_running(live, key)):
-            failures = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments", "--jq",
-                          '[.comments[].body | select(startswith("**Adversarial review") and contains(": FAIL"))] | length').stdout.strip()
-            escalate(pr, iss, st, "The factory could not get this PR through review.", int(failures or 0))
+            escalate(pr, iss, st, "The factory could not get this PR through review.", pr_fail_rounds(pr["number"]))
             print(f"heal: PR #{pr['number']} to the arbiter")
 
 

@@ -765,3 +765,6 @@ The Mac disk fell from 45 to 2 GB free in about an hour at a load near 300, then
 
 ## 2026-12-20: An issue with unsaved work is never closed as "already fixed"
 PLA-1604 said "work remains incomplete", but also "0 failed" and "No PR exists". The closer read that as "nothing to do", and the close deleted the worktree with the unsaved sprites. `already_fixed` now also looks at the worktree: with unsaved files or local commits, the issue stays open and `rescue_stuck` hands it on. Undo: remove the `work_left` check in `already_fixed`.
+
+## 2026-12-20: Pre-check fails do not use review rounds
+Redgrain PR #60 failed only the pre-check (PR body paperwork) three times and went to the owner. Now a pre-check fail does not count toward `MAX_ROUNDS`; after more than `PRECHECK_MAX` (6) of them the PR still goes to the arbiter, so it cannot loop. The first dispatch now carries `PR_LINT_RULE` and the lessons pointer (`DISPATCH_RULES`), as fix rounds did. `pr_lint` counts only top-level Acceptance bullets: a nested bullet is detail. Undo: `fail_rounds`, `DISPATCH_RULES`, `BULLET`.
