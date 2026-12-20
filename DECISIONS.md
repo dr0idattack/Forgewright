@@ -720,3 +720,6 @@ A commit went red on a timing test, then green on a rerun with no change. The fa
 
 ## 2026-12-19: Mail comes from the title, not the Linear user name
 Mail for every project still came from `FACTORY_NAME`, the name of one project's Linear user. The sender is now `FACTORY_TITLE` (default "Forgewright"), like the status page and the daily mail subject. `FACTORY_NAME` is only the Linear user name.
+
+## 2026-12-19: No mail per PR and no "all done" mail
+Owner: too many mails. A PR that starts to wait for the owner now gets only its `needs-owner` label, and the daily report lists it for every project. Linux keeps its popup and phone push. The "all done, main is green" mail is gone, because the supervisor uploads TestFlight builds without a request. Alarms (stall, sign-in, disk, broken CLI, a builder's question) still go out at once.

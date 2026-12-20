@@ -27,7 +27,7 @@ def build_report(day, merged, owner, working, nightly, phone="", spend=(), statu
     out = [f"Built and merged in the last 24 hours ({len(merged)}):"]
     out += [f"- #{p['number']} {p['title']} (+{p['additions']}/-{p['deletions']})\n  {p['url']}" for p in merged] \
         or ["- Nothing merged."]
-    out += ["", f"Needs you, passed review but you must merge ({len(owner)}):"]
+    out += ["", f"PRs that need you ({len(owner)}):"]
     out += [f"- #{p['number']} {p['title']}\n  {p['url']}" for p in owner] or ["- Nothing."]
     out += ["", "Agents working now:"]
     out += [f"- {w}" for w in working] or ["- None."]

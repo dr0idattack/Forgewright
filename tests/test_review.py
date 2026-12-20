@@ -1787,34 +1787,24 @@ class OwnerQueueTest(unittest.TestCase):
         edit = [i for i, a in enumerate(calls) if "--add-label" in a]
         self.assertTrue(create and edit and create[0] < edit[0], calls)
 
-    def test_ask_owner_labels_and_mails_once(self):
-        """Owner 2026-12-01: mail the owner when a PR starts waiting (the daily digest still lists all)."""
-        calls, mailed = self.ask(self.pr())
-        self.assertTrue(any("needs-owner" in a for a in calls))
-        self.assertEqual(len(mailed), 1)
-        self.assertIn("PR #57", mailed[0][0])
-        self.assertIn("Art check.", mailed[0][1])
-
-    def test_ask_owner_survives_a_mail_failure(self):
-        """Dec 6: Mail.app hung (AppleEvent timed out). The mail error crashed the review, set an error status,
-        and the passed PR #59 was reviewed again every ~10 minutes."""
+    def test_ask_owner_labels_and_sends_no_mail(self):
+        """Owner 2026-12-19: too many mails. The daily report lists every PR that waits."""
         import review
-        calls = []
-        saved = review.sh, review.mail
-        review.sh = lambda *a, **k: calls.append(a)
-
-        def broken(*a):
-            raise subprocess.CalledProcessError(1, ["osascript"])
-        review.mail = broken
-        try:
-            review.ask_owner(self.pr(), "Art check.")  # must not raise
-        finally:
-            review.sh, review.mail = saved
-        self.assertTrue(any("--add-label" in a for a in calls))
-
-    def test_ask_owner_does_not_mail_again_for_a_waiting_pr(self):
-        _, mailed = self.ask(self.pr(label="needs-owner"))
+        with mock.patch.object(review, "HOST", "mac"), mock.patch.object(review, "desktop_notify") as popup:
+            calls, mailed = self.ask(self.pr())
+        self.assertTrue(any("needs-owner" in a for a in calls))
         self.assertEqual(mailed, [])
+        popup.assert_not_called()
+
+    def test_ask_owner_on_linux_shows_one_popup_and_sends_no_mail(self):
+        import review
+        with mock.patch.object(review, "HOST", "linux"), mock.patch.object(review, "desktop_notify") as popup:
+            _, mailed = self.ask(self.pr())
+            self.ask(self.pr(label="needs-owner"))
+        self.assertEqual(mailed, [])
+        popup.assert_called_once()
+        self.assertIn("PR #57", popup.call_args[0][0])
+
 
 class ListenTest(unittest.TestCase):
     """Owner 2026-12-02 (PLA-1011): a needs-owner sound PR must give the owner files to play."""
@@ -5478,59 +5468,11 @@ class GrokRetiredTests(unittest.TestCase):
             self.assertFalse(review.grok_ok({"grok_ok": True}))
 
 
-class DoneMailTests(unittest.TestCase):
-    """Owner 2026-12-03: mail once when the asked work is done and main is green, so the owner can ask for TestFlight."""
-    SHA = "ce77a904745f9438dc3d04c765590e61182e05c5"
-
-    def issue(self, state, delegate=True, title="Fix it"):
-        return {"identifier": "PLA-1", "title": title, "state": {"type": state}, "delegate": {"id": "f"} if delegate else None}
-
-    def st(self, **kw):
-        return {"main_checked": self.SHA, "main_gate": None, "main_red": None, "done_mailed": "old", **kw}
-
-    def run_it(self, st, issues=(), prs=(), files=("App/Board.swift",)):
+class NoDoneMailTests(unittest.TestCase):
+    def test_a_green_main_with_no_open_work_sends_no_mail(self):
+        """Owner 2026-12-19: too many mails. The supervisor uploads TestFlight builds, so no "all done" mail."""
         import review
-        sent = []
-        review.done_mail(st, list(issues), list(prs), send=lambda s, b: sent.append((s, b)), log=lambda a, b: "- #68 Move the board up",
-                         changed=lambda a, b: list(files))
-        return sent
-
-    def test_mails_once_when_all_done_and_green(self):
-        st = self.st()
-        sent = self.run_it(st, [self.issue("backlog"), self.issue("started", delegate=False)])
-        self.assertEqual(len(sent), 1)
-        self.assertIn("ce77a90", sent[0][0])
-        self.assertIn("TestFlight", sent[0][1])
-        self.assertIn("#68", sent[0][1])
-        self.assertEqual(st["done_mailed"], self.SHA)
-        self.assertEqual(self.run_it(st), [])
-
-    def test_waits_while_work_or_gate_runs(self):
-        busy = [
-            (self.st(), [self.issue("started")], []),
-            (self.st(), [self.issue("unstarted", delegate=False)], []),
-            (self.st(), [], [{"number": 5}]),
-            (self.st(main_gate={"sha": self.SHA}), [], []),
-            (self.st(main_red={"sha": self.SHA}), [], []),
-        ]
-        for st, issues, prs in busy:
-            self.assertEqual(self.run_it(st, issues, prs), [], (st, issues, prs))
-
-    def test_owner_held_todo_does_not_block(self):
-        self.assertEqual(len(self.run_it(self.st(), [self.issue("unstarted", delegate=False, title="Pick art (owner)")])), 1)
-
-    def test_no_mail_when_only_docs_changed(self):
-        """Owner 2026-12-14: a lessons-only commit mailed "ask for TestFlight" for an unchanged app (PLA-1437)."""
-        st = self.st()
-        self.assertEqual(self.run_it(st, files=["docs/lessons.md", "AGENTS.md", "CLAUDE.md", ".factory/x"]), [])
-        self.assertEqual(st["done_mailed"], self.SHA)
-        self.assertEqual(len(self.run_it(self.st(), files=["docs/lessons.md", "App/Board.swift"])), 1)
-
-    def test_first_run_records_without_mail(self):
-        st = self.st()
-        del st["done_mailed"]
-        self.assertEqual(self.run_it(st), [])
-        self.assertEqual(st["done_mailed"], self.SHA)
+        self.assertFalse(hasattr(review, "done_mail"))
 
 
 class MailSubjectProjectTests(unittest.TestCase):
