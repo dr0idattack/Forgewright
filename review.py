@@ -4733,11 +4733,6 @@ def main():
             main_gate(st, issues if linear_error is None else None)
     except Exception as e:  # never let the main gate stop reviews
         print(f"main gate: {e}", file=sys.stderr)
-    if linear_error is None:
-        try:
-            done_mail(st, issues, prs)
-        except Exception as e:  # a mail failure must not stop reviews
-            print(f"done mail: {e}", file=sys.stderr)
     live = live_sessions(read_cyrus_log(), time.time())
     for pr in prs:
         pr_statuses = statuses(pr["headRefOid"])  # newest first
@@ -4787,54 +4782,6 @@ def main():
             st["now"] = {"text": "between passes" + (f"; building: {', '.join(busy)}" if busy else "; no builder running"),
                          "at": time.time()}
         json.dump(st, open(STATE, "w"), indent=1)
-
-
-def merged_since(old, new):
-    """One line per main commit after old (the last 10 when old is unknown)."""
-    r = sh("git", "log", "--oneline", "--first-parent", f"{old}..{new}", cwd=SOURCE)
-    if r.returncode:
-        r = sh("git", "log", "--oneline", "--first-parent", "-10", new, cwd=SOURCE)
-    return "\n".join(f"- {l}" for l in r.stdout.splitlines())
-
-
-def changed_files(old, new):
-    """Paths changed on main from old to new (None when old is unknown)."""
-    r = sh("git", "diff", "--name-only", f"{old}..{new}", cwd=SOURCE)
-    return None if r.returncode else r.stdout.split()
-
-
-def app_changed(paths):
-    """False when only docs and agent notes changed: the app is the same, so no TestFlight is needed (PLA-1437)."""
-    if paths is None:
-        return True
-    docs = lambda p: p.startswith(("docs/", ".factory/")) or p.endswith(".md")
-    return any(not docs(p) for p in paths)
-
-
-def done_mail(st, issues, prs, send=None, log=merged_since, changed=changed_files):
-    """Owner 2026-12-03: mail once when the asked work is done and main is green, so the owner can ask for TestFlight.
-    Done: no open PR, no delegated issue in work, no Todo issue waiting to start, main gate idle and green on the newest main."""
-    sha = st.get("main_checked")
-    if not sha or st.get("main_gate") or st.get("main_red") or prs:
-        return
-    def busy(i):
-        kind = (i.get("state") or {}).get("type")
-        return (kind == "started" and i.get("delegate")) or (kind == "unstarted" and not owner_held(i))
-    if any(busy(i) for i in issues):
-        return
-    if "done_mailed" not in st:  # first run: record, do not mail old work
-        st["done_mailed"] = sha
-        return
-    if st["done_mailed"] == sha:
-        return
-    if not app_changed(changed(st["done_mailed"], sha)):
-        st["done_mailed"] = sha  # docs only: the app is the same, so no "ask for TestFlight" mail
-        return
-    body = (f"All the {BRAND} work you asked for is done. Main {sha[:7]} passed the gate.\n\n"
-            f"Merged since the last notice:\n{log(st['done_mailed'], sha)}\n\n"
-            "Ask Claude for a TestFlight build when you want one.")
-    st["done_mailed"] = sha  # first: deliver() queues a failed mail and raises; never queue it twice
-    (send or mail)(f"{BRAND}: all done, main {sha[:7]} is green", body)
 
 
 # ---- self-heal: fix known stuck cases before the stall alarm mails the owner ----
@@ -5545,8 +5492,8 @@ def owner_labeled(pr):
 
 
 def ask_owner(pr, reason):
-    """Hand a PR to the owner: ready, labeled, and mailed once with one-tap links."""
-    mail_it = not owner_labeled(pr)
+    """Hand a PR to the owner: ready and labeled. The daily report lists it; no mail per PR (owner 2026-12-19)."""
+    new = not owner_labeled(pr)
     sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
     # A repo without the label makes --add-label fail; the PR then never looks labeled and the owner is asked again
     # every pass (appthree, Dec 5). --force makes this a no-op when the label exists.
@@ -5554,11 +5501,9 @@ def ask_owner(pr, reason):
        "--description", "Passed review; owner merges")
     sh("gh", "pr", "edit", str(pr["number"]), "--repo", REPO, "--add-label", "needs-owner")
     pr.setdefault("labels", []).append({"name": "needs-owner"})
-    if mail_it:  # owner 2026-12-01: mail when a PR starts waiting; the daily digest still lists all
-        try:  # Dec 6: a hung Mail.app crashed the review, and the passed PR was reviewed again every pass
-            mail(*owner_mail([pr], reason))
-        except Exception as e:
-            print(f"mail failed for PR #{pr['number']}: {e}", file=sys.stderr)
+    if new:
+        if HOST == "linux":
+            desktop_notify(*owner_mail([pr], reason))
         try:
             listen(pr)
         except Exception as e:
