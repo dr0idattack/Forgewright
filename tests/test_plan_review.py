@@ -57,6 +57,14 @@ class PlanStage(unittest.TestCase):
         self.assertIn(PLAN, desc)
         self.assertIn("Plan review: approved. Matches the card.", t.comment.call_args.args[1])
 
+    def test_a_planner_crash_restores_fx_plan(self):
+        r, tracker = self.r, mock.Mock()
+        def boom(t, d, key=""):
+            raise TimeoutError("planner timed out")
+        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "local_plan", boom):
+            r.plan_github([gh_issue(5, ["fx:plan", "owner:local"])], {})
+        self.assertEqual(self.states(tracker), [("DR-5", "fx:plan-review"), ("DR-5", "fx:plan")])
+
     def test_revised_plan_replaces_the_draft(self):
         t = self.run_stage([gh_issue(5, ["fx:plan", "owner:local"])],
                            {"verdict": "revise", "reason": "Step 1 names the wrong file.", "plan": "1. FIXED PLAN", "question": ""})

@@ -49,6 +49,8 @@ class FindProblems(unittest.TestCase):
         self.assertTrue(s.find_problems([card], {"cl": None}, set(), 0, NOW)[0])  # no closed list: as before
 
     def test_stage_untouched_without_builder(self):
+        p, _ = s.find_problems([iss(222, ["fx:plan-review", "owner:local"], 400)], {}, set(), 0, NOW)
+        self.assertTrue(any("fx:plan-review" in x for x in p))
         p, _ = s.find_problems([iss(222, ["fx:plan", "owner:local"], 400)], {}, set(), 0, NOW)
         self.assertTrue(any("fx:plan" in x for x in p))
         p, _ = s.find_problems([iss(222, ["fx:plan", "owner:local"], 400)], {}, {"DR-222"}, 0, NOW)

@@ -156,8 +156,8 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
         ready_age = min([age, now - resumed] + [now - (closed or {})[d] for d in deps_open(i, open_numbers) if d in (closed or {})])
         if "fx:ready" in lb and not blocked and job and not st.get(job) and job not in working and ready_age >= READY_STUCK:
             problems.append(f"{name} is fx:ready, its lane ({job}) is idle, untouched {int(ready_age // 60)} min")
-        elif any(s in lb for s in ("fx:plan", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live and min(age, now - resumed) >= STAGE_STUCK:
-            stage = next(s for s in ("fx:plan", "fx:building", "fx:review") if s in lb)
+        elif any(s in lb for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live and min(age, now - resumed) >= STAGE_STUCK:
+            stage = next(s for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review") if s in lb)
             problems.append(f"{name} sits in {stage} untouched {int(age // 3600)} h with no live builder")
     for key, job in (("oc", st.get("oc")), ("cl", st.get("cl")), ("agy", st.get("agy"))):
         if job and job.get("pid") and not pass_running and not pid_alive(job['pid']):
