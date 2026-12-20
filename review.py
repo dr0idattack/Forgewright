@@ -2144,8 +2144,14 @@ def pre_check(pr, tree, body, spec=""):
         if n.lower().endswith(".png") and os.path.isfile(p):
             with open(p, "rb") as fh:
                 images[n] = fh.read()
+    findings = []
+    if BACKEND == "github":
+        for line in (body or "").splitlines():
+            if re.match(r"^\s*evidence directory:\s*/tmp/", line.replace("*", "").replace("`", ""), re.I) and "https://" not in line:
+                findings.append("Local evidence directory is inaccessible. Paste the results or replace the directory with a published link.")
+                break
     body = None if BACKEND == "github" else body  # the body rules (SHA, gate script names) are Appone's PR format
-    return pr_lint.lint(body, pr["headRefOid"], names, diff, None, images,  # conflicts: the rebase handler
+    return findings + pr_lint.lint(body, pr["headRefOid"], names, diff, None, images,  # conflicts: the rebase handler
                         pr_lint.read_sources(names, tree), pr_lint.strict_swift_gate(tree), pr_lint.has_android_gate(tree),
                         spec=spec)
 
