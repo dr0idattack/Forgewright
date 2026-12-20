@@ -6207,3 +6207,70 @@ class PrKeyRedMainTests(unittest.TestCase):
         with mock.patch.object(review.os.path, "isdir", return_value=True), \
                 mock.patch.object(review, "sh", return_value=fail):
             self.assertTrue(unsaved_work(*work_left("/some/tree")))
+
+
+def test_reused_side_job_pid_is_treated_as_ended():
+    import review
+    job = {"tree": "/tree", "key": "PLA-1614", "issue": "id", "pid": 123,
+           "pid_start": "old", "log": "/missing"}
+    st = {review.SIDE_LANES["antigravity"]["job"]: job}
+    with mock.patch.object(review, "BACKEND", "linear"), \
+         mock.patch.object(review, "sh", return_value=mock.Mock(stdout="new\n", returncode=0)), \
+         mock.patch.object(review.subprocess, "run", return_value=mock.Mock(returncode=0)), \
+         mock.patch.object(review, "stop_job") as stop, \
+         mock.patch.object(review, "commit_leftovers", return_value=None) as finish:
+        review.run_side("antigravity", [], st, [])
+    stop.assert_not_called()
+    finish.assert_called_once()
+
+
+def test_reused_gate_pid_is_not_stopped():
+    import review
+    sha = "a" * 40
+    st = {"main_gate": {"sha": sha, "started": 0, "pid": 4242, "pid_start": "old"},
+          "main_red": None, "main_checked": sha, "main_timeout_sha": sha}
+    def fake_sh(*args, **kwargs):
+        return mock.Mock(stdout="new\n" if args[0] == "ps" else sha, returncode=0)
+    with mock.patch.object(review, "read_text", return_value=None), \
+         mock.patch.object(review.os, "killpg") as killpg, \
+         mock.patch.object(review, "sh", side_effect=fake_sh):
+        review.main_gate(st, [], now=review.GATE_GIVE_UP + 1)
+    killpg.assert_not_called()
+    assert st["main_gate"] is None
+
+
+def test_pid_start_is_saved_for_side_jobs():
+    import review
+    def fake_sh(*args, **kwargs):
+        return mock.Mock(stdout="  Mon Dec  1 12:00:00 2026\n" if args[0] == "ps" else "", stderr="", returncode=0)
+    st = {}
+    with mock.patch.object(review, "sh", side_effect=fake_sh), \
+         mock.patch.object(review.os, "makedirs"), mock.patch("builtins.open", mock.mock_open()), \
+         mock.patch.object(review.subprocess, "Popen", return_value=mock.Mock(pid=123)):
+        review.start_agy("PLA-1614", "id", "branch", "origin/main", "text", st, model="m", effort="e")
+    assert st[review.SIDE_LANES["antigravity"]["job"]]["pid_start"] == "Mon Dec  1 12:00:00 2026"
+
+
+def test_gate_pid_start_checks_and_storage():
+    import review
+    sha = "a" * 40
+    for current, should_kill in (("old\n", True), ("", False), ("new\n", False)):
+        st = {"main_gate": {"sha": sha, "started": 0, "pid": 4242, "pid_start": "old"},
+              "main_red": None, "main_checked": sha, "main_timeout_sha": sha}
+        def fake_sh(*args, **kwargs):
+            return mock.Mock(stdout=current if args[0] == "ps" else sha, returncode=0)
+        with mock.patch.object(review, "read_text", return_value=None), \
+             mock.patch.object(review.os, "killpg") as killpg, mock.patch.object(review, "sh", side_effect=fake_sh):
+            review.main_gate(st, [], now=review.GATE_GIVE_UP + 1)
+        assert killpg.called == should_kill
+    st = {"main_gate": None, "main_red": None, "main_checked": sha}
+    def fake_sh(*args, **kwargs):
+        return mock.Mock(stdout="start\n" if args[0] == "ps" else "b" * 40, returncode=0)
+    with mock.patch.object(review, "read_text", return_value=None), \
+         mock.patch.object(review, "checkout_detached", return_value=True), \
+         mock.patch.object(review.os.path, "isdir", return_value=True), \
+         mock.patch.object(review.os, "getloadavg", return_value=(1, 1, 1)), \
+         mock.patch.object(review.subprocess, "Popen", return_value=mock.Mock(pid=777)), \
+         mock.patch.object(review, "sh", side_effect=fake_sh):
+        review.main_gate(st, [], now=100)
+    assert st["main_gate"]["pid_start"] == "start"
