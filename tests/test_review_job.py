@@ -2,6 +2,7 @@
 import contextlib
 import json
 import os
+import signal
 import tempfile
 import time
 import unittest
@@ -27,6 +28,10 @@ def job_paths():
     return mock.patch.object(r, "REVIEW_JOB_FILE", os.path.join(d, "review-job.json"))
 
 
+def a_job(path, **kw):
+    return dict({"pr": 7, "sha": "abc123", "started": 1000, "pid": 4242, "pid_start": "t0", "file": path}, **kw)
+
+
 class NoRealJobTest(unittest.TestCase):
     def test_a_test_run_cannot_write_the_live_job_file(self):
         self.assertFalse(r.REVIEW_JOB_FILE.startswith(r.HOME), r.REVIEW_JOB_FILE)
@@ -36,9 +41,9 @@ class StartTests(unittest.TestCase):
     def setUp(self):
         FakePopen.started = []
 
-    def run_reviews(self, st, prs, inline=False):
+    def run_reviews(self, st, prs, env=None, local=None):
         reviewed = []
-        with job_paths(), mock.patch.object(r, "INLINE_REVIEW", inline), \
+        with job_paths(), mock.patch.dict(os.environ, env or {}), mock.patch.dict(r.localcfg._LOCAL, local or {}), \
              mock.patch.object(r.subprocess, "Popen", FakePopen), \
              mock.patch.object(r, "pid_start", return_value="Sun Dec 20 10:00:00 2026"), \
              mock.patch.object(r, "review", lambda pr, st: reviewed.append(pr["number"])):
@@ -57,34 +62,67 @@ class StartTests(unittest.TestCase):
         self.assertEqual(st["review_job"]["pid_start"], "Sun Dec 20 10:00:00 2026")
         p = FakePopen.started[0]
         self.assertIn("--review-job", p.args)
+        self.assertIn(st["review_job"]["file"], p.args)
         self.assertTrue(p.kw.get("start_new_session"))
+
+    def test_each_job_has_its_own_files(self):
+        st = {}
+        self.run_reviews(st, [PR])
+        first = st.pop("review_job")["file"]
+        self.run_reviews(st, [dict(PR, number=8, headRefOid="def456")])
+        self.assertIn("-7-abc123", first)
+        self.assertIn("-8-def456", st["review_job"]["file"])
 
     def test_job_input_holds_the_pr_and_the_state(self):
         st = {"reviews": [[1, "PLA-1", "pass", "", []]]}
-        with job_paths() as path, mock.patch.object(r, "INLINE_REVIEW", False), \
-             mock.patch.object(r.subprocess, "Popen", FakePopen), mock.patch.object(r, "pid_start", return_value="x"):
+        with job_paths(), mock.patch.object(r.subprocess, "Popen", FakePopen), \
+             mock.patch.object(r, "pid_start", return_value="x"):
             r.review_or_start(PR, st)
-            job = json.load(open(path))
+            job = json.load(open(st["review_job"]["file"]))
         self.assertEqual(job["pr"]["number"], 7)
         self.assertEqual(job["st"]["reviews"], st["reviews"])
 
     def test_inline_switch_keeps_the_old_way(self):
         st = {}
-        reviewed = self.run_reviews(st, [PR, dict(PR, number=8)], inline=True)
+        reviewed = self.run_reviews(st, [PR, dict(PR, number=8)], env={"FACTORY_INLINE_REVIEW": "1"})
         self.assertEqual(reviewed, [7, 8])
         self.assertEqual(FakePopen.started, [])
         self.assertNotIn("review_job", st)
 
+    def test_inline_switch_from_factory_local_env(self):
+        st = {}
+        reviewed = self.run_reviews(st, [PR], local={"FACTORY_INLINE_REVIEW": "1"})
+        self.assertEqual(reviewed, [7])
+        self.assertEqual(FakePopen.started, [])
+
 
 class CollectTests(unittest.TestCase):
+    def step(self, st, now, alive_start="t0", kill_ok=True):
+        def kill(pid, sig):
+            if not kill_ok:
+                raise ProcessLookupError
+        with mock.patch.object(r, "pid_start", return_value=alive_start), mock.patch.object(r.os, "kill", kill), \
+             mock.patch.object(r.os, "killpg") as killpg, mock.patch.object(r, "set_status") as status, \
+             mock.patch.object(r, "ask_owner") as owner, mock.patch.object(r, "sh") as sh:
+            sh.return_value = mock.Mock(stdout=json.dumps(PR), returncode=0)
+            r.review_job_step(st, now=now)
+        return killpg, status, owner
+
     def test_running_job_stays(self):
-        st = {"review_job": {"pr": 7, "sha": "abc123", "started": 1000, "pid": 4242, "pid_start": "t0"}}
-        with job_paths(), mock.patch.object(r, "pid_start", return_value="t0"), \
-             mock.patch.object(r.os, "killpg") as kill, mock.patch.object(r, "set_status") as status:
-            r.review_job_step(st, now=1000 + 600)
+        st = {"review_job": a_job("/nope/job.json")}
+        killpg, status, _ = self.step(st, 1000 + 600)
         self.assertEqual(st["review_job"]["pr"], 7)
-        kill.assert_not_called()
+        killpg.assert_not_called()
         status.assert_not_called()
+
+    def test_empty_pid_start_is_not_dead(self):
+        st = {"review_job": a_job("/nope/job.json", pid_start="")}
+        killpg, status, _ = self.step(st, 1000 + 600, alive_start="")
+        self.assertEqual(st["review_job"]["pr"], 7)
+        status.assert_not_called()
+        st = {"review_job": a_job("/nope/job.json", pid_start="")}
+        killpg, status, _ = self.step(st, 1000 + 600, alive_start="", kill_ok=False)
+        self.assertIsNone(st["review_job"])
 
     def test_finished_job_is_cleared_and_its_state_merged(self):
         base = {"reviews": [[1, "PLA-1", "pass", "", []]], "arbitrated": ["s1"], "arbiter_fixed": [7],
@@ -93,18 +131,19 @@ class CollectTests(unittest.TestCase):
                  "arbiter_fixed": [7, 7], "held_followups": {}, "reviews_today": {"day": "2026-12-20", "codex": 2},
                  "runs": [[2, "PLA-7", 60, None]]}
         changes = {k: [base.get(k), after.get(k)] for k in after}
+        path = os.path.join(tempfile.mkdtemp(), "review-job-7-abc123.json")
+        open(path, "w").write("{}")
         # the pass changed state while the job ran
         st = {"reviews": [[1, "PLA-1", "pass", "", []]], "arbitrated": ["s1", "zz"], "arbiter_fixed": [7],
               "held_followups": {"5": [{"title": "t"}], "9": []}, "reviews_today": {"day": "2026-12-20", "codex": 1},
-              "rereviewed": ["q"],
-              "review_job": {"pr": 7, "sha": "abc123", "started": 1000, "pid": 4242, "pid_start": "t0"}}
-        with job_paths() as path, mock.patch.object(r, "pid_start", return_value=""), \
-             mock.patch.object(r, "set_status") as status, mock.patch.object(r, "KICKED", set()) as kicked:
-            with open(path + ".done", "w") as f:
-                json.dump({"changes": changes, "kicked": ["iss-7"]}, f)
-            r.review_job_step(st, now=2000)
-            self.assertFalse(os.path.exists(path + ".done"))
+              "rereviewed": ["q"], "review_job": a_job(path)}
+        with open(path + ".done", "w") as f:
+            json.dump({"changes": changes, "kicked": ["iss-7"]}, f)
+        with mock.patch.object(r, "KICKED", set()) as kicked:
+            _, status, _ = self.step(st, 2000, alive_start="")
             self.assertEqual(kicked, {"iss-7"})
+        self.assertFalse(os.path.exists(path + ".done"))
+        self.assertFalse(os.path.exists(path))
         status.assert_not_called()
         self.assertIsNone(st["review_job"])
         self.assertEqual(st["reviews"][-1][2], "fail")
@@ -116,31 +155,52 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(st["rereviewed"], ["q"])
 
     def test_job_that_died_without_a_result_retries(self):
-        st = {"review_job": {"pr": 7, "sha": "abc123", "started": 1000, "pid": 4242, "pid_start": "t0"}}
-        with job_paths(), mock.patch.object(r, "pid_start", return_value=""), \
-             mock.patch.object(r, "set_status") as status:
-            r.review_job_step(st, now=1200)
+        st = {"review_job": a_job("/nope/job.json")}
+        _, status, _ = self.step(st, 1200, alive_start="")
         self.assertIsNone(st["review_job"])
         sha, state, _ = status.call_args[0]
         self.assertEqual((sha, state), ("abc123", "error"))  # reviewed_recently: an error retries
 
-    def test_hung_job_is_stopped_and_the_pr_reviewed_again(self):
-        st = {"review_job": {"pr": 7, "sha": "abc123", "started": 1000, "pid": 4242, "pid_start": "t0"}}
-        with job_paths(), mock.patch.object(r, "pid_start", return_value="t0"), \
-             mock.patch.object(r.os, "killpg") as kill, mock.patch.object(r, "set_status") as status:
-            r.review_job_step(st, now=1000 + r.REVIEW_JOB_LIMIT + 1)
-        kill.assert_called_once_with(4242, r.signal.SIGTERM)
+    def test_hung_job_gets_sigterm_and_the_next_pass_collects_it(self):
+        path = os.path.join(tempfile.mkdtemp(), "job.json")
+        st = {"review_job": a_job(path)}
+        killpg, status, _ = self.step(st, 1000 + r.REVIEW_JOB_LIMIT + 1)
+        killpg.assert_called_once_with(4242, r.signal.SIGTERM)
+        self.assertTrue(st["review_job"]["stopped"])  # not cleared: the job's finally blocks still run
+        status.assert_not_called()
+        self.assertEqual(st["review_stops"], {"abc123": 1})
+        with open(path + ".done", "w") as f:  # the job's SIGTERM handler wrote a partial result
+            json.dump({"changes": {"runs": [None, [[1, "PLA-7", 9, None]]]}, "kicked": []}, f)
+        _, status, owner = self.step(st, 1000 + r.REVIEW_JOB_LIMIT + 200, alive_start="")
         self.assertIsNone(st["review_job"])
+        self.assertEqual(st["runs"], [[1, "PLA-7", 9, None]])
         self.assertEqual(status.call_args[0][:2], ("abc123", "error"))
+        owner.assert_not_called()
         self.assertFalse(r.reviewed_recently({"state": "error", "updated_at": "2026-12-20T10:00:00Z"},
                                              "2026-12-20T10:06:00Z"))
 
+    def test_a_job_that_ignores_sigterm_gets_sigkill(self):
+        st = {"review_job": a_job("/nope/job.json", stopped=True)}
+        killpg, _, _ = self.step(st, 1000 + r.REVIEW_JOB_LIMIT + 200)
+        killpg.assert_called_once_with(4242, r.signal.SIGKILL)
+        self.assertEqual(st["review_job"]["pr"], 7)
+
+    def test_second_stop_on_the_same_head_goes_to_the_owner(self):
+        st = {"review_job": a_job("/nope/job.json"), "review_stops": {"abc123": 1}}
+        self.step(st, 1000 + r.REVIEW_JOB_LIMIT + 1)
+        self.assertEqual(st["review_stops"], {"abc123": 2})
+        _, status, owner = self.step(st, 1000 + r.REVIEW_JOB_LIMIT + 200, alive_start="")
+        self.assertIsNone(st["review_job"])
+        self.assertEqual(status.call_args[0][:2], ("abc123", "failure"))  # no new review
+        self.assertEqual(owner.call_args[0][0]["number"], 7)
+
+    def test_limit_leaves_room_for_long_reviews(self):
+        self.assertGreaterEqual(r.REVIEW_JOB_LIMIT, 4 * 3600)
+
     def test_a_reused_pid_is_not_stopped(self):
-        st = {"review_job": {"pr": 7, "sha": "abc123", "started": 1000, "pid": 4242, "pid_start": "t0"}}
-        with job_paths(), mock.patch.object(r, "pid_start", return_value="other"), \
-             mock.patch.object(r.os, "killpg") as kill, mock.patch.object(r, "set_status"):
-            r.review_job_step(st, now=1000 + r.REVIEW_JOB_LIMIT + 1)
-        kill.assert_not_called()
+        st = {"review_job": a_job("/nope/job.json")}
+        killpg, _, _ = self.step(st, 1000 + r.REVIEW_JOB_LIMIT + 1, alive_start="other")
+        killpg.assert_not_called()
         self.assertIsNone(st["review_job"])
 
 
@@ -194,13 +254,90 @@ class JobTests(unittest.TestCase):
         self.assertIn("reviews_today", json.load(open(path + ".done"))["changes"])
 
 
+    def write_job(self, st):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "review-job.json")
+        with open(path, "w") as f:
+            json.dump({"pr": PR, "st": st}, f)
+        return d, path
+
+    def test_sigterm_still_writes_the_result_and_cleans_up(self):
+        d, path = self.write_job({})
+        cleaned = []
+
+        def slow_review(pr, st):
+            st["reviews_today"] = {"day": "d", "codex": 1}
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)  # the pass stops a hung job
+                time.sleep(5)
+            finally:
+                cleaned.append("worktree removed")
+
+        old = signal.getsignal(signal.SIGTERM)
+        with mock.patch.object(r, "STATE", os.path.join(d, "state.json")), mock.patch.object(r, "review", slow_review), \
+             mock.patch.object(r, "set_status") as status, mock.patch.object(r, "CURRENT", {}):
+            with self.assertRaises(SystemExit):
+                r.review_job(path)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), old)
+        self.assertEqual(cleaned, ["worktree removed"])
+        status.assert_not_called()  # the pass decides: retry or owner
+        self.assertIn("reviews_today", json.load(open(path + ".done"))["changes"])
+
+    def test_job_merges_nothing_into_a_main_that_turned_red(self):
+        d, path = self.write_job({})
+        lane_state = os.path.join(d, "state.json")
+        with open(lane_state, "w") as f:
+            json.dump({"main_red": {"issue": "PLA-99"}}, f)
+        seen = []
+
+        def fake_review(pr, st):
+            seen.append(r.merge_paused(st, pr))
+            seen.append("main_red" in st)
+
+        with mock.patch.object(r, "STATE", lane_state), mock.patch.object(r, "review", fake_review), \
+             mock.patch.object(r, "CURRENT", {}):
+            r.review_job(path)
+        self.assertEqual(seen, [True, False])
+        self.assertEqual(json.load(open(lane_state)), {"main_red": {"issue": "PLA-99"}})
+        self.assertFalse(r.merge_paused({}, PR))  # outside a job: the pass's own state
+
+    def test_job_reads_main_red_from_its_state_when_the_lane_file_is_bad(self):
+        d, path = self.write_job({"main_red": {"issue": "PLA-99"}})
+        seen = []
+        with mock.patch.object(r, "STATE", os.path.join(d, "missing.json")), \
+             mock.patch.object(r, "review", lambda pr, st: seen.append(r.merge_paused(st, pr))), \
+             mock.patch.object(r, "CURRENT", {}):
+            r.review_job(path)
+        self.assertEqual(seen, [True])
+
+
+class PrTreeTests(unittest.TestCase):
+    def tree(self, fail):
+        work = tempfile.mkdtemp()
+
+        def sh(*args, **kw):
+            return mock.Mock(returncode=1 if fail in args else 0, stdout="", stderr="boom")
+
+        with mock.patch.object(r, "sh", sh), mock.patch.object(r, "WORK", work):
+            with self.assertRaises(RuntimeError):
+                with r.pr_tree("PLA-7", "abc123"):
+                    self.fail("reviewed an empty folder")
+        return work
+
+    def test_failed_fetch_raises(self):
+        self.tree("fetch")
+
+    def test_failed_worktree_add_raises_and_leaves_no_folder(self):
+        self.assertEqual(os.listdir(self.tree("add")), [])
+
+
 class PassTests(unittest.TestCase):
     def test_running_job_does_not_block_merges(self):
         st = {"review_job": {"pr": 7, "sha": "abc123", "started": time.time(), "pid": 4242, "pid_start": "t0"}}
         other = dict(PR, number=8, headRefOid="def")
         merged, reviewed = [], []
         gh = mock.Mock(stdout=json.dumps([PR, other]), returncode=0)
-        patches = dict(INLINE_REVIEW=False, PRIMARY=False, BACKEND="github", SIDE_LANES={},
+        patches = dict(PRIMARY=False, BACKEND="github", SIDE_LANES={},
                        warn_unknown_settings=mock.Mock(), flush_mail=mock.Mock(), sh=mock.Mock(return_value=gh),
                        file_held_followups=mock.Mock(), factory_issues=mock.Mock(return_value=[]),
                        update_linear_stats=mock.Mock(), write_issue_files=mock.Mock(), refresh_crashes=mock.Mock(),
@@ -237,7 +374,7 @@ class PassTests(unittest.TestCase):
 
     def test_heal_rereview_waits_for_the_busy_job(self):
         st = {"review_job": {"pr": 9, "sha": "zzz"}}
-        with mock.patch.object(r, "INLINE_REVIEW", False), mock.patch.object(r, "read_cyrus_log", return_value=""), \
+        with mock.patch.object(r, "read_cyrus_log", return_value=""), \
              mock.patch.object(r, "pr_key", return_value="PLA-7"), \
              mock.patch.object(r, "statuses", return_value=[{"state": "failure", "updated_at": "2026-12-20T10:00:00Z",
                                                              "description": "codex: fail"}]), \
@@ -256,6 +393,9 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(r.merge3(None, None, 3), 3)
         self.assertEqual(r.merge3(None, ["p"], ["j"]), ["p", "j"])  # both made the key while the job ran
         self.assertEqual(r.merge3(None, {"p": 1}, {"j": 2}), {"p": 1, "j": 2})
+        self.assertEqual(r.merge3(1, 2, 3), 2)  # the pass's newer value (a probe) wins over the job's
+        self.assertEqual(r.merge3(1, 1, 3), 3)
+        self.assertEqual(r.merge3({"codex_checked": 1}, {"codex_checked": 5}, {"codex_checked": 3}), {"codex_checked": 5})
 
 
 if __name__ == "__main__":

@@ -34,8 +34,8 @@ Then it saves `state.json` and stops.
 - **One pass at a time.** A lock file in `home` stops a second pass for the same project.
 - **Reviews run in the background.** A pass starts one review job per lane (`review.py --review-job`) and does
   not wait for it. The job never writes `state.json`: it writes its state changes to `review-job*.json.done`, and
-  the next pass merges them. A job past `REVIEW_JOB_LIMIT` is stopped and its PR is reviewed again.
-  `FACTORY_INLINE_REVIEW=1` reviews inside the pass again.
+  the next pass merges them. A job past `REVIEW_JOB_LIMIT` (4 h) is stopped and its PR is reviewed again; after
+  2 stops on one head the owner decides. `FACTORY_INLINE_REVIEW=1` (env or `factory.local.env`) reviews inside the pass.
 - **One process for each project.** Each project has its own timer. Set `secondary = true` in all instances
   but one. This stops the shared jobs (cleanup, mail and archive) in those instances.
 - **A supervisor timer** runs every 15 minutes. It examines the passes from the outside (see section 3).
