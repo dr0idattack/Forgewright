@@ -237,6 +237,8 @@ class GitHubLanes(unittest.TestCase):
         tracker.issue.return_value = {"title": "M0-05: input", "description": "d"}
         started = []
         def sh(*a, **k):
+            if a[:2] == ("git", "status"):
+                return Done("")
             if a[:3] == ("git", "rev-list", "--count"):
                 return Done("1\n")
             if a[:3] == ("gh", "pr", "create"):
