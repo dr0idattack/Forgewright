@@ -744,3 +744,6 @@ The arbiter approved a PR while main was red. The merge had to wait, but its fol
 
 ## 2026-12-20: More titles count as factory process
 The 2026-12-19 filter knew only the exact words "Run scripts/gate.sh". Eleven open cards such as "Run full gate with GUI session", "Run the packaged smoke checks" and "Close PR #15" passed it. Each one costs a builder session and a docs-only PR, and a builder cannot unlock the screen. `PROCESS_FOLLOWUP` now knows these forms too. A card that adds or extends a check is still filed. Undo: restore the shorter pattern.
+
+## 2026-12-20: A Stop hook runs the PR check before a builder finishes
+Builders are told to run `pr_lint.py`, but 125 of 1,226 failed reviews in five lanes were still small PR mistakes that it finds, and each one cost a fix round. Now `stop_lint.py`, a Claude Code Stop hook in the user settings, runs it when a Claude builder with a ready PR wants to finish, and sends it back with the findings, 3 times at most. It runs no tests, and does nothing outside `~/.cyrus/worktrees` or for a draft. Other builders do not have it; the review still runs the same check. Undo: remove the hook from `~/.claude/settings.json`.

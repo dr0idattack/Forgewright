@@ -242,6 +242,9 @@ Other jobs:
 - `mac/cost.py` shows the Claude cost for each Linear issue.
 - `seed.py` makes labels and issues from a task board.
 - `pr_lint.py` checks the PR rules.
+- `stop_lint.py` is a Claude Code Stop hook: a Claude builder with a ready PR cannot finish while `pr_lint.py` has
+  findings (3 times at most). Add it once, under `hooks.Stop` in `~/.claude/settings.json`:
+  `{"hooks": [{"type": "command", "command": "python3 ~/.cyrus/factory/stop_lint.py", "timeout": 120}]}`.
 - `router_eval.py` checks the routing.
 - `bench/` compares models.
 
