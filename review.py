@@ -1044,13 +1044,16 @@ def stop_idle_opencode(issues, live, now, lsof_text):
             procs.append((pid, command, m.group(1)))
     newest = {key: worktree_newest(os.path.join(WORKTREES, key)) for _, _, key in procs
               if os.path.isdir(os.path.join(WORKTREES, key))}
+    killed = {}
     for pid, key in idle_opencode(procs, newest, now, keys=set(by_key), started=process_starts([p for p, _, _ in procs])):
         try:
             os.kill(pid, signal.SIGTERM)
         except OSError:
             continue
+        killed.setdefault(key, []).append(pid)
         live.discard(key)
         print(f"heal: {key} OpenCode session idle {OPENCODE_IDLE // 60}+ min, killed {pid}")
+    for key in killed:  # one comment per issue, however many pids it had
         if key in by_key:
             i = by_key[key]
             comment(i["id"], with_spec(f"{AT} [agent={builder_for(i['description'])}] The last session made no "
@@ -5419,14 +5422,18 @@ def opencode_pids(lsof_text, key):
     return pids
 
 
-def retry_crashed(st, prs, issues, now=None):
-    """Start again an OpenCode issue whose last session crashed (the model ran out of quota), on a model that works."""
+def retry_crashed(st, prs, issues, now=None, live=()):
+    """Start again an OpenCode issue whose last session crashed (the model ran out of quota), on a model that works.
+    A live session, a session started after the error, and an owner-held issue are left alone."""
     now = now or time.time()
-    ends, retried = session_ends(read_cyrus_log()), st.setdefault("oc_retried", {})
+    log = read_cyrus_log()
+    ends, starts, retried = session_ends(log), session_starts(log), st.setdefault("oc_retried", {})
     with_pr = {issue_key(p["headRefName"]) for p in prs}
     for i in issues:
         key, desc = i["identifier"], i["description"] or ""
-        if i["state"]["type"] in ("completed", "canceled") or is_blocked(i):
+        if i["state"]["type"] in ("completed", "canceled") or is_blocked(i) or owner_held(i) or key in live:
+            continue
+        if key in ends and starts.get(key, 0) > ends[key][0]:
             continue
         model = retry_model(desc, key in with_pr, ends.get(key), retried.get(key, 0), now,
                             lambda m: check_model(st, m, now))
@@ -5611,16 +5618,16 @@ def ask_owner_questions_safe(st, prs, issues, live, now):
 
 def heal_cyrus(st, prs, issues):
     """Cyrus session care (Linear projects): retries, hung and parked sessions, vendor reroutes, wakes, rescues."""
+    now = time.time()
+    live = live_sessions(read_cyrus_log(), now) | kicked_keys(issues)
     try:
-        retry_crashed(st, prs, issues)
+        retry_crashed(st, prs, issues, live=live)
     except Exception as e:  # keep healing PRs
         print(f"heal: retry crashed: {e}", file=sys.stderr)
     try:
         retry_limited(st, prs, issues)
     except Exception as e:  # keep healing PRs
         print(f"heal: usage-limit retry crashed: {e}", file=sys.stderr)
-    now = time.time()
-    live = live_sessions(read_cyrus_log(), now) | kicked_keys(issues)
     try:
         stop_duplicates()
         stop_parked(issues)
