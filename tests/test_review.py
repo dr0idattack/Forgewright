@@ -3138,6 +3138,36 @@ class GateHostFaultTests(unittest.TestCase):
         create, _, _ = self.run_gate(st, now=100)
         create.assert_called_once()
 
+    # 2026-12-19 Redgrain: main went red on a benchmark step; the next gate passed every code step but the
+    # screen was locked. The old red stayed, so merges stayed paused all night. A locked-screen gate now ends a
+    # red that was not the app smoke.
+    def test_locked_screen_gate_ends_an_earlier_code_red(self):
+        import review
+        self.LOG = self.LOCKED
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_checked": "a" * 40,
+              "main_red": {"sha": "b" * 40, "issue": "PLA-1", "at": 0}}
+        with mock.patch.object(review, "close_issue") as close:
+            self.run_gate(st, now=100)
+        close.assert_called_once()
+        self.assertIsNone(st["main_red"])
+
+    def test_locked_screen_gate_keeps_an_app_smoke_red(self):
+        import review
+        self.LOG = self.LOCKED
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_checked": "a" * 40,
+              "main_red": {"sha": "b" * 40, "issue": "PLA-1", "at": 0, "smoke": True}}
+        with mock.patch.object(review, "close_issue") as close:
+            self.run_gate(st, now=100)
+        close.assert_not_called()
+        self.assertEqual(st["main_red"]["issue"], "PLA-1")
+
+    def test_red_issue_records_an_app_smoke_failure(self):
+        self.LOG = "FAIL         9 app smoke (menu-journey)\nGATE: FAIL\n"
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": None,
+              "main_checked": "a" * 40}
+        self.run_gate(st, now=100)
+        self.assertTrue(st["main_red"]["smoke"])
+
 
 class GateLeftoverTests(unittest.TestCase):
     # 2026-12-08: main gates on d6cbe399 and 80c974dc gave up after 60 minutes. Each left its xcodebuild test
