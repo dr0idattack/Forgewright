@@ -3505,7 +3505,7 @@ def needs_agy_fix(pr, status, builder, fixed, fails=0, lane="antigravity"):
 
 def body_fix_ready(pr, review_status):
     """A pre-check blocker can sit in the PR body only: the fix round edits the body and makes no commit.
-    Mark that PR ready, so the body re-review runs (redgrain PR #48 sat as a draft and asked the owner)."""
+    Mark that PR ready, so the body re-review runs (a PR sat as a draft and asked the owner)."""
     return bool(pr) and (review_status or "").startswith("pre-check")
 
 
