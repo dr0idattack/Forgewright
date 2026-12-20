@@ -768,3 +768,17 @@ PLA-1604 said "work remains incomplete", but also "0 failed" and "No PR exists".
 
 ## 2026-12-20: Pre-check fails do not use review rounds
 Redgrain PR #60 failed only the pre-check (PR body paperwork) three times and went to the owner. Now a pre-check fail does not count toward `MAX_ROUNDS`; after more than `PRECHECK_MAX` (6) of them the PR still goes to the arbiter, so it cannot loop. The first dispatch now carries `PR_LINT_RULE` and the lessons pointer (`DISPATCH_RULES`), as fix rounds did. `pr_lint` counts only top-level Acceptance bullets: a nested bullet is detail. Undo: `fail_rounds`, `DISPATCH_RULES`, `BULLET`.
+
+## 2026-12-20: Fixes from the Astra 6.3 and Gemini Neon reviews
+The owner asked two outside models to review Forgewright. A Sonnet checker read each finding against the code; real ones became PLA-1608 to PLA-1621 and were fixed test first (#73 to #84):
+- A failed `gh pr list` is no longer "no PR" (fix rounds were dropped, worktrees removed); pushes use `--force-with-lease`.
+- Merges pin the reviewed head (`--match-head-commit`); `gate:owner` is checked in `merge()`; an arbiter answer without a boolean `breaks_main` is unreadable.
+- A red-main fix with its key only in the PR title is not paused; `work_left` treats a git failure as work left.
+- Acceptance FAIL lines survive the targeted-test rewrite of the PR body.
+- A side-lane worktree is kept when its leftovers cannot be committed.
+- One error in the merge loop no longer loses the pass's state; state is written atomically; a failed merge keeps an owner approval queued.
+- Learning score counts every reviewed issue; pre-check fails split into paperwork, tests and other; the over-cap warning prints once; the newest lessons are kept under the cap; Mac side-lane builders get builder lessons.
+- While main is red, a gate on an old commit is stopped when main moves on.
+- GitHub backend: `Refs`/`BLOCKED` PRs do not close their issue; queued approvals merge only on a passed review; a planner crash restores `fx:plan`; arbiter follow-ups survive a failed merge.
+- Stored pids are checked by start time before a stop; crash retry skips live, restarted and owner-held issues; one idle-stop comment per issue.
+Left for the owner: PLA-1615 (reviews as background jobs, outside the lane lock). Low-value findings are listed in the review notes, not fixed.
