@@ -732,3 +732,6 @@ Main went red on a benchmark step. The next gate passed every code step, but the
 
 ## 2026-12-19: A follow-up about the factory is not a product card
 The arbiter filed two follow-ups that change the pre-check as cards in a product lane. Builders there cannot read the factory code (denied), so both ended with no PR and sat In Progress. Now `file_followups` skips a follow-up whose title starts with "Factory" or that names the pre-check, `pr_lint` or `review.py`, and logs it. Factory faults are fixed in this repo. Undo: drop the `FACTORY_FOLLOWUP` check.
+
+## 2026-12-19: A follow-up that only merges or gates is not filed
+Arbiter follow-ups such as "Merge PR #15", "Run scripts/gate.sh (full) on main" and "Record that PR #15 was closed" became seven docs-only PRs in one lane, and most failed review, because a builder cannot merge or gate main. The factory does both. Now `file_followups` skips such titles (`PROCESS_FOLLOWUP`) and logs them. Undo: drop that check.

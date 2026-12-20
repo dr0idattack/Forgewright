@@ -113,3 +113,18 @@ class FactoryFollowupStaysOut(unittest.TestCase):
                               {"title": "Change pr_lint.py to allow the phrase", "text": "y"},
                               {"title": "Ravager model: clean up back texture", "text": "z"}], 7)
         self.assertEqual(made, ["Ravager model: clean up back texture"])
+
+    def test_a_followup_that_only_merges_or_runs_the_gate_is_not_filed(self):
+        # Seven such cards each became a docs-only PR that failed review: the factory merges and gates main itself.
+        from test_lanes import load_review
+        r = load_review("demogame")
+        made = []
+        with mock.patch.object(r, "open_issue_titles", return_value=[]), \
+             mock.patch.object(r, "create_issue", lambda t, d, priority=None: made.append(t)):
+            r.file_followups([{"title": "Merge PR #15 and verify the main diff of the icon work", "text": "x"},
+                              {"title": "Run scripts/gate.sh (full) on main for the app icon work", "text": "x"},
+                              {"title": "Run and report scripts/gate.sh --fast for the bench fix", "text": "x"},
+                              {"title": "Record that PR #15 was closed and its work reached main", "text": "x"},
+                              {"title": "Fix PR #4 body: replace 'pending'", "text": "x"},
+                              {"title": "Run the bench on a quiet machine", "text": "z"}], 19)
+        self.assertEqual(made, ["Run the bench on a quiet machine"])
