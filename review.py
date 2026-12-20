@@ -2478,7 +2478,8 @@ The repository is checked out at the PR head in the current folder. Get the chan
 `git diff origin/main...HEAD`. Check the findings against the real code. Do not edit any file.
 {stopped}
 Rules. Answer with one JSON object and nothing after it:
-{{"decision": "merge" or "fix" or "owner", "reason": "...", "followups": [{{"title": "...", "text": "..."}}], "fix": "..."}}
+{{"decision": "merge" or "fix" or "owner", "reason": "...", "followups": [{{"title": "...", "text": "..."}}], "fix": "...", "breaks_main": true or false}}
+- breaks_main: true when a test, build or lint check fails at this head, also when only a report says so. Never merge then.
 - merge: the remaining findings are minor, cosmetic, a matter of taste, a product or art judgment call, or a
   conflict inside the spec that the builder already explained, and nothing is broken for the player. Make the
   call yourself and put each leftover finding or open question in "followups".
@@ -2506,7 +2507,7 @@ def parse_arbiter(text):
         return dict(ARBITER_OWNER, reason=ARBITER_OWNER["reason"] + (f" Output: {tail}" if tail else ""))
     return {"decision": found["decision"], "reason": str(found.get("reason") or ""),
             "followups": [f for f in found.get("followups") or [] if isinstance(f, dict) and f.get("title")],
-            "fix": str(found.get("fix") or "")}
+            "fix": str(found.get("fix") or ""), "breaks_main": found.get("breaks_main") is True}
 
 
 def arbiter_retry(st, sha, tries=3):
@@ -2529,14 +2530,23 @@ def touches_rules(files):
     return any(f["path"].startswith("Sources/GameCore/") and not f["path"].endswith("/lore.json") for f in files)
 
 
+ARBITER_FIXES = 3  # arbiter fix rounds for a PR whose checks stay red
+
+
 def final_decision(v, fixed_before, rules=False):
     """The arbiter's second look cannot ask for another fix round: it merges and files the fix as a follow-up.
     A rules or balance change restarts with a fresh builder instead (owner 2026-11-30: PR #736 was force-merged
-    and made the game easier). The owner still decides money and data-loss calls ("owner")."""
+    and made the game easier). The owner still decides money and data-loss calls ("owner").
+    A PR with red checks is never merged: it gets ARBITER_FIXES rounds, then the owner (Redgrain PR #43, 2026-12-20)."""
+    red = v.get("breaks_main")
+    if red and (v["decision"] == "merge" or fixed_before >= ARBITER_FIXES):
+        return dict(v, decision="owner", reason=v["reason"] + " (Checks fail at this head, so the factory did not merge it.)")
     if not fixed_before or v["decision"] != "fix":
         return v
     if rules:
         return dict(v, decision="restart")
+    if red:
+        return v
     return dict(v, decision="merge", followups=v["followups"] + [{"title": "Finish the arbiter's fix", "text": v["fix"]}])
 
 
@@ -2743,7 +2753,7 @@ def escalate(pr, iss, st, body, failures, blocked=""):
         with pr_tree(key, sha) as tree:
             out = run_arbiter(tree, arbiter_prompt(key, iss["description"], number, bodies, blocked=blocked))
         files = json.loads(sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "files").stdout or "{}").get("files", [])
-        v = conflict_first(final_decision(parse_arbiter(out), number in st.get("arbiter_fixed", []), touches_rules(files)), pr)
+        v = conflict_first(final_decision(parse_arbiter(out), st.get("arbiter_fixed", []).count(number), touches_rules(files)), pr)
     except Exception as e:  # an arbiter crash: try again next pass before the owner hears of it
         v = dict(ARBITER_OWNER, reason=f"The arbiter crashed: {e}")
     if v.get("reason", "").startswith(("The arbiter crashed", ARBITER_OWNER["reason"])) and arbiter_retry(st, sha):

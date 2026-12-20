@@ -5373,6 +5373,27 @@ class ArbiterRestartTests(unittest.TestCase):
         self.assertEqual(final_decision(v, fixed_before=True, rules=False)["decision"], "merge")
         self.assertEqual(final_decision(v, fixed_before=False, rules=True)["decision"], "fix")
 
+    def test_second_fix_that_breaks_main_is_not_merged(self):
+        """Redgrain PR #43, 2026-12-20: the arbiter wrote "this PR cannot merge as it is" (three red tests), and the
+        second look merged it anyway. Main went red."""
+        from review import final_decision
+        v = {"decision": "fix", "reason": "r", "followups": [], "fix": "do x", "breaks_main": True}
+        self.assertEqual(final_decision(v, 1)["decision"], "fix")
+        self.assertEqual(final_decision(v, 2)["decision"], "fix")
+        self.assertEqual(final_decision(v, 3)["decision"], "owner")
+        self.assertEqual(final_decision(v, 1, rules=True)["decision"], "restart")
+
+    def test_a_merge_that_breaks_main_goes_to_the_owner(self):
+        from review import final_decision
+        v = {"decision": "merge", "reason": "r", "followups": [], "fix": "", "breaks_main": True}
+        self.assertEqual(final_decision(v, 0)["decision"], "owner")
+
+    def test_arbiter_reports_breaks_main(self):
+        from review import arbiter_prompt, parse_arbiter
+        self.assertIn('"breaks_main"', arbiter_prompt("PLA-1", "spec", 5, ["review"]))
+        self.assertTrue(parse_arbiter('{"decision": "fix", "fix": "x", "breaks_main": true}')["breaks_main"])
+        self.assertFalse(parse_arbiter('{"decision": "fix", "fix": "x"}')["breaks_main"])
+
     def test_rules_files(self):
         from review import touches_rules
         self.assertTrue(touches_rules([{"path": "Sources/GameCore/GameModel.swift"}]))
