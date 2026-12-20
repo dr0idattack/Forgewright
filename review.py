@@ -3189,8 +3189,14 @@ def project_lessons(roles, intro):
         digest = hashlib.sha256(r.stdout.encode()).digest()
         if digest not in LESSONS_WARNED:
             LESSONS_WARNED.add(digest)
-            print(f"lessons: {LESSONS_FILE} {'+'.join(roles)} is {len(text)} chars, over the {LESSONS_MAX} cap; last lines dropped")
-        text = text[:LESSONS_MAX].rsplit("\n", 1)[0]
+            print(f"lessons: {LESSONS_FILE} {'+'.join(roles)} is {len(text)} chars, over the {LESSONS_MAX} cap; oldest lines dropped")
+        lines = text.split("\n")  # the retro appends new lessons at the bottom: keep those, keep the ## headings
+        while len("\n".join(lines)) > LESSONS_MAX:
+            i = next((n for n, ln in enumerate(lines) if not ln.startswith("## ")), None)
+            if i is None:
+                break
+            del lines[i]
+        text = "\n".join(lines)
     return f"\n\n{intro}\n\n" + text + "\n\n"
 
 
@@ -3561,7 +3567,8 @@ def builder_prompt(key, text):
                 f"{GITHUB_BUILDER_RULE} "
                 "Put your final summary and all requested evidence between standalone lines BEGIN PR REPORT and END PR REPORT. Keep BLOCKED inside if applicable.")
     return (f"You work on Linear issue {key} in this git worktree. Follow AGENTS.md (red/green TDD; run "
-            f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}\n\n"
+            f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}"
+            f"{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:', key)}\n\n"
             "Commit your work on this branch. Do not push and do not open a PR; the factory does that. "
             f"{BUILDER_PR_RULE} "
             "End with a short summary: what changed, what you tested, what is not done.")
