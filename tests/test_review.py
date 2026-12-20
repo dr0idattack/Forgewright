@@ -4967,6 +4967,87 @@ class OwnerApprovalTest(unittest.TestCase):
         comment.assert_not_called()
         merge.assert_not_called()
 
+    def test_failed_merge_keeps_an_earlier_approval_queued(self):
+        import review
+        st = {"approved": ["PLA-1470"]}
+        pr = {"number": 234, "headRefOid": "abc", "headRefName": "b", "labels": []}
+        with mock.patch.object(review, "open_pr_for", return_value=pr), \
+             mock.patch.object(review, "statuses", return_value=[{"state": "success"}]), \
+             mock.patch.object(review, "issue", return_value={"id": "i1"}), \
+             mock.patch.object(review, "merge", return_value=False):
+            review.merge_owner_approved(st)
+        self.assertEqual(st["approved"], ["PLA-1470"])
+
+    def test_failed_merge_of_a_new_approval_queues_it(self):
+        import review
+        c = {"id": "c5", "body": f"{review.AT} approved", "createdAt": "2026-12-20T10:00:00Z",
+             "user": {"id": review.OWNER_ID}}
+        i = {"id": "i1", "identifier": "PLA-7", "delegate": {"id": "f"}, "description": "", "comments": {"nodes": [c]}}
+        st = {"done": [], "since": "2026-11-01T00:00:00Z"}
+        pr = {"number": 9, "headRefOid": "abc", "headRefName": "b", "labels": []}
+        with mock.patch.object(review, "open_pr_for", return_value=pr), \
+             mock.patch.object(review, "statuses", return_value=[{"state": "success"}]), \
+             mock.patch.object(review, "comment"), mock.patch.object(review, "merge", return_value=False):
+            review.handle_owner_comments([i], st)
+        self.assertEqual(st["approved"], ["PLA-7"])
+
+
+class PassStateSafetyTest(unittest.TestCase):
+    def test_save_state_replaces_the_file_whole(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "state.json")
+        with open(path, "w") as f:
+            f.write('{"old": 1}')
+        with mock.patch.object(_review, "STATE", path):
+            _review.save_state({"new": 2})
+        self.assertEqual(json.load(open(path)), {"new": 2})
+        self.assertEqual(os.listdir(d), ["state.json"])  # no temp file left
+
+    def test_save_state_failure_keeps_the_old_file(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "state.json")
+        with open(path, "w") as f:
+            f.write('{"old": 1}')
+        with mock.patch.object(_review, "STATE", path):
+            with self.assertRaises(TypeError):
+                _review.save_state({"bad": object()})
+        self.assertEqual(json.load(open(path)), {"old": 1})
+
+    def test_a_crash_in_the_pass_still_saves_state(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "state.json")
+        def boom(st):
+            st["marker"] = 1
+            raise RuntimeError("rate limit")
+        with mock.patch.object(_review, "STATE", path), mock.patch.object(_review, "LOCK", os.path.join(d, "lock")), \
+             mock.patch.object(_review, "HOME", d), mock.patch.object(_review, "HOST", "linux"), \
+             mock.patch.object(_review, "run_pass", boom):
+            with self.assertRaises(RuntimeError):
+                _review.main()
+        self.assertEqual(json.load(open(path))["marker"], 1)
+
+    def test_one_pr_error_in_the_merge_loop_does_not_stop_the_next(self):
+        merged = []
+        pr1 = {"number": 1, "headRefOid": "a", "headRefName": "b1", "title": "x", "isDraft": False}
+        pr2 = dict(pr1, number=2, headRefOid="b", headRefName="b2")
+        def pr_key(p):
+            return f"K{p['number']}"
+        def pr_files(*a, **k):
+            raise ValueError("rate limit")
+        def merge(n, *a, **k):
+            merged.append(n)
+        with mock.patch.object(_review, "statuses", return_value=[]), \
+             mock.patch.object(_review, "pr_key", pr_key), \
+             mock.patch.object(_review, "merge_due", return_value=True), \
+             mock.patch.object(_review, "pr_open", side_effect=[ValueError("rate limit"), True]), \
+             mock.patch.object(_review, "issue", return_value={"id": "i", "description": "", "labels": []}), \
+             mock.patch.object(_review, "passed_merge_ok", return_value=True), \
+             mock.patch.object(_review, "merge_paused", return_value=False), \
+             mock.patch.object(_review, "merge_note", return_value="n"), \
+             mock.patch.object(_review, "merge", merge):
+            _review.merge_passed_prs([pr1, pr2], {}, [], set())
+        self.assertEqual(merged, [2])
+
     def test_plain_owner_note_on_undelegated_issue_is_not_forwarded(self):
         import review
         c = {"id": "c2", "body": "maybe later", "createdAt": "2026-11-27T13:00:00Z", "user": {"id": review.OWNER_ID}}
