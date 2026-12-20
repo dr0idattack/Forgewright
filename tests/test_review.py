@@ -4999,7 +4999,7 @@ class PreCheckTests(unittest.TestCase):
     # Dec 14-15: 7 of 10 first fails were pre-check paperwork; each cost a builder session.
     NO_SHA = "No head SHA in PR body. Write the test result as `x` ... at <head sha>."
 
-    def _review_self_check(self, pre, run_code=0, cmds=("swift test --filter FooTests",)):
+    def _review_self_check(self, pre, run_code=0, cmds=("swift test --filter FooTests",), body=None):
         pr = {"number": 7, "headRefOid": "abc1234def", "body": "b", "labels": [], "headRefName": "b", "mergeable": "MERGEABLE"}
         prompts, ran, bodies = [], [], []
         calls = iter(pre)
@@ -5007,6 +5007,8 @@ class PreCheckTests(unittest.TestCase):
         def sh(*a, **k):
             if a[:3] == ("gh", "pr", "edit"):
                 bodies.append(k.get("input"))
+            if body is not None and a[:3] == ("gh", "pr", "view") and a[-1] == ".body":
+                return mock.Mock(stdout=body, returncode=0)
             return mock.Mock(stdout="0" if "length" in " ".join(a) else "[]", returncode=0)
 
         def runner(tree):
@@ -5028,10 +5030,19 @@ class PreCheckTests(unittest.TestCase):
              mock.patch.object(_review, "parse_verdict", return_value={"verdict": "error"}), \
              mock.patch.object(_review, "pr_open", return_value=True), \
              mock.patch.object(_review, "comment"), mock.patch.object(_review, "linear"), \
-             mock.patch.object(_review, "sh", side_effect=sh) as shm:
+             mock.patch.object(_review, "sh", side_effect=sh) as shm, \
+             mock.patch.multiple(_review, BACKEND="github" if body is not None else _review.BACKEND,
+                                 main_fails=lambda *a, **k: set()):
             _review.review(pr)
         posted = [c.args[-1] for c in shm.call_args_list if c.args[:3] == ("gh", "pr", "comment")]
         return prompts, posted, ran, bodies
+
+    def test_old_acceptance_fail_survives_a_passing_targeted_run(self):  # PLA-1610: self_check replaced the section
+        old = "## Acceptance (run by the factory at abc1234def)\n\n**FAIL** `make lint` (exit 2)\n"
+        prompts, posted, ran, bodies = self._review_self_check([[self.NO_SHA], []], body=old)
+        self.assertEqual(ran, ["swift test --filter FooTests"])
+        self.assertEqual(prompts, [])
+        self.assertIn("Acceptance check `make lint` fails at this head", posted[0])
 
     def test_paperwork_only_precheck_runs_targeted_tests_and_reviews(self):
         prompts, posted, ran, bodies = self._review_self_check([[self.NO_SHA], []])

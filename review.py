@@ -2623,9 +2623,10 @@ def review(pr, st=None):
                                  "-q", "[.comments[].body]|join(\"\\n\")").stdout  # builders often post screenshots in comments
         found = scan_pr(tree)
         spec = (iss.get("description") or "").replace("\\", "")
+        old_body = body  # self_check swaps the Acceptance section; FAIL lines in the old one still count
         lint, body = self_check(pr, tree, body, pre_check(pr, tree, body, spec) + found["block"], spec)
         if not lint and BACKEND == "github":
-            lint = acceptance_gate(body, sha, st)
+            lint = acceptance_gate(old_body, sha, st) or acceptance_gate(body, sha, st)
         if lint:  # mechanical fail: skip the LLM review, post it as a fail round
             v = lint_verdict(lint)
             reviewer = "pre-check"
