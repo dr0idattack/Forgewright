@@ -32,6 +32,10 @@ Then it saves `state.json` and stops.
   lane. The factory writes their process IDs in `state.json`. The next pass finds the result (a PR, a fix push or
   no commit) and moves the card.
 - **One pass at a time.** A lock file in `home` stops a second pass for the same project.
+- **Reviews run in the background.** A pass starts one review job per lane (`review.py --review-job`) and does
+  not wait for it. The job never writes `state.json`: it writes its state changes to `review-job*.json.done`, and
+  the next pass merges them. A job past `REVIEW_JOB_LIMIT` is stopped and its PR is reviewed again.
+  `FACTORY_INLINE_REVIEW=1` reviews inside the pass again.
 - **One process for each project.** Each project has its own timer. Set `secondary = true` in all instances
   but one. This stops the shared jobs (cleanup, mail and archive) in those instances.
 - **A supervisor timer** runs every 15 minutes. It examines the passes from the outside (see section 3).
@@ -189,7 +193,7 @@ flowchart TD
     P --> S
     S --> O[Read the owner comments]
     O --> G[Run the main gate on a new main]
-    G --> R[Review each new PR head]
+    G --> R[Collect the ended review job.<br/>Start one job for a new PR head.]
     R --> M[Merge the PRs that passed review]
     M --> H[Heal and look for stalls]
     H --> W[Write state.json. End the pass.]

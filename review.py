@@ -4884,6 +4884,8 @@ def warn_unknown_settings(st, alarm_=None):
 
 def merge_passed_prs(prs, st, issues, live):
     for pr in prs:  # reviewed earlier, no risky files: merge
+        if in_review(st, pr):  # the review job merges it itself
+            continue
         try:
             ps = statuses(pr["headRefOid"])
             key = pr_key(pr)
@@ -4905,6 +4907,121 @@ def merge_passed_prs(prs, st, issues, live):
                           sha=pr["headRefOid"], gated=owner_gated(iss))
         except Exception as e:  # one PR's error must not skip the others
             print(f"merge step for PR {pr['number']}: {e}", file=sys.stderr)
+
+
+# ---- one background review per lane, so a long review does not hold the lane lock (PLA-1615) ----
+
+INLINE_REVIEW = os.environ.get("FACTORY_INLINE_REVIEW") == "1"  # undo switch: review inside the pass again
+REVIEW_JOB_FILE = os.path.join(HOME, f"review-job{_SUFFIX}.json")  # job input; its result is the same path + ".done"
+REVIEW_JOB_LIMIT = SELF_CHECK_TIMEOUT + 2 * 1800 + 600  # targeted tests, a model review, an arbiter, margin
+
+
+def in_review(st, pr):
+    job = st.get("review_job")
+    return bool(job) and job["pr"] == pr.get("number")
+
+
+def review_or_start(pr, st):
+    """Review one PR: start the lane's background job, or with FACTORY_INLINE_REVIEW=1 review it here.
+    False when the lane's one job is busy."""
+    if INLINE_REVIEW:
+        review(pr, st)
+        return True
+    if st.get("review_job"):
+        return False
+    if os.path.exists(REVIEW_JOB_FILE + ".done"):
+        os.remove(REVIEW_JOB_FILE + ".done")
+    with open(REVIEW_JOB_FILE, "w") as f:
+        json.dump({"pr": pr, "st": st}, f)
+    proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--review-job", REVIEW_JOB_FILE],
+                            start_new_session=True)
+    st["review_job"] = {"pr": pr["number"], "sha": pr["headRefOid"], "started": time.time(), "pid": proc.pid,
+                        "pid_start": pid_start(proc.pid)}
+    print(f"review job started for PR #{pr['number']} at {pr['headRefOid'][:9]}")
+    return True
+
+
+def merge3(base, cur, new):
+    """The job changed a state value from base to new while the pass changed it to cur: keep both changes.
+    Lists keep counts (arbiter_fixed counts fix rounds)."""
+    if new == base:
+        return cur
+    if base is None and isinstance(new, (dict, list)) and type(cur) is type(new):
+        base = type(new)()  # both made the key while the job ran
+    if isinstance(base, dict) and isinstance(cur, dict) and isinstance(new, dict):
+        out = dict(cur)
+        for k in set(base) | set(new):
+            if k not in new:
+                out.pop(k, None)
+            elif new[k] != base.get(k):
+                out[k] = merge3(base.get(k), cur.get(k), new[k])
+        return out
+    if isinstance(base, list) and isinstance(cur, list) and isinstance(new, list):
+        added, removed = list(new), []
+        for x in base:
+            if x in added:
+                added.remove(x)
+            else:
+                removed.append(x)
+        out = list(cur)
+        for x in removed:
+            if x in out:
+                out.remove(x)
+        return out + added
+    return new
+
+
+def review_job_step(st, now=None):
+    """Clear the lane's review job when it ended: merge its state changes, or mark its PR for a new review."""
+    job = st.get("review_job")
+    if not job:
+        return
+    now = now or time.time()
+    done = REVIEW_JOB_FILE + ".done"
+    alive = bool(job.get("pid_start")) and pid_start(job["pid"]) == job["pid_start"]
+    if os.path.exists(done):
+        result = json.load(open(done))
+        for k, (base, new) in result["changes"].items():
+            st[k] = merge3(base, st.get(k), new)
+        KICKED.update(result.get("kicked", []))
+        os.remove(done)
+    elif alive and now - job["started"] < REVIEW_JOB_LIMIT:
+        return
+    elif alive:
+        try:  # the job starts its own session, so its pid is the process group
+            os.killpg(job["pid"], signal.SIGTERM)
+        except OSError:
+            pass
+        print(f"review job for PR #{job['pr']} stopped after {REVIEW_JOB_LIMIT // 60} minutes", file=sys.stderr)
+        set_status(job["sha"], "error", "review job hung and was stopped, will retry")
+    else:
+        print(f"review job for PR #{job['pr']} ended with no result", file=sys.stderr)
+        set_status(job["sha"], "error", "review job ended with no result, will retry")
+    st["review_job"] = None
+
+
+def review_job(path):
+    """--review-job: review one PR in the background. The pass owns the lane state file, so this job never writes it:
+    it writes its state changes to path + ".done" and the next pass merges them (review_job_step)."""
+    global STATE
+    job = json.load(open(path))
+    pr, st = job["pr"], job["st"]
+    base, lane_state = json.loads(json.dumps(st)), STATE
+    STATE = path + ".scratch"  # doing() saves the state on GitHub projects: never the lane's file
+    CURRENT["st"] = st
+    try:
+        review(pr, st)
+    except Exception as e:  # as the inline review: report on the PR, review again later
+        set_status(pr["headRefOid"], "error", f"review crashed: {e}")
+        print(f"PR {pr['number']}: {e}", file=sys.stderr)
+    finally:
+        changes = {k: [base.get(k), st.get(k)] for k in set(base) | set(st) if k != "now" and base.get(k) != st.get(k)}
+        with open(path + ".tmp", "w") as f:
+            json.dump({"changes": changes, "kicked": sorted(KICKED)}, f)
+        os.replace(path + ".tmp", path + ".done")
+        if os.path.exists(STATE):
+            os.remove(STATE)
+        STATE = lane_state
 
 
 def main():
@@ -5003,6 +5120,10 @@ def run_pass(st):
             main_gate(st, issues if linear_error is None else None)
     except Exception as e:  # never let the main gate stop reviews
         print(f"main gate: {e}", file=sys.stderr)
+    try:
+        review_job_step(st)
+    except Exception as e:  # never let the job check stop merges
+        print(f"review job: {e}", file=sys.stderr)
     live = live_sessions(read_cyrus_log(), time.time())
     for pr in prs:
         pr_statuses = statuses(pr["headRefOid"])  # newest first
@@ -5012,7 +5133,7 @@ def run_pass(st):
         if needs_review(pr, reviewed=reviewed_recently(pr_statuses[0] if pr_statuses else None, now),
                         busy=session_running(live, pr_key(pr))):
             try:
-                review(pr, st)
+                review_or_start(pr, st)
             except Exception as e:  # keep going; report on the PR
                 set_status(pr["headRefOid"], "error", f"review crashed: {e}")
                 print(f"PR {pr['number']}: {e}", file=sys.stderr)
@@ -5682,6 +5803,8 @@ def heal_prs(st, prs, issues, live, now):
         if BACKEND == "github" and key and any((st.get(lane["job"]) or {}).get("key") == key
                                                for lane in SIDE_LANES.values()):
             continue
+        if in_review(st, pr):  # the review job may still run the arbiter on it
+            continue
         ps = statuses(pr["headRefOid"])
         if ready_due(pr, bool(ps), commit_age(pr, now), st.setdefault("readied", []), session_running(live, key or "")):
             st["readied"].append(pr["headRefOid"])
@@ -5693,10 +5816,12 @@ def heal_prs(st, prs, issues, live, now):
         state = ps[0]["state"]
         age = now - calendar.timegm(time.strptime(ps[0]["updated_at"], "%Y-%m-%dT%H:%M:%SZ"))
         if rereview_due(pr, state, age, st.setdefault("rereviewed", []), ps[0].get("description") or ""):
+            if not INLINE_REVIEW and st.get("review_job"):
+                continue  # the lane's one review job is busy: next pass
             st["rereviewed"] += ([pr["headRefOid"] + ":stale"] if state == "pending"
                                  else [pr["headRefOid"], rereview_key(pr, ps[0].get("description") or "")])
             print(f"heal: review PR #{pr['number']} again")
-            review(pr, st)
+            review_or_start(pr, st)
             continue
         iss = issue(key)
         if reroute_due(pr, state, age, builder_for(iss["description"]), st.setdefault("rerouted", []),
@@ -6212,4 +6337,7 @@ class Stamp:
 
 if __name__ == "__main__":
     sys.stdout, sys.stderr = Stamp(sys.stdout), Stamp(sys.stderr)
-    nightly() if "--nightly" in sys.argv else main()
+    if "--review-job" in sys.argv:
+        review_job(sys.argv[sys.argv.index("--review-job") + 1])
+    else:
+        nightly() if "--nightly" in sys.argv else main()

@@ -20,3 +20,6 @@ import review  # noqa: E402
 
 _GATE = os.path.join(tempfile.mkdtemp(prefix="test-main-gate-"), "main-gate")
 review.MAIN_GATE_DIR, review.MAIN_GATE_LOG, review.MAIN_GATE_DONE = _GATE, _GATE + ".log", _GATE + ".done"
+
+# ... nor write the live review job file (review.review_or_start).
+review.REVIEW_JOB_FILE = os.path.join(tempfile.mkdtemp(prefix="test-review-job-"), "review-job.json")
