@@ -65,9 +65,32 @@ class GitHubReview(unittest.TestCase):
     def test_merge_closes_the_issue(self):
         r = self.r
         tracker = mock.Mock()
-        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", lambda *a, **k: Done("[]")):
+        def sh(*a, **k):
+            return Done("Closes #14\n\nIssue: DR-14") if a[:3] == ("gh", "pr", "view") else Done("[]")
+        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", sh):
             self.assertTrue(r.merge(9, "DR-14", "merged it", branch="opencode/dr-14"))
         tracker.close_issue.assert_called_once_with("DR-14", "merged it")
+
+    def merge_with_body(self, body):
+        r = self.r
+        tracker = mock.Mock()
+        def sh(*a, **k):
+            return Done(body) if a[:3] == ("gh", "pr", "view") else Done("[]")
+        with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", sh):
+            self.assertTrue(r.merge(9, "DR-14", "merged it"))
+        return tracker
+
+    def test_merge_of_a_refs_pr_keeps_the_issue_open(self):
+        t = self.merge_with_body("Refs #14\n\nIssue: DR-14")
+        t.close_issue.assert_not_called()
+        t.comment.assert_called_once_with("DR-14", "merged it")
+
+    def test_merge_of_a_blocked_pr_keeps_the_issue_open(self):
+        t = self.merge_with_body("BLOCKED: no key\n\nIssue: DR-14")
+        t.close_issue.assert_not_called()
+
+    def test_merge_of_a_fixes_pr_closes_the_issue(self):
+        self.merge_with_body("Fixes #14").close_issue.assert_called_once_with("DR-14", "merged it")
 
     def test_failed_merge_only_comments(self):
         r = self.r
@@ -137,6 +160,22 @@ class FollowupWaitsForTheMerge(unittest.TestCase):
         st = {}
         self.escalate(st).assert_called_once()
         self.assertFalse(st.get("held_followups"))
+
+    def test_followups_are_held_before_an_arbiter_merge_that_fails(self):
+        st = {}
+        r = self.r
+        out = mock.Mock(stdout='{"files": [], "state": "OPEN"}')
+        verdict = {"decision": "merge", "reason": "ok", "fix": "", "followups": [{"title": "Guard x", "text": "y"}]}
+        pr = {"number": 26, "headRefOid": "abc", "headRefName": "examplefactory/pla-5-x", "mergeable": "MERGEABLE"}
+        with mock.patch.object(r, "sh", return_value=out), mock.patch.object(r, "arbiter_due", return_value=True), \
+             mock.patch.object(r, "pr_tree", mock.MagicMock()), mock.patch.object(r, "run_arbiter", return_value=""), \
+             mock.patch.object(r, "arbiter_prompt", return_value=""), mock.patch.object(r, "parse_arbiter", return_value=verdict), \
+             mock.patch.object(r, "final_decision", return_value=verdict), mock.patch.object(r, "auto_merge_ok", return_value=True), \
+             mock.patch.object(r, "set_status"), mock.patch.object(r, "comment"), mock.patch.object(r, "to_owner"), \
+             mock.patch.object(r, "merge", return_value=False), mock.patch.object(r, "file_followups") as filed:
+            r.escalate(pr, {"id": "i", "description": ""}, st, "body", 3)
+        filed.assert_not_called()
+        self.assertEqual(st["held_followups"], {"26": [{"title": "Guard x", "text": "y"}]})
 
     def test_held_followups_are_filed_after_the_merge_and_dropped_after_a_close(self):
         st = {"held_followups": {"26": ["a"], "27": ["b"], "28": ["c"], "29": ["d"]}}

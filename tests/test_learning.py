@@ -463,3 +463,44 @@ class HoldoutScores(unittest.TestCase):
         self.assertIn("holdout, no lessons: 60 issues, 40% passed the first review", text)
         self.assertIn("Difference +35 points (95% range +18 to +52). The lessons help", text)
         self.assertNotIn("A/B holdout", ghstatus.score_lines([], self.arm_rows("x", 3, 3)[:0] + [[NOW, "K", "pass", "v"]]))
+
+
+class LinearBuilderLessons(unittest.TestCase):
+    """PLA-1618: side-lane builders on the Linear backend must see the builder lessons and the sim note too."""
+
+    def test_linear_builder_prompt_has_lessons_and_sim_note(self):
+        import review
+        out = mock.Mock(returncode=0, stdout=LESSONS)
+        with mock.patch.object(review, "BACKEND", "linear"), mock.patch.object(review, "LESSONS_FILE", "docs/lessons.md"), \
+                mock.patch.object(review, "sh", return_value=out), mock.patch.object(review, "get", return_value="1"):
+            text = review.builder_prompt("PLA-1", "do it")
+        self.assertIn("- BUILD", text)
+        self.assertIn("simulator is off", text)
+        for other in ("- PLAN", "- REVIEW", "- CARD"):
+            self.assertNotIn(other, text)
+
+
+class LessonsKeepNewest(unittest.TestCase):
+    def test_over_cap_drops_the_oldest_lines_and_keeps_the_heading(self):
+        r = load_review("demogame")
+        long = "# L\n\n## For builders\n" + "".join(f"- lesson {i:02d} " + "x" * 80 + "\n" for i in range(40))
+        out = mock.Mock(returncode=0, stdout=long)
+        with mock.patch.object(r, "LESSONS_FILE", "docs/lessons.md"), mock.patch.object(r, "sh", return_value=out), \
+                mock.patch("builtins.print"):
+            text = r.project_lessons(("builder",), "intro")
+        body = text.split("intro", 1)[1].strip()
+        self.assertLessEqual(len(body), r.LESSONS_MAX)
+        self.assertIn("lesson 39", body)
+        self.assertNotIn("lesson 00", body)
+        self.assertTrue(body.startswith("## For builders"))
+
+
+class RetroCap(unittest.TestCase):
+    def test_retro_states_the_real_cap(self):
+        self.assertIn(f"{review_cap():,}", s.RETRO)
+        self.assertNotIn("2,500", s.RETRO)
+
+
+def review_cap():
+    import review
+    return review.LESSONS_MAX

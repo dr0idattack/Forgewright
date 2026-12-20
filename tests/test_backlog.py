@@ -139,6 +139,26 @@ class OwnerOverridesFailedReview(unittest.TestCase):
         merge.assert_called_once()
         self.assertIn("over the failed review", merge.call_args.args[2])
 
+    def queued(self, review_state):
+        r = self.r
+        st = {"approved": ["DR-40"]}
+        pr = {"number": 111, "headRefName": "opencode/dr-40", "headRefOid": "abc"}
+        with mock.patch.object(r, "open_pr_for", lambda k: pr), mock.patch.object(r, "issue", lambda k: {"id": k}), \
+             mock.patch.object(r, "statuses", lambda sha: [{"state": review_state}]), \
+             mock.patch.object(r, "merge", return_value=True) as merge:
+            r.merge_owner_approved(st)
+        return merge, st
+
+    def test_queued_approval_does_not_merge_a_failed_review(self):
+        merge, st = self.queued("failure")
+        merge.assert_not_called()
+        self.assertEqual(st["approved"], ["DR-40"])
+
+    def test_queued_approval_merges_a_passed_review(self):
+        merge, st = self.queued("success")
+        merge.assert_called_once()
+        self.assertEqual(st["approved"], [])
+
     def test_approval_while_review_runs_still_waits(self):
         merge, note, st = self.approve("pending")
         merge.assert_not_called()

@@ -75,7 +75,7 @@ learning from failures?"). Make the factory better at its next cards:
    is a lesson. Skip one-off bugs.
 3. Update {lessons}: one line per lesson with the guard to apply and the PR numbers as evidence. Merge duplicates,
    drop lessons that have not come back in 30 days or are now enforced by a test or a factory check, and keep the
-   file under 2,500 characters (token budget: it goes into every plan prompt). One short line per lesson. Sections: for card writers, for planners, for builders, for reviewers.
+   file under 2,000 characters (token budget: it goes into every plan prompt). One short line per lesson. Sections: for card writers, for planners, for builders, for reviewers.
 4. When a lesson is better enforced by code than by words (a reviewer false positive, a missing factory check, a
    builder rule; Forgewright is a public repo: commit there only as the noreply identity in its git config (git -c user.name=dr0idattack -c user.email=14115150+dr0idattack@users.noreply.github.com if none is set; never borrow another repo's identity), and never put a private name (project, repo, host, person) or an email in its code, tests or commit text.), patch forgewright with a failing test first (PR, merge it yourself once the tests pass, then
    `git -C ~/.forgewright/factory pull`), or add a test to {repo} through a normal card.
@@ -156,8 +156,8 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
         ready_age = min([age, now - resumed] + [now - (closed or {})[d] for d in deps_open(i, open_numbers) if d in (closed or {})])
         if "fx:ready" in lb and not blocked and job and not st.get(job) and job not in working and ready_age >= READY_STUCK:
             problems.append(f"{name} is fx:ready, its lane ({job}) is idle, untouched {int(ready_age // 60)} min")
-        elif any(s in lb for s in ("fx:plan", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live and min(age, now - resumed) >= STAGE_STUCK:
-            stage = next(s for s in ("fx:plan", "fx:building", "fx:review") if s in lb)
+        elif any(s in lb for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live and min(age, now - resumed) >= STAGE_STUCK:
+            stage = next(s for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review") if s in lb)
             problems.append(f"{name} sits in {stage} untouched {int(age // 3600)} h with no live builder")
     for key, job in (("oc", st.get("oc")), ("cl", st.get("cl")), ("agy", st.get("agy"))):
         if job and job.get("pid") and not pass_running and not pid_alive(job['pid']):

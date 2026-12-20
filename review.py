@@ -2836,11 +2836,13 @@ def escalate(pr, iss, st, body, failures, blocked=""):
         else:
             set_status(sha, "success", "arbiter: merge")
             note = f"{body}\n\nThe arbiter decided to merge PR #{number}: {v['reason']}"
+            st.setdefault("held_followups", {})[str(number)] = v["followups"]  # kept if the merge fails
             if merge_paused(st, pr):
                 comment(iss["id"], note + "\n\nMain is red, so the merge waits until main is green.")
                 st.setdefault("held_followups", {})[str(number)] = v["followups"]
                 return  # main() merges it once main is green
             if merge(number, iss["id"], note, branch=pr["headRefName"], sha=sha, gated=owner_gated(iss)):
+                st["held_followups"].pop(str(number), None)
                 file_followups(v["followups"], number)
                 return
     to_owner(pr, iss, body, failures, v["reason"])
@@ -2864,6 +2866,12 @@ def owner_gated(iss):
     return "gate:owner" in (iss.get("labels") or [])
 
 
+def pr_closes_issue(number):
+    """A PR with `Refs #n` or `BLOCKED:` is partial work: its issue stays open after the merge. Only Closes/Fixes closes it."""
+    body = sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "body", "--jq", ".body").stdout or ""
+    return bool(re.search(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#\d+", body, re.I))
+
+
 def merge(number, issue_id, note, branch=None, sha=None, gated=False):
     """sha: the head that was reviewed; GitHub refuses the merge if a push moved it. gated: the issue has gate:owner,
     so only the owner's approval may merge it (callers on owner-approval paths leave it False)."""
@@ -2878,7 +2886,7 @@ def merge(number, issue_id, note, branch=None, sha=None, gated=False):
             sh("gh", "pr", "edit", str(p["number"]), "--repo", REPO, "--base", "main")
     r = sh("gh", "pr", "merge", str(number), "--repo", REPO, "--squash", "--delete-branch",
            *(["--match-head-commit", sha] if sha else []))
-    if r.returncode == 0 and TRACKER:
+    if r.returncode == 0 and TRACKER and pr_closes_issue(number):
         close_issue(issue_id, note)  # GitHub: comment, fx:merged, close
     else:
         comment(issue_id, note if r.returncode == 0 else f"Merge of PR #{number} failed: {r.stderr[-400:]}")
@@ -3192,8 +3200,14 @@ def project_lessons(roles, intro):
         digest = hashlib.sha256(r.stdout.encode()).digest()
         if digest not in LESSONS_WARNED:
             LESSONS_WARNED.add(digest)
-            print(f"lessons: {LESSONS_FILE} {'+'.join(roles)} is {len(text)} chars, over the {LESSONS_MAX} cap; last lines dropped")
-        text = text[:LESSONS_MAX].rsplit("\n", 1)[0]
+            print(f"lessons: {LESSONS_FILE} {'+'.join(roles)} is {len(text)} chars, over the {LESSONS_MAX} cap; oldest lines dropped")
+        lines = text.split("\n")  # the retro appends new lessons at the bottom: keep those, keep the ## headings
+        while len("\n".join(lines)) > LESSONS_MAX:
+            i = next((n for n, ln in enumerate(lines) if not ln.startswith("## ")), None)
+            if i is None:
+                break
+            del lines[i]
+        text = "\n".join(lines)
     return f"\n\n{intro}\n\n" + text + "\n\n"
 
 
@@ -3564,7 +3578,8 @@ def builder_prompt(key, text):
                 f"{GITHUB_BUILDER_RULE} "
                 "Put your final summary and all requested evidence between standalone lines BEGIN PR REPORT and END PR REPORT. Keep BLOCKED inside if applicable.")
     return (f"You work on Linear issue {key} in this git worktree. Follow AGENTS.md (red/green TDD; run "
-            f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}\n\n"
+            f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}"
+            f"{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:', key)}\n\n"
             "Commit your work on this branch. Do not push and do not open a PR; the factory does that. "
             f"{BUILDER_PR_RULE} "
             "End with a short summary: what changed, what you tested, what is not done.")
@@ -3662,6 +3677,10 @@ def reviewed_recently(status, now):
     return ts(now) - ts(status["updated_at"]) < 300
 
 
+def pid_start(pid):
+    return sh("ps", "-o", "lstart=", "-p", str(pid)).stdout.strip()
+
+
 def start_agy(key, iid, branch, base, text, st, model=None, effort=None, lane="antigravity"):
     if lane in GITHUB_LANES and BACKEND == "github":
         model, effort = model or GITHUB_LANES[lane]["model"], effort or ""
@@ -3686,7 +3705,7 @@ def start_agy(key, iid, branch, base, text, st, model=None, effort=None, lane="a
     proc = subprocess.Popen(lane_command(lane, model, prompt_text, effort=effort, tree=tree if github else None), cwd=tree,
                             stdout=open(logp, "w"), stderr=subprocess.STDOUT, start_new_session=True,
                             env=dict(os.environ, PWD=tree) if github else None)
-    st[SIDE_LANES[lane]["job"]] = {"pid": proc.pid, "tree": tree, "key": key, "issue": iid, "log": logp, "base": base, "branch": branch,
+    st[SIDE_LANES[lane]["job"]] = {"pid": proc.pid, "pid_start": pid_start(proc.pid), "tree": tree, "key": key, "issue": iid, "log": logp, "base": base, "branch": branch,
                  "model": model, "effort": effort, "started": time.time(),
                  "base_sha": base_sha}
     if github:  # the status page and a crashed pass see the job at once, not at the end of the pass
@@ -3861,7 +3880,8 @@ def run_side(lane, issues, st, prs):
                                                 capture_output=True, text=True).stdout, None):
         return  # the other instance's job holds this lane
     if job:
-        if subprocess.run(["kill", "-0", str(job["pid"])], capture_output=True).returncode == 0:
+        if ("pid_start" not in job or (job["pid_start"] and pid_start(job["pid"]) == job["pid_start"])) and \
+                subprocess.run(["kill", "-0", str(job["pid"])], capture_output=True).returncode == 0:
             if not agy_hung(agy_last_change(job), time.time()):
                 return  # still running
             stop_job(job["pid"], job["tree"])
@@ -4163,7 +4183,12 @@ def plan_github(issues, st):
         if is_local_model(model) and PLAN_MARK not in desc:
             set_state(i["id"], "fx:plan-review")
             doing(f"planning {i['identifier']} for the local model: step plan by Claude sonnet, plan review by Claude {PLAN_REVIEW_MODEL}", st)
-            new, v = plan_for_local(i, desc, model)
+            try:
+                new, v = plan_for_local(i, desc, model)
+            except Exception as e:  # a timeout must not leave the card in fx:plan-review for good
+                set_state(i["id"], "fx:plan")
+                print(f"{i['identifier']}: planning crashed ({e}); retry next pass")
+                return
             if not v:
                 set_state(i["id"], "fx:plan")
                 print(f"{i['identifier']}: plan or plan review failed; retry next pass")
@@ -4840,7 +4865,7 @@ def merge_owner_approved(st):
         if s_list and s_list[0]["state"] == "success":
             if merge(pr["number"], issue(key)["id"], f"Owner approved earlier and review passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
                 st["approved"].remove(key)
-        elif owner_decides(pr, s_list):
+        elif BACKEND != "github" and owner_decides(pr, s_list):  # Linear: the PR waits for the owner (needs-owner)
             if merge(pr["number"], issue(key)["id"], f"Owner approved earlier over the failed review, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
                 st["approved"].remove(key)
 
@@ -6030,9 +6055,15 @@ def main_gate(st, issues, now=None):
                 f.write(cloud_gate_log(next(r for r in runs if r.get("name") == CLOUD_GATE)))
     else:
         state = gate_state(gate, read_text(MAIN_GATE_DONE), now)
+        if state == "running" and st.get("main_red"):  # red main: a gate on an old commit only delays the fix's gate
+            sh("git", "fetch", "-q", "origin", cwd=SOURCE)
+            if sh("git", "rev-parse", "origin/main", cwd=SOURCE).stdout.strip() not in ("", gate["sha"]):
+                print(f"main gate on {gate['sha'][:9]} stopped: main is red and moved on; the new main gates now")
+                st["main_gate"], state = None, "idle"  # neither pass nor fail; the stop below ends its session
     if state == "running":
         return
-    if gate and gate.get("pid"):  # a test the gate left behind runs without the simulator lock and hangs the next one
+    if gate and gate.get("pid") and ("pid_start" not in gate or
+                                     (gate["pid_start"] and pid_start(gate["pid"]) == gate["pid_start"])):
         try:  # the gate starts its own session, so its pid is the process group; macOS pkill has no -s
             os.killpg(gate["pid"], signal.SIGTERM)
         except OSError:
@@ -6136,7 +6167,7 @@ def main_gate(st, issues, now=None):
         os.remove(MAIN_GATE_DONE)
     proc = subprocess.Popen(["bash", "-c", main_gate_command(MAIN_GATE_DIR, MAIN_GATE_LOG, MAIN_GATE_DONE)],
                             start_new_session=True)
-    st["main_checked"], st["main_gate"] = sha, {"sha": sha, "started": now, "pid": proc.pid}
+    st["main_checked"], st["main_gate"] = sha, {"sha": sha, "started": now, "pid": proc.pid, "pid_start": pid_start(proc.pid)}
     print(f"started main gate on {sha[:9]}")
 
 
