@@ -815,6 +815,24 @@ class IssueFileTest(unittest.TestCase):
         self.assertEqual(written, [os.path.join(root, "PLA-7", ".factory", "ISSUE.md")])
         self.assertIn("Do the thing.", open(written[0]).read())
 
+    def test_linked_uploads_land_in_factory_source(self):
+        # A builder has no tracker login: an owner's song linked in the issue left it stuck with no PR.
+        import tempfile
+        from review import write_issue_files
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, "PLA-7"))
+        issue = dict(self.ISSUE, description="Use [song-v2.mp3](https://uploads.linear.app/a/b/c) please.",
+                     comments={"nodes": [{"body": "Also [../x.wav](https://uploads.linear.app/d/e)",
+                                          "createdAt": "2026-11-10T10:00:00.000Z", "user": {"id": "o"}}]})
+        fetched = []
+        fetch = lambda url: fetched.append(url) or b"audio"
+        write_issue_files([issue], [root], fetch=fetch)
+        write_issue_files([issue], [root], fetch=fetch)  # a file already there is not fetched again
+        src = os.path.join(root, "PLA-7", ".factory", "source")
+        self.assertEqual(sorted(os.listdir(src)), ["song-v2.mp3", "x.wav"])
+        self.assertEqual(open(os.path.join(src, "song-v2.mp3"), "rb").read(), b"audio")
+        self.assertEqual(len(fetched), 2)
+
 
 class AgyPauseTest(unittest.TestCase):
     def test_no_new_agy_job_while_out_of_quota(self):
