@@ -1618,6 +1618,20 @@ def agent_sims(devices, live):
     return out
 
 
+def memory_line(swap_text, ps_text):
+    """Swap in use and the programs that hold the most memory: swap files take disk space when memory runs out."""
+    used = re.search(r"used = (\S+)", swap_text)
+    totals = {}
+    for line in ps_text.splitlines():
+        rss, _, path = line.strip().partition(" ")
+        if rss.isdigit() and path:
+            count, kb = totals.get(os.path.basename(path.strip()), (0, 0))
+            totals[os.path.basename(path.strip())] = (count + 1, kb + int(rss))
+    top = sorted(totals.items(), key=lambda t: -t[1][1])[:6]
+    return (f"swap used {used[1] if used else 'unknown'}; memory: "
+            + (", ".join(f"{name} x{n} {kb / 1048576:.1f} GB" for name, (n, kb) in top) or "unknown"))
+
+
 def cleanup(st, now=None):
     """Keep the disk free: old DerivedData and TestFlight temp dirs, worktrees of closed issues, dead simulators."""
     now = now or time.time()
@@ -1653,6 +1667,8 @@ def cleanup(st, now=None):
         sh("xcrun", "simctl", "delete", udid, timeout=300)
         print(f"cleanup: deleted agent simulator {udid}")
     print(f"cleanup: {before:.0f} -> {free_gb():.0f} GB free")
+    if before < 25:
+        print("low disk: " + memory_line(sh("sysctl", "-n", "vm.swapusage").stdout, sh("ps", "-axo", "rss,comm").stdout))
 
 
 def rebase_needed(pr, asked, running=False):

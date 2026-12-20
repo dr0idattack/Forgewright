@@ -759,3 +759,6 @@ Redgrain's benchmark reports UNVERIFIED when it is over budget while other jobs 
 A pre-check blocker can sit in the PR body only. The side-lane fix round then edits the body and makes no commit.
 Before, the factory asked the owner and the PR stayed a draft; the body re-review runs only on ready PRs. Now a
 no-commit fix round after a pre-check fail marks the PR ready, so the body re-review runs.
+
+## 2026-12-20: Low disk space logs what uses memory
+The Mac disk fell from 45 to 2 GB free in about an hour at a load near 300, then came back without a cleanup. No log showed the cause; swap is a guess. Now each cleanup that starts under 25 GB free also logs the swap in use and the six programs with the most memory. Undo: remove `memory_line`.
