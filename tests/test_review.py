@@ -3364,6 +3364,43 @@ class GateLeftoverTests(unittest.TestCase):
         self.assertEqual(st["main_gate"]["pid"], 777)
 
 
+class StaleRedGateTests(unittest.TestCase):
+    # 2026-12-20 Redgrain: main was red; fix PR #63 merged at 14:02, but the gate kept testing the old red commit
+    # until 14:07. While main is red, a running gate on an old commit stops and the new main gates at once.
+    def run_gate(self, st):
+        import review
+        with mock.patch.object(review, "read_text", return_value=None), \
+             mock.patch.object(review.os, "killpg") as killpg, \
+             mock.patch.object(review, "create_issue") as create, \
+             mock.patch.object(review, "checkout_detached", return_value=True), \
+             mock.patch.object(review.os.path, "isdir", return_value=True), \
+             mock.patch.object(review.os, "getloadavg", return_value=(1.0, 1.0, 1.0)), \
+             mock.patch.object(review.subprocess, "Popen", return_value=mock.Mock(pid=779)) as popen, \
+             mock.patch.object(review, "sh", return_value=mock.Mock(stdout="b" * 40)):
+            review.main_gate(st, [{"identifier": "PLA-1"}], now=100)  # the red issue is open
+        return killpg, create, popen
+
+    def test_red_main_restarts_a_gate_on_an_old_commit(self):
+        import review
+        red = {"sha": "a" * 40, "issue": "PLA-1", "at": 0}
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "pid": 4242}, "main_red": dict(red), "main_checked": "a" * 40}
+        killpg, create, popen = self.run_gate(st)
+        killpg.assert_called_once_with(4242, review.signal.SIGTERM)
+        popen.assert_called_once()
+        create.assert_not_called()
+        self.assertEqual(st["main_gate"]["sha"], "b" * 40)
+        self.assertEqual(st["main_checked"], "b" * 40)
+        self.assertEqual(st["main_red"], red, "a cancelled gate is no pass and no fail")
+        self.assertNotIn("main_timeout_sha", st)
+
+    def test_green_main_lets_the_gate_finish(self):
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "pid": 4242}, "main_red": None, "main_checked": "a" * 40}
+        killpg, _, popen = self.run_gate(st)
+        killpg.assert_not_called()
+        popen.assert_not_called()
+        self.assertEqual(st["main_gate"]["sha"], "a" * 40)
+
+
 class GateKilledTests(unittest.TestCase):
     # 2026-12-08 Appfour: a builder (PLA-1269) ran "pkill -f swift-test; pkill -f xctest" for its own run and
     # killed the main gate's swift test on 9cca141 (exit 143). The factory filed PLA-1295 "main is red" and
