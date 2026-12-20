@@ -97,3 +97,19 @@ class FollowupDedupe(unittest.TestCase):
             r.file_followups([{"title": "Finish the arbiter's fix", "text": "y"}], 700)
             r.file_followups([{"title": "Finish the arbiter's fix", "text": "y"}], 638)
         self.assertEqual(made, ["Finish the arbiter's fix for PR #700"], "PR #700's fix was lost to PR #638's issue")
+
+
+class FactoryFollowupStaysOut(unittest.TestCase):
+    def test_a_followup_about_the_factory_is_not_a_product_card(self):
+        # Two arbiter follow-ups about the pre-check became product cards; builders there cannot reach the factory
+        # code and ended with no PR (permission denied).
+        from test_lanes import load_review
+        r = load_review("demogame")
+        made = []
+        with mock.patch.object(r, "open_issue_titles", return_value=[]), \
+             mock.patch.object(r, "create_issue", lambda t, d, priority=None: made.append(t)):
+            r.file_followups([{"title": "Factory pre-check: accept an unchecked item with a reason", "text": "x"},
+                              {"title": "Loosen the check", "text": "Change the adversarial pre-check to allow it."},
+                              {"title": "Change pr_lint.py to allow the phrase", "text": "y"},
+                              {"title": "Ravager model: clean up back texture", "text": "z"}], 7)
+        self.assertEqual(made, ["Ravager model: clean up back texture"])
