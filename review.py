@@ -3150,6 +3150,9 @@ def sim_off_note():
     return f"\n\n{SIM_OFF}\n\n" if get("FACTORY_NO_SIM") else ""
 
 
+LESSONS_WARNED = set()
+
+
 def project_lessons(roles, intro):
     if not LESSONS_FILE:
         return ""
@@ -3161,7 +3164,10 @@ def project_lessons(roles, intro):
     if not text:
         return ""
     if len(text) > LESSONS_MAX:  # drop whole lines, and tell the log so the retro trims the file (2026-12-15)
-        print(f"lessons: {LESSONS_FILE} {'+'.join(roles)} is {len(text)} chars, over the {LESSONS_MAX} cap; last lines dropped")
+        digest = hashlib.sha256(r.stdout.encode()).digest()
+        if digest not in LESSONS_WARNED:
+            LESSONS_WARNED.add(digest)
+            print(f"lessons: {LESSONS_FILE} {'+'.join(roles)} is {len(text)} chars, over the {LESSONS_MAX} cap; last lines dropped")
         text = text[:LESSONS_MAX].rsplit("\n", 1)[0]
     return f"\n\n{intro}\n\n" + text + "\n\n"
 
@@ -3184,14 +3190,17 @@ def fail_kinds(v, reviewer):
     them between lessons versions to show which kinds a lessons change fixed or broke."""
     if v.get("verdict") != "fail":
         return []
-    if reviewer == "pre-check":
-        return ["pre-check"]
     kinds = set()
     for f in v.get("findings") or []:
         if f.get("severity") not in ("blocker", "major"):
             continue
         text = f"{f.get('file') or ''} {f.get('text') or ''}".lower()
-        kinds.add(next((k for k, rx in FAIL_KINDS if re.search(rx, text)), "other"))
+        if reviewer == "pre-check":
+            rules = (("paperwork", r"checklist|pr body|pr_lint|evidence directory"),
+                     ("tests", r"\btests?\b|acceptance check"))
+        else:
+            rules = FAIL_KINDS
+        kinds.add(next((k for k, rx in rules if re.search(rx, text)), "other"))
     return sorted(kinds or {"other"})
 
 
