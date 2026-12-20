@@ -993,6 +993,47 @@ class AgyPauseTest(unittest.TestCase):
         merge = next(n for n, c in enumerate(calls) if c[:3] == ("gh", "pr", "merge"))
         self.assertLess(edit, merge)
 
+    def _merge_calls(self, **kw):
+        import review, subprocess
+        calls = []
+        def fake(*a, **k):
+            calls.append(a)
+            return subprocess.CompletedProcess(a, 0, "", "")
+        saved = review.sh, review.comment, review.close_issue
+        review.sh, review.comment, review.close_issue = fake, lambda *a, **k: None, lambda *a, **k: None
+        try:
+            ok = review.merge(5, "id", "ok", **kw)
+        finally:
+            review.sh, review.comment, review.close_issue = saved
+        return ok, [c for c in calls if c[:3] == ("gh", "pr", "merge")]
+
+    def test_merge_pins_the_reviewed_head(self):
+        ok, merges = self._merge_calls(sha="abc123")
+        self.assertTrue(ok)
+        self.assertIn("--match-head-commit", merges[0])
+        self.assertEqual(merges[0][merges[0].index("--match-head-commit") + 1], "abc123")
+
+    def test_merge_without_sha_has_no_pin(self):
+        ok, merges = self._merge_calls()
+        self.assertNotIn("--match-head-commit", merges[0])
+
+    def test_merge_refuses_an_owner_gated_issue(self):
+        ok, merges = self._merge_calls(gated=True)
+        self.assertFalse(ok)
+        self.assertEqual(merges, [])
+
+    def test_owner_gate_helper_reads_label_lists(self):
+        import review
+        self.assertTrue(review.owner_gated({"labels": ["gate:owner"]}))
+        self.assertFalse(review.owner_gated({"labels": ["fx:backlog"]}))
+        self.assertFalse(review.owner_gated({"labels": {"nodes": [{"name": "x"}]}}))
+
+    def test_arbiter_without_breaks_main_is_unreadable(self):
+        from review import parse_arbiter
+        for text in ('{"decision": "merge", "reason": "r"}', '{"decision": "merge", "reason": "r", "breaks_main": "no"}'):
+            self.assertEqual(parse_arbiter(text)["decision"], "owner", text)
+        self.assertEqual(parse_arbiter('{"decision": "merge", "reason": "r", "breaks_main": false}')["decision"], "merge")
+
     def test_dispatch_starts_only_one_low_priority_issue_per_pass(self):
         import review
         calls = []
@@ -2911,14 +2952,14 @@ class ArbiterTests(unittest.TestCase):
 
     def test_parse_good_json_takes_the_last_object(self):
         from review import parse_arbiter
-        text = 'Thinking {"decision": "fix"} more.\n{"decision": "merge", "reason": "minor", "followups": [{"title": "T", "text": "x"}], "fix": ""}'
+        text = 'Thinking {"decision": "fix"} more.\n{"decision": "merge", "reason": "minor", "followups": [{"title": "T", "text": "x"}], "fix": "", "breaks_main": false}'
         v = parse_arbiter(text)
         self.assertEqual(v["decision"], "merge")
         self.assertEqual(v["followups"][0]["title"], "T")
 
     def test_parse_fenced_json(self):
         from review import parse_arbiter
-        v = parse_arbiter('Result:\n```json\n{"decision": "fix", "reason": "r", "fix": "Do X in A.swift"}\n```\n')
+        v = parse_arbiter('Result:\n```json\n{"decision": "fix", "reason": "r", "fix": "Do X in A.swift", "breaks_main": false}\n```\n')
         self.assertEqual(v["decision"], "fix")
         self.assertEqual(v["fix"], "Do X in A.swift")
         self.assertEqual(v["followups"], [])
@@ -5521,7 +5562,7 @@ class ArbiterRestartTests(unittest.TestCase):
         from review import arbiter_prompt, parse_arbiter
         self.assertIn('"breaks_main"', arbiter_prompt("PLA-1", "spec", 5, ["review"]))
         self.assertTrue(parse_arbiter('{"decision": "fix", "fix": "x", "breaks_main": true}')["breaks_main"])
-        self.assertFalse(parse_arbiter('{"decision": "fix", "fix": "x"}')["breaks_main"])
+        self.assertFalse(parse_arbiter('{"decision": "fix", "fix": "x", "breaks_main": false}')["breaks_main"])
 
     def test_rules_files(self):
         from review import touches_rules
