@@ -4883,6 +4883,21 @@ class OwnerApprovalTest(unittest.TestCase):
         merge.assert_called_once()
         self.assertEqual(st["approved"], [])
 
+    def test_failed_pr_lookup_keeps_the_approval_for_the_next_pass(self):
+        import review
+        c = {"id": "c4", "body": f"{review.AT} approved", "createdAt": "2026-12-20T10:00:00Z",
+             "user": {"id": review.OWNER_ID}}
+        i = {"id": "i1", "identifier": "PLA-9", "delegate": {"id": "f"}, "description": "", "comments": {"nodes": [c]}}
+        st = {"done": [], "since": "2026-11-01T00:00:00Z", "approved": ["PLA-8"]}
+        with mock.patch.object(review, "open_pr_for", side_effect=review.PrLookupFailed("502")), \
+             mock.patch.object(review, "comment") as comment, mock.patch.object(review, "merge") as merge:
+            review.handle_owner_comments([i], st)
+            review.merge_owner_approved(st)  # must not crash the pass
+        self.assertNotIn("c4", st["done"])  # read again next pass
+        self.assertEqual(st["approved"], ["PLA-8"])
+        comment.assert_not_called()
+        merge.assert_not_called()
+
     def test_plain_owner_note_on_undelegated_issue_is_not_forwarded(self):
         import review
         c = {"id": "c2", "body": "maybe later", "createdAt": "2026-11-27T13:00:00Z", "user": {"id": review.OWNER_ID}}
