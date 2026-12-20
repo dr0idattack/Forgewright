@@ -753,3 +753,9 @@ On its second look the arbiter could not ask for a fix: `final_decision` turned 
 
 ## 2026-12-20: A benchmark on a busy Mac does not turn main red
 Redgrain's benchmark reports UNVERIFIED when it is over budget while other jobs load the Mac, and the gate then exits with an error. The factory read that as a red main, which files an issue and pauses merges with no code fault. Now a gate with that result and no FAIL line is handled like a locked screen: no issue, and it runs again in an hour. Undo: remove `bench_wait`.
+
+## A body-only fix round readies its PR
+
+A pre-check blocker can sit in the PR body only. The side-lane fix round then edits the body and makes no commit.
+Before, the factory asked the owner and the PR stayed a draft; the body re-review runs only on ready PRs. Now a
+no-commit fix round after a pre-check fail marks the PR ready, so the body re-review runs.

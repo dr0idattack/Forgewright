@@ -1647,6 +1647,14 @@ class HealTest(unittest.TestCase):
         self.assertTrue(rereview_due(dict(pr, body="new"), "failure", age=900, done=done, text="pre-check: fail"))
         self.assertFalse(rereview_due(dict(pr, body="new"), "failure", age=900, done=["abc"], text="codex: fail"))
 
+    def test_fix_round_with_no_commit_after_pre_check_fail_readies_the_pr(self):
+        # A pre-check blocker sat in the PR body only. The fix round fixed the body and made no commit,
+        # so the PR stayed a draft and the factory asked the owner. Mark it ready: the body re-review runs.
+        import review as rr
+        self.assertTrue(rr.body_fix_ready({"number": 48}, "pre-check: fail"))
+        self.assertFalse(rr.body_fix_ready({"number": 48}, "codex: fail"))
+        self.assertFalse(rr.body_fix_ready(None, "pre-check: fail"))
+
     def test_review_cut_off_mid_run_is_started_again_once(self):
         # appthree PR #138: a network outage killed the re-review; "antigravity reviewing" stayed pending for 2 days.
         pr = {"isDraft": False, "headRefOid": "abc"}
