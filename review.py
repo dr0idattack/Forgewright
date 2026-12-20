@@ -3682,8 +3682,11 @@ def push_branch(tree, branch, replace=False, lease=None):
     while nobody else has moved it (Dec 14)."""
     if sh("git", "push", "origin", f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
         return True
-    if replace and sh("git", "push", "--force", "origin", f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
-        return True
+    if replace:  # replace only the head we just saw, never a branch that moved since
+        seen = (sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=tree).stdout.split() or [""])[0]
+        if seen and sh("git", "push", f"--force-with-lease=refs/heads/{branch}:{seen}", "origin",
+                       f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
+            return True
     if lease and sh("git", "push", f"--force-with-lease=refs/heads/{branch}:{lease}", "origin",
                     f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
         return True
@@ -3804,7 +3807,11 @@ def run_side(lane, issues, st, prs):
             leftover_title = ""
         commit_leftovers(tree, key, leftover_title)
         ahead = sh("git", "rev-list", "--count", f"{job.get('base', 'origin/main')}..HEAD", cwd=tree).stdout.strip()
-        action = agy_finish_action(job, open_pr_for(key)) if ahead and ahead != "0" else None
+        try:
+            action = agy_finish_action(job, open_pr_for(key)) if ahead and ahead != "0" else None
+        except PrLookupFailed as e:
+            print(f"{NAME} job on {key}: {e}; retrying next pass")
+            return  # keep the job and its worktree: a failed lookup is not "no PR"
         if action == "drop":
             comment(iid, f"{NAME} finished a fix round, but its PR was merged or closed meanwhile, so the work was dropped.\n\n```\n{log}\n```")
         elif action:
@@ -4593,9 +4600,19 @@ def agy_refresh_pr(number, key, tree, job):
     sh("gh", "pr", "edit", str(number), "--repo", REPO, "--body", body)
 
 
+class PrLookupFailed(Exception):
+    """`gh pr list` failed: we do not know if a PR is open, so callers must not act as if none is."""
+
+
 def open_pr_for(key):
-    prs = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--json",
-                        "number,title,headRefName,headRefOid,labels").stdout or "[]")
+    r = sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--limit", "200", "--json",
+           "number,title,headRefName,headRefOid,labels")
+    try:
+        prs = json.loads(r.stdout or "[]") if r.returncode == 0 else None
+    except ValueError:
+        prs = None
+    if prs is None:
+        raise PrLookupFailed(f"gh pr list failed: {(r.stderr or r.stdout or '')[-200:]}")
     return next((p for p in prs if issue_key(p["headRefName"]) == key), None)
 
 
@@ -4618,7 +4635,12 @@ def handle_owner_comments(issues, st):
                 continue  # approvals count on any issue (Opus builds have no delegate, PLA-801); notes go only to agents
             st["done"].append(c["id"])
             if intent == "merge":
-                pr = open_pr_for(i["identifier"])
+                try:
+                    pr = open_pr_for(i["identifier"])
+                except PrLookupFailed as e:
+                    st["done"].remove(c["id"])  # read it again next pass
+                    print(f"owner approval on {i['identifier']}: {e}", file=sys.stderr)
+                    continue
                 if not pr and BACKEND == "github" and "gate:owner" in i.get("labels", []):
                     close_issue(i["id"], "Owner approved this gate. Closing it; work that waits on it can start.")
                     continue
@@ -4723,7 +4745,10 @@ def relay_pr_comments(prs, st):
 
 def merge_owner_approved(st):
     for key in list(st.get("approved", [])):
-        pr = open_pr_for(key)
+        try:
+            pr = open_pr_for(key)
+        except PrLookupFailed:
+            continue  # try again next pass
         if not pr:
             continue
         s_list = statuses(pr["headRefOid"])

@@ -307,6 +307,59 @@ class GitHubLanes(unittest.TestCase):
         self.assertEqual(r.builder_for(tracker.set_description.call_args.args[1]), "claude")
         self.assertIn("made no commit, so Claude runs this fix round", tracker.comment.call_args.args[1])
 
+    def finish_with_failed_pr_lookup(self, base):
+        """`gh pr list` fails while a job with commits finishes."""
+        r = self.r
+        tracker = mock.Mock()
+        tracker.issue.return_value = {"title": "M0-05: input map"}
+        calls = []
+
+        def sh(*a, **k):
+            calls.append(a)
+            if a[:3] == ("git", "rev-list", "--count"):
+                return Done("2\n")
+            if a[:3] == ("gh", "pr", "list"):
+                return Done("", returncode=1, stderr="HTTP 502")
+            return Done()
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "DR-5-oc.log")
+            open(log, "w").write("Fixed it.")
+            job = {"pid": 999999, "tree": d, "key": "DR-5", "issue": "DR-5", "log": log, "base": base,
+                   "branch": "opencode/dr-5", "model": "m", "effort": ""}
+            st = {"oc": dict(job)}
+            with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", sh), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)):
+                r.run_side("opencode", [], st, [])
+        return calls, tracker, st, job
+
+    def test_failed_pr_lookup_keeps_a_fix_round(self):
+        # A failed `gh pr list` looked like "the PR closed": the fix round was dropped and its worktree removed.
+        calls, tracker, st, job = self.finish_with_failed_pr_lookup("origin/opencode/dr-5")
+        self.assertFalse([c for c in calls if c[:3] == ("git", "worktree", "remove")])
+        self.assertFalse([c for c in calls if c[:2] == ("git", "push")])
+        tracker.comment.assert_not_called()
+        self.assertEqual(st["oc"], job)  # kept: the next pass tries again
+
+    def test_failed_pr_lookup_keeps_new_work_unpushed(self):
+        calls, tracker, st, job = self.finish_with_failed_pr_lookup("origin/main")
+        self.assertFalse([c for c in calls if c[:2] == ("git", "push")])
+        self.assertFalse([c for c in calls if c[:3] == ("git", "worktree", "remove")])
+        self.assertEqual(st["oc"], job)
+
+    def test_new_work_push_never_plain_forces(self):
+        # A plain --force could overwrite a live PR branch; the lease only replaces the head it just saw.
+        calls = []
+
+        def sh(*a, **k):
+            calls.append(a)
+            if a[:2] == ("git", "ls-remote"):
+                return Done("abc123\trefs/heads/opencode/dr-5\n")
+            return Done(returncode=0 if any(str(x).startswith("--force-with-lease") for x in a) else 1)
+        with mock.patch.object(self.r, "sh", sh):
+            self.assertTrue(self.r.push_branch("/tree", "opencode/dr-5", replace=True))
+        self.assertFalse([c for c in calls if "--force" in c])
+        self.assertIn("--force-with-lease=refs/heads/opencode/dr-5:abc123", calls[-1])
+
     def test_claude_builder_cannot_push(self):
         cmd = self.r.lane_command("claude", "sonnet", "P")
         self.assertIn("Bash(git push:*),Bash(gh:*)", cmd[cmd.index("--disallowedTools") + 1])
