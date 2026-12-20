@@ -2342,7 +2342,8 @@ def open_issue_titles():
 FACTORY_FOLLOWUP = re.compile(r"\bpre-check\b|\bpr_lint\b|\breview\.py\b", re.I)
 # A follow-up that only merges a PR, runs the gate, or records a PR's state: the factory merges and gates main itself,
 # and each such card became a docs-only PR that failed review.
-PROCESS_FOLLOWUP = re.compile(r"^(merge pr #|run (and report )?`?scripts/gate\.sh|record that pr #|fix pr #\d+ body)", re.I)
+PROCESS_FOLLOWUP = re.compile(r"^(pla-\d+: )?((merge|close) pr #|run (and report |the |full |fast )*`?(scripts/)?gate\b|"
+                              r"run .*\bpackaged smoke\b|confirm the (full |fast )?gate ran|record that pr #|fix pr #\d+ body)", re.I)
 
 
 def file_followups(followups, number):
