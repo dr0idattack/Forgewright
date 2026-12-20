@@ -1,8 +1,10 @@
 import datetime
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -101,7 +103,7 @@ class SandboxTests(unittest.TestCase):
                 open(os.path.join(tree, "t", "test_a.py"), "w").write("def test_a():\n    pass\n")  # a builder "fixed" the test
                 replay.put_back_tests(tree, task)
                 self.assertIn("a.A == 2", open(os.path.join(tree, "t", "test_a.py")).read())
-                check = "python3 -m pytest -q -p no:cacheprovider {tests}"
+                check = f"{shlex.quote(sys.executable)} -m pytest -q -p no:cacheprovider {{tests}}"
                 self.assertFalse(replay.run_check(tree, task, check)[0])  # the base fails the hidden test
                 open(os.path.join(tree, "a.py"), "w").write("A = 2\n")
                 self.assertTrue(replay.run_check(tree, task, check)[0])
