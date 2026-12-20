@@ -75,7 +75,7 @@ learning from failures?"). Make the factory better at its next cards:
    is a lesson. Skip one-off bugs.
 3. Update {lessons}: one line per lesson with the guard to apply and the PR numbers as evidence. Merge duplicates,
    drop lessons that have not come back in 30 days or are now enforced by a test or a factory check, and keep the
-   file under 2,500 characters (token budget: it goes into every plan prompt). One short line per lesson. Sections: for card writers, for planners, for builders, for reviewers.
+   file under 2,000 characters (token budget: it goes into every plan prompt). One short line per lesson. Sections: for card writers, for planners, for builders, for reviewers.
 4. When a lesson is better enforced by code than by words (a reviewer false positive, a missing factory check, a
    builder rule; Forgewright is a public repo: commit there only as the noreply identity in its git config (git -c user.name=dr0idattack -c user.email=14115150+dr0idattack@users.noreply.github.com if none is set; never borrow another repo's identity), and never put a private name (project, repo, host, person) or an email in its code, tests or commit text.), patch forgewright with a failing test first (PR, merge it yourself once the tests pass, then
    `git -C ~/.forgewright/factory pull`), or add a test to {repo} through a normal card.
