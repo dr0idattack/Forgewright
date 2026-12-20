@@ -5805,6 +5805,10 @@ def main_gate(st, issues, now=None):
     elif state == "red" and gui_wait(read_text(MAIN_GATE_LOG) or ""):
         print(f"main gate on {gate['sha'][:9]}: app smoke needs the screen (locked); no issue, it runs again in an hour")
         st["main_gate"], st["main_checked"], st["host_fault_at"], st["gui_wait_at"] = None, None, now, now
+        red = st.get("main_red")
+        if red and not red.get("smoke"):  # every code step passed, so a code red is over; merges go on
+            close_issue(red["issue"], f"Every code step passed at {gate['sha'][:9]}; only the app smoke waits for the screen. Closing.")
+            st["main_red"] = None
         if os.path.exists(MAIN_GATE_DONE):
             os.remove(MAIN_GATE_DONE)
         return
@@ -5833,7 +5837,8 @@ def main_gate(st, issues, now=None):
             elif not red_issue_open(st, issues):
                 log = read_text(MAIN_GATE_LOG) or ""
                 title, desc = red_issue(gate["sha"][:9], failing_tests(log), log)
-                st["main_red"] = {"sha": gate["sha"], "issue": create_issue(title, desc, priority=1), "at": now}
+                st["main_red"] = {"sha": gate["sha"], "issue": create_issue(title, desc, priority=1), "at": now,
+                                  "smoke": bool(re.search(r"^FAIL[:\s].*app smoke", log, re.M))}
                 print(f"main is red at {gate['sha'][:9]}: {st['main_red']['issue']}")
             elif st["main_red"]["sha"] != gate["sha"]:
                 st["main_red"].update(sha=gate["sha"], at=now, rerun=False)

@@ -726,3 +726,6 @@ Owner: too many mails. A PR that starts to wait for the owner now gets only its 
 
 ## 2026-12-19: A bad supervise entry is reported, not dropped
 A new lane was listed in `FACTORY_SUPERVISE_REPOS` as `owner/repo`, not `repo:state-x.json`. The parser dropped it in silence, so the lane had no daily retro, no lessons file and no stuck-PR check. None of its first 28 reviewed PRs passed at the first review. Now `supervise.py` reports such an entry as a problem.
+
+## 2026-12-19: A locked-screen gate ends an earlier code red
+Main went red on a benchmark step. The next gate passed every code step, but the screen was locked, so the app smoke was UNVERIFIED. The old red stayed, and merges stayed paused all night. Now a locked-screen gate closes the red issue and clears the red, unless the red was an app smoke failure (`main_red.smoke`), which only an unlocked screen can clear. Undo: drop the `red` lines in the `gui_wait` branch of `main_gate()`.
