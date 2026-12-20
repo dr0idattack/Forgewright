@@ -3189,8 +3189,14 @@ def project_lessons(roles, intro):
         digest = hashlib.sha256(r.stdout.encode()).digest()
         if digest not in LESSONS_WARNED:
             LESSONS_WARNED.add(digest)
-            print(f"lessons: {LESSONS_FILE} {'+'.join(roles)} is {len(text)} chars, over the {LESSONS_MAX} cap; last lines dropped")
-        text = text[:LESSONS_MAX].rsplit("\n", 1)[0]
+            print(f"lessons: {LESSONS_FILE} {'+'.join(roles)} is {len(text)} chars, over the {LESSONS_MAX} cap; oldest lines dropped")
+        lines = text.split("\n")  # the retro appends new lessons at the bottom: keep those, keep the ## headings
+        while len("\n".join(lines)) > LESSONS_MAX:
+            i = next((n for n, ln in enumerate(lines) if not ln.startswith("## ")), None)
+            if i is None:
+                break
+            del lines[i]
+        text = "\n".join(lines)
     return f"\n\n{intro}\n\n" + text + "\n\n"
 
 
@@ -3561,7 +3567,8 @@ def builder_prompt(key, text):
                 f"{GITHUB_BUILDER_RULE} "
                 "Put your final summary and all requested evidence between standalone lines BEGIN PR REPORT and END PR REPORT. Keep BLOCKED inside if applicable.")
     return (f"You work on Linear issue {key} in this git worktree. Follow AGENTS.md (red/green TDD; run "
-            f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}\n\n"
+            f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}"
+            f"{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:', key)}\n\n"
             "Commit your work on this branch. Do not push and do not open a PR; the factory does that. "
             f"{BUILDER_PR_RULE} "
             "End with a short summary: what changed, what you tested, what is not done.")
@@ -3659,6 +3666,10 @@ def reviewed_recently(status, now):
     return ts(now) - ts(status["updated_at"]) < 300
 
 
+def pid_start(pid):
+    return sh("ps", "-o", "lstart=", "-p", str(pid)).stdout.strip()
+
+
 def start_agy(key, iid, branch, base, text, st, model=None, effort=None, lane="antigravity"):
     if lane in GITHUB_LANES and BACKEND == "github":
         model, effort = model or GITHUB_LANES[lane]["model"], effort or ""
@@ -3683,7 +3694,7 @@ def start_agy(key, iid, branch, base, text, st, model=None, effort=None, lane="a
     proc = subprocess.Popen(lane_command(lane, model, prompt_text, effort=effort, tree=tree if github else None), cwd=tree,
                             stdout=open(logp, "w"), stderr=subprocess.STDOUT, start_new_session=True,
                             env=dict(os.environ, PWD=tree) if github else None)
-    st[SIDE_LANES[lane]["job"]] = {"pid": proc.pid, "tree": tree, "key": key, "issue": iid, "log": logp, "base": base, "branch": branch,
+    st[SIDE_LANES[lane]["job"]] = {"pid": proc.pid, "pid_start": pid_start(proc.pid), "tree": tree, "key": key, "issue": iid, "log": logp, "base": base, "branch": branch,
                  "model": model, "effort": effort, "started": time.time(),
                  "base_sha": base_sha}
     if github:  # the status page and a crashed pass see the job at once, not at the end of the pass
@@ -3858,7 +3869,8 @@ def run_side(lane, issues, st, prs):
                                                 capture_output=True, text=True).stdout, None):
         return  # the other instance's job holds this lane
     if job:
-        if subprocess.run(["kill", "-0", str(job["pid"])], capture_output=True).returncode == 0:
+        if ("pid_start" not in job or (job["pid_start"] and pid_start(job["pid"]) == job["pid_start"])) and \
+                subprocess.run(["kill", "-0", str(job["pid"])], capture_output=True).returncode == 0:
             if not agy_hung(agy_last_change(job), time.time()):
                 return  # still running
             stop_job(job["pid"], job["tree"])
@@ -6030,7 +6042,8 @@ def main_gate(st, issues, now=None):
                 st["main_gate"], state = None, "idle"  # neither pass nor fail; the stop below ends its session
     if state == "running":
         return
-    if gate and gate.get("pid"):  # a test the gate left behind runs without the simulator lock and hangs the next one
+    if gate and gate.get("pid") and ("pid_start" not in gate or
+                                     (gate["pid_start"] and pid_start(gate["pid"]) == gate["pid_start"])):
         try:  # the gate starts its own session, so its pid is the process group; macOS pkill has no -s
             os.killpg(gate["pid"], signal.SIGTERM)
         except OSError:
@@ -6134,7 +6147,7 @@ def main_gate(st, issues, now=None):
         os.remove(MAIN_GATE_DONE)
     proc = subprocess.Popen(["bash", "-c", main_gate_command(MAIN_GATE_DIR, MAIN_GATE_LOG, MAIN_GATE_DONE)],
                             start_new_session=True)
-    st["main_checked"], st["main_gate"] = sha, {"sha": sha, "started": now, "pid": proc.pid}
+    st["main_checked"], st["main_gate"] = sha, {"sha": sha, "started": now, "pid": proc.pid, "pid_start": pid_start(proc.pid)}
     print(f"started main gate on {sha[:9]}")
 
 
