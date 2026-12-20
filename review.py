@@ -6023,6 +6023,11 @@ def main_gate(st, issues, now=None):
                 f.write(cloud_gate_log(next(r for r in runs if r.get("name") == CLOUD_GATE)))
     else:
         state = gate_state(gate, read_text(MAIN_GATE_DONE), now)
+        if state == "running" and st.get("main_red"):  # red main: a gate on an old commit only delays the fix's gate
+            sh("git", "fetch", "-q", "origin", cwd=SOURCE)
+            if sh("git", "rev-parse", "origin/main", cwd=SOURCE).stdout.strip() not in ("", gate["sha"]):
+                print(f"main gate on {gate['sha'][:9]} stopped: main is red and moved on; the new main gates now")
+                st["main_gate"], state = None, "idle"  # neither pass nor fail; the stop below ends its session
     if state == "running":
         return
     if gate and gate.get("pid"):  # a test the gate left behind runs without the simulator lock and hangs the next one
