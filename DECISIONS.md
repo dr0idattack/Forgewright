@@ -782,3 +782,16 @@ The owner asked two outside models to review Forgewright. A Sonnet checker read 
 - GitHub backend: `Refs`/`BLOCKED` PRs do not close their issue; queued approvals merge only on a passed review; a planner crash restores `fx:plan`; arbiter follow-ups survive a failed merge.
 - Stored pids are checked by start time before a stop; crash retry skips live, restarted and owner-held issues; one idle-stop comment per issue.
 Left for the owner: PLA-1615 (reviews as background jobs, outside the lane lock). Low-value findings are listed in the review notes, not fixed.
+
+## 2026-12-20: Reviews run as a background job
+A review ran inside the pass and held the lane lock: targeted tests (up to 30 min each), then a model review, then
+maybe the arbiter. Later passes stopped at the lock, so no builder was collected, no work was dispatched and no
+passed PR merged, for 30 minutes or more. Now a pass starts one review job per lane (`review.py --review-job`), as
+the main gate does, and later passes go on. The job never writes the lane state file. It writes the state values it
+changed (base and new) to its own result file (one per PR head), and the next pass merges them on top of its own
+changes (`merge3`: lists keep counts, removed keys stay removed, a value both changed keeps the pass's). The job reads
+`main_red` from the lane file before a merge, so it never merges into a main that turned red while it ran. Merges and
+heal skip the PR under review. A job past `REVIEW_JOB_LIMIT` (4 h) gets SIGTERM; its finally blocks remove the
+worktree and write a partial result, and its PR gets an error status, so it is reviewed again. After 2 stops on one
+head the PR goes to the owner (`needs-owner`). `pr_tree` raises when fetch or worktree add fails.
+Undo: `FACTORY_INLINE_REVIEW=1` in the environment or `factory.local.env` (read each pass) reviews inside the pass again.

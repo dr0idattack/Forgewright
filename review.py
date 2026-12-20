@@ -1445,8 +1445,14 @@ def new_creature_sound(f):
 
 
 def merge_paused(st, pr):
-    """True while main is red, for every PR except the one that fixes main. The key may be only in the PR title."""
+    """True while main is red, for every PR except the one that fixes main. The key may be only in the PR title.
+    A review job reads main_red from the lane state file: main may have turned red while it ran."""
     red = st.get("main_red")
+    if LANE_STATE:
+        try:
+            red = json.load(open(LANE_STATE)).get("main_red")
+        except (OSError, ValueError):
+            pass
     key = pr_key(pr) if isinstance(pr, dict) else issue_key(pr)
     return bool(red) and key != red.get("issue")
 
@@ -2430,10 +2436,15 @@ CLAUDE_READ_ONLY = "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git sho
 @contextlib.contextmanager
 def pr_tree(key, sha):
     """A detached worktree of a PR head, removed on exit."""
-    sh("git", "fetch", "-q", "origin", cwd=SOURCE)
+    r = sh("git", "fetch", "-q", "origin", cwd=SOURCE)
+    if r.returncode:  # never review an empty folder: the PR gets an error status and is reviewed again
+        raise RuntimeError(f"git fetch failed: {r.stderr[-300:]}")
     os.makedirs(WORK, exist_ok=True)
     tree = tempfile.mkdtemp(prefix=f"{key}-", dir=WORK)
-    sh("git", "worktree", "add", "--detach", tree, sha, cwd=SOURCE)
+    r = sh("git", "worktree", "add", "--detach", tree, sha, cwd=SOURCE)
+    if r.returncode:
+        shutil.rmtree(tree, ignore_errors=True)
+        raise RuntimeError(f"git worktree add {sha[:9]} failed: {r.stderr[-300:]}")
     try:
         yield tree
     finally:
@@ -4884,6 +4895,8 @@ def warn_unknown_settings(st, alarm_=None):
 
 def merge_passed_prs(prs, st, issues, live):
     for pr in prs:  # reviewed earlier, no risky files: merge
+        if in_review(st, pr):  # the review job merges it itself
+            continue
         try:
             ps = statuses(pr["headRefOid"])
             key = pr_key(pr)
@@ -4905,6 +4918,164 @@ def merge_passed_prs(prs, st, issues, live):
                           sha=pr["headRefOid"], gated=owner_gated(iss))
         except Exception as e:  # one PR's error must not skip the others
             print(f"merge step for PR {pr['number']}: {e}", file=sys.stderr)
+
+
+# ---- one background review per lane, so a long review does not hold the lane lock (PLA-1615) ----
+
+REVIEW_JOB_FILE = os.path.join(HOME, f"review-job{_SUFFIX}.json")  # each job's files: this name plus -<pr>-<sha>
+REVIEW_JOB_LIMIT = 4 * 3600  # several targeted test commands, reviewer fallbacks, an arbiter, slow fetches
+REVIEW_JOB_STOPS = 2  # stops on one PR head before the owner decides
+
+
+def inline_review():
+    """Undo switch, read each pass: FACTORY_INLINE_REVIEW=1 (env or factory.local.env) reviews inside the pass."""
+    return get("FACTORY_INLINE_REVIEW") == "1"
+
+
+def in_review(st, pr):
+    job = st.get("review_job")
+    return bool(job) and job["pr"] == pr.get("number")
+
+
+def review_or_start(pr, st):
+    """Review one PR: start the lane's background job, or with the inline switch review it here.
+    False when the lane's one job is busy."""
+    if inline_review():
+        review(pr, st)
+        return True
+    if st.get("review_job"):
+        return False
+    path = f"{REVIEW_JOB_FILE[:-5]}-{pr['number']}-{pr['headRefOid'][:9]}.json"
+    if os.path.exists(path + ".done"):
+        os.remove(path + ".done")
+    with open(path, "w") as f:
+        json.dump({"pr": pr, "st": st}, f)
+    proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--review-job", path], start_new_session=True)
+    st["review_job"] = {"pr": pr["number"], "sha": pr["headRefOid"], "started": time.time(), "pid": proc.pid,
+                        "pid_start": pid_start(proc.pid), "file": path}
+    print(f"review job started for PR #{pr['number']} at {pr['headRefOid'][:9]}")
+    return True
+
+
+def merge3(base, cur, new):
+    """The job changed a state value from base to new while the pass changed it to cur: keep both changes.
+    Lists keep counts (arbiter_fixed counts fix rounds). A value both changed keeps the pass's (a newer probe)."""
+    if new == base:
+        return cur
+    if base is None and isinstance(new, (dict, list)) and type(cur) is type(new):
+        base = type(new)()  # both made the key while the job ran
+    if isinstance(base, dict) and isinstance(cur, dict) and isinstance(new, dict):
+        out = dict(cur)
+        for k in set(base) | set(new):
+            if k not in new:
+                out.pop(k, None)
+            elif new[k] != base.get(k):
+                out[k] = merge3(base.get(k), cur.get(k), new[k])
+        return out
+    if isinstance(base, list) and isinstance(cur, list) and isinstance(new, list):
+        added, removed = list(new), []
+        for x in base:
+            if x in added:
+                added.remove(x)
+            else:
+                removed.append(x)
+        out = list(cur)
+        for x in removed:
+            if x in out:
+                out.remove(x)
+        return out + added
+    return cur if cur != base else new
+
+
+def job_alive(job):
+    """An empty start time (ps failed) is not death: ask the kernel."""
+    if job.get("pid_start"):
+        return pid_start(job["pid"]) == job["pid_start"]
+    try:
+        os.kill(job["pid"], 0)
+        return True
+    except OSError:
+        return False
+
+
+def review_job_step(st, now=None):
+    """Collect the lane's ended review job: merge its state changes, or send its PR for a new review.
+    A job past REVIEW_JOB_LIMIT gets SIGTERM (its finally blocks remove the worktree and write a partial result);
+    the next pass collects it. After REVIEW_JOB_STOPS stops on one head, the owner decides."""
+    job = st.get("review_job")
+    if not job:
+        return
+    now = now or time.time()
+    path = job["file"]
+    alive = job_alive(job)
+    if alive and not os.path.exists(path + ".done"):
+        if now - job["started"] < REVIEW_JOB_LIMIT:
+            return
+        try:  # the job starts its own session, so its pid is the process group
+            os.killpg(job["pid"], signal.SIGKILL if job.get("stopped") else signal.SIGTERM)
+        except OSError:
+            pass
+        if not job.get("stopped"):
+            job["stopped"] = True
+            stops = st.setdefault("review_stops", {})
+            stops[job["sha"]] = stops.get(job["sha"], 0) + 1
+            print(f"review job for PR #{job['pr']} stopped after {REVIEW_JOB_LIMIT // 60} minutes", file=sys.stderr)
+        return
+    done = os.path.exists(path + ".done")
+    if done:
+        result = json.load(open(path + ".done"))
+        for k, (base, new) in result["changes"].items():
+            st[k] = merge3(base, st.get(k), new)
+        KICKED.update(result.get("kicked", []))
+    for p in (path, path + ".done"):
+        if os.path.exists(p):
+            os.remove(p)
+    st["review_job"] = None
+    if done and not job.get("stopped"):
+        return
+    if st.get("review_stops", {}).get(job["sha"], 0) >= REVIEW_JOB_STOPS:
+        set_status(job["sha"], "failure", f"review job stopped {REVIEW_JOB_STOPS} times; the owner decides")
+        pr = json.loads(sh("gh", "pr", "view", str(job["pr"]), "--repo", REPO, "--json",
+                           "number,title,labels,headRefName,headRefOid").stdout or "{}")
+        ask_owner(pr, f"The review of PR #{job['pr']} hung {REVIEW_JOB_STOPS} times on the same head, so it was "
+                      "stopped. Review and merge it yourself, or comment what to change.")
+        print(f"review job for PR #{job['pr']}: stopped {REVIEW_JOB_STOPS} times, sent to the owner", file=sys.stderr)
+    else:
+        print(f"review job for PR #{job['pr']} ended with no full result", file=sys.stderr)
+        set_status(job["sha"], "error", "review job ended with no result, will retry")
+
+
+LANE_STATE = None  # in a review job: the lane state file, read only (merge_paused)
+
+
+def review_job(path):
+    """--review-job: review one PR in the background. The pass owns the lane state file, so this job never writes it:
+    it writes its state changes to path + ".done" and the next pass merges them (review_job_step)."""
+    global STATE, LANE_STATE
+
+    def stop(signum, frame):  # the pass stops a hung job: run the finally blocks (worktree, result) on the way out
+        raise SystemExit(128 + signum)
+
+    old = signal.signal(signal.SIGTERM, stop)
+    job = json.load(open(path))
+    pr, st = job["pr"], job["st"]
+    base, lane_state = json.loads(json.dumps(st)), STATE
+    STATE, LANE_STATE = path + ".scratch", lane_state  # doing() saves the state on GitHub projects: never the lane's file
+    CURRENT["st"] = st
+    try:
+        review(pr, st)
+    except Exception as e:  # as the inline review: report on the PR, review again later
+        set_status(pr["headRefOid"], "error", f"review crashed: {e}")
+        print(f"PR {pr['number']}: {e}", file=sys.stderr)
+    finally:
+        changes = {k: [base.get(k), st.get(k)] for k in set(base) | set(st) if k != "now" and base.get(k) != st.get(k)}
+        with open(path + ".tmp", "w") as f:
+            json.dump({"changes": changes, "kicked": sorted(KICKED)}, f)
+        os.replace(path + ".tmp", path + ".done")
+        if os.path.exists(STATE):
+            os.remove(STATE)
+        STATE, LANE_STATE = lane_state, None
+        signal.signal(signal.SIGTERM, old)
 
 
 def main():
@@ -5003,6 +5174,10 @@ def run_pass(st):
             main_gate(st, issues if linear_error is None else None)
     except Exception as e:  # never let the main gate stop reviews
         print(f"main gate: {e}", file=sys.stderr)
+    try:
+        review_job_step(st)
+    except Exception as e:  # never let the job check stop merges
+        print(f"review job: {e}", file=sys.stderr)
     live = live_sessions(read_cyrus_log(), time.time())
     for pr in prs:
         pr_statuses = statuses(pr["headRefOid"])  # newest first
@@ -5012,7 +5187,7 @@ def run_pass(st):
         if needs_review(pr, reviewed=reviewed_recently(pr_statuses[0] if pr_statuses else None, now),
                         busy=session_running(live, pr_key(pr))):
             try:
-                review(pr, st)
+                review_or_start(pr, st)
             except Exception as e:  # keep going; report on the PR
                 set_status(pr["headRefOid"], "error", f"review crashed: {e}")
                 print(f"PR {pr['number']}: {e}", file=sys.stderr)
@@ -5682,6 +5857,8 @@ def heal_prs(st, prs, issues, live, now):
         if BACKEND == "github" and key and any((st.get(lane["job"]) or {}).get("key") == key
                                                for lane in SIDE_LANES.values()):
             continue
+        if in_review(st, pr):  # the review job may still run the arbiter on it
+            continue
         ps = statuses(pr["headRefOid"])
         if ready_due(pr, bool(ps), commit_age(pr, now), st.setdefault("readied", []), session_running(live, key or "")):
             st["readied"].append(pr["headRefOid"])
@@ -5693,10 +5870,12 @@ def heal_prs(st, prs, issues, live, now):
         state = ps[0]["state"]
         age = now - calendar.timegm(time.strptime(ps[0]["updated_at"], "%Y-%m-%dT%H:%M:%SZ"))
         if rereview_due(pr, state, age, st.setdefault("rereviewed", []), ps[0].get("description") or ""):
+            if not inline_review() and st.get("review_job"):
+                continue  # the lane's one review job is busy: next pass
             st["rereviewed"] += ([pr["headRefOid"] + ":stale"] if state == "pending"
                                  else [pr["headRefOid"], rereview_key(pr, ps[0].get("description") or "")])
             print(f"heal: review PR #{pr['number']} again")
-            review(pr, st)
+            review_or_start(pr, st)
             continue
         iss = issue(key)
         if reroute_due(pr, state, age, builder_for(iss["description"]), st.setdefault("rerouted", []),
@@ -6212,4 +6391,7 @@ class Stamp:
 
 if __name__ == "__main__":
     sys.stdout, sys.stderr = Stamp(sys.stdout), Stamp(sys.stderr)
-    nightly() if "--nightly" in sys.argv else main()
+    if "--review-job" in sys.argv:
+        review_job(sys.argv[sys.argv.index("--review-job") + 1])
+    else:
+        nightly() if "--nightly" in sys.argv else main()
