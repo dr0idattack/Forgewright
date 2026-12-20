@@ -405,8 +405,8 @@ def is_holdout(row):
 
 
 def lessons_scores(rows, runs=()):
-    """For each lessons version, in the order it went live: the issues whose first review ran under it and that
-    passed by now, the share that passed the first review, the average review rounds until the pass, and the cost
+    """For each lessons version, in the order it went live: the issues whose first review ran under it,
+    the share that passed the first review, the average review rounds, and the cost
     (review.record_run rows): agent minutes per issue, and tokens per issue over the issues whose every run
     reported tokens (None when none did)."""
     rows = [r for r in rows if not is_holdout(r)]
@@ -419,17 +419,15 @@ def lessons_scores(rows, runs=()):
     versions = {}
     for got in by_key.values():
         verdicts = [r[2] for r in got]
-        if "pass" not in verdicts:
-            continue  # still open: no score yet
         version = (got[0][3] if len(got[0]) > 3 else "") or "unknown"
-        versions.setdefault(version, (got[0][0], []))[1].append((verdicts.index("pass") + 1, cost.get(got[0][1], [])))
+        versions.setdefault(version, (got[0][0], []))[1].append((len(verdicts), verdicts[0] == "pass", cost.get(got[0][1], [])))
     out = []
     for version, (_, done) in sorted(versions.items(), key=lambda kv: kv[1][0]):
-        rounds = [n for n, _ in done]
-        full = [sum(r[3] for r in c) for _, c in done if c and all(r[3] is not None for r in c)]
-        out.append({"version": version, "issues": len(rounds), "first_try": round(100 * rounds.count(1) / len(rounds)),
+        rounds = [n for n, _, _ in done]
+        full = [sum(r[3] for r in c) for _, _, c in done if c and all(r[3] is not None for r in c)]
+        out.append({"version": version, "issues": len(rounds), "first_try": round(100 * sum(first for _, first, _ in done) / len(rounds)),
                     "rounds": round(sum(rounds) / len(rounds), 1),
-                    "minutes": round(sum(r[2] for _, c in done for r in c) / 60 / len(done), 1),
+                    "minutes": round(sum(r[2] for _, _, c in done for r in c) / 60 / len(done), 1),
                     "tokens": round(sum(full) / len(full)) if full else None})
     return out
 
