@@ -762,3 +762,6 @@ no-commit fix round after a pre-check fail marks the PR ready, so the body re-re
 
 ## 2026-12-20: Low disk space logs what uses memory
 The Mac disk fell from 45 to 2 GB free in about an hour at a load near 300, then came back without a cleanup. No log showed the cause; swap is a guess. Now each cleanup that starts under 25 GB free also logs the swap in use and the six programs with the most memory. Undo: remove `memory_line`.
+
+## 2026-12-20: An issue with unsaved work is never closed as "already fixed"
+PLA-1604 said "work remains incomplete", but also "0 failed" and "No PR exists". The closer read that as "nothing to do", and the close deleted the worktree with the unsaved sprites. `already_fixed` now also looks at the worktree: with unsaved files or local commits, the issue stays open and `rescue_stuck` hands it on. Undo: remove the `work_left` check in `already_fixed`.

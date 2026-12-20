@@ -4947,7 +4947,8 @@ def already_fixed(issues, live, with_pr):
         last = notes[-1] if notes else None
         if (i["state"]["type"] not in ("completed", "canceled") and last and i["identifier"] not in live
                 and i["identifier"] not in with_pr and (last.get("user") or {}).get("id") != OWNER_ID
-                and ALREADY_FIXED.search(last["body"]) and NO_CHANGE.search(last["body"])):
+                and ALREADY_FIXED.search(last["body"]) and NO_CHANGE.search(last["body"])
+                and not unsaved_work(*work_left(os.path.join(WORKTREES, i["identifier"])))):
             keys.append(i["identifier"])
     return keys
 
@@ -5338,6 +5339,14 @@ def rescue_agent(desc, crashed, rescued_before=False):
     return "claude" if rescued_before or (crashed and builder == "opencode") else builder
 
 
+def work_left(tree):
+    """Git status text and the count of local commits not on the remote; nothing when there is no worktree."""
+    if not os.path.isdir(tree):
+        return "", 0
+    return (sh("git", "status", "--porcelain", cwd=tree).stdout,
+            int(sh("git", "rev-list", "--count", "HEAD", "--not", "--remotes", cwd=tree).stdout.strip() or 0))
+
+
 def rescue_stuck(st, issues, live, now):
     """Ask the builder to finish work that a stopped session left in its worktree."""
     crashed = None
@@ -5347,8 +5356,7 @@ def rescue_stuck(st, issues, live, now):
         if (i["state"]["type"] in ("completed", "canceled") or pulled_back or deferred(i, issues)
                 or not os.path.isdir(tree) or session_running(live, key)):
             continue
-        status = sh("git", "status", "--porcelain", cwd=tree).stdout
-        ahead = int(sh("git", "rev-list", "--count", "HEAD", "--not", "--remotes", cwd=tree).stdout.strip() or 0)
+        status, ahead = work_left(tree)
         if not unsaved_work(status, ahead):
             continue
         head = sh("git", "rev-parse", "HEAD", cwd=tree).stdout.strip()
