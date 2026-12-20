@@ -1436,10 +1436,15 @@ def new_creature_sound(f):
     return f.get("changeType") == "ADDED" and re.fullmatch(re.escape(localcfg.APP) + r"/Audio/(?:signature-[a-z0-9-]+|hit-call[A-Za-z]+-\d)\.caf|scripts/generate_[a-z0-9_]+\.py", f["path"]) is not None
 
 
-def merge_paused(st, branch):
-    """True while main is red, for every PR except the one that fixes main."""
+def merge_paused(st, pr):
+    """True while main is red, for every PR except the one that fixes main. The key may be only in the PR title."""
     red = st.get("main_red")
-    return bool(red) and issue_key(branch) != red.get("issue")
+    key = pr_key(pr) if isinstance(pr, dict) else issue_key(pr)
+    return bool(red) and key != red.get("issue")
+
+
+def open_pr_keys(prs):
+    return {pr_key(p) for p in prs}
 
 
 def owner_intent(text):
@@ -2673,7 +2678,7 @@ def review(pr, st=None):
             ask_owner(pr, f"Review passed, but PR #{pr['number']} touches risky files or its issue says not to merge, so you must merge it.")
             comment(iss["id"], f"{body}\n\nPR #{pr['number']} passed review. It touches risky files or its issue says not to merge, so @{OWNER} must merge it "
                                f"(or reply `approved`).", as_owner=False)
-        elif st is not None and merge_paused(st, pr["headRefName"]):
+        elif st is not None and merge_paused(st, pr):
             print(f"PR {pr['number']}: passed, merge waits for green main")  # main() merges it once main is green
         else:
             merge(pr["number"], iss["id"], f"{body}\n\nReview passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"])
@@ -2804,7 +2809,7 @@ def escalate(pr, iss, st, body, failures, blocked=""):
         else:
             set_status(sha, "success", "arbiter: merge")
             note = f"{body}\n\nThe arbiter decided to merge PR #{number}: {v['reason']}"
-            if merge_paused(st, pr["headRefName"]):
+            if merge_paused(st, pr):
                 comment(iss["id"], note + "\n\nMain is red, so the merge waits until main is green.")
                 st.setdefault("held_followups", {})[str(number)] = v["followups"]
                 return  # main() merges it once main is green
@@ -4865,7 +4870,7 @@ def main():
         if key and merge_due(pr, ps) and pr_open(pr["number"]):  # the PR list is from the start of the pass:
             # the arbiter may have merged it since (DR PR #700 got a second, wrong "Review passed" note)
             iss = issue(key)
-            if passed_merge_ok(pr["number"], iss["description"], ps) and not merge_paused(st, pr["headRefName"]) \
+            if passed_merge_ok(pr["number"], iss["description"], ps) and not merge_paused(st, pr) \
                     and "gate:owner" not in iss.get("labels", []):  # GitHub: the owner approves these
                 merge(pr["number"], iss["id"], merge_note(pr["number"], ps), branch=pr["headRefName"])
     try:
@@ -5375,8 +5380,11 @@ def work_left(tree):
     """Git status text and the count of local commits not on the remote; nothing when there is no worktree."""
     if not os.path.isdir(tree):
         return "", 0
-    return (sh("git", "status", "--porcelain", cwd=tree).stdout,
-            int(sh("git", "rev-list", "--count", "HEAD", "--not", "--remotes", cwd=tree).stdout.strip() or 0))
+    status = sh("git", "status", "--porcelain", cwd=tree)
+    ahead = sh("git", "rev-list", "--count", "HEAD", "--not", "--remotes", cwd=tree)
+    if status.returncode or ahead.returncode:  # a failed git command is not a clean tree
+        return "?? git failed", 1
+    return status.stdout, int(ahead.stdout.strip() or 0)
 
 
 def rescue_stuck(st, issues, live, now):
@@ -5485,7 +5493,7 @@ def heal_cyrus(st, prs, issues):
         reroute_claude_art(st, issues, live, {issue_key(p['headRefName']) for p in prs})
     except Exception as e:  # keep healing
         print(f"heal: codex reroute crashed: {e}", file=sys.stderr)
-    for key in already_fixed(issues, live, {issue_key(p["headRefName"]) for p in prs}):
+    for key in already_fixed(issues, live, open_pr_keys(prs)):
         close_issue(key, "The builder found this already fixed and changed no code, so the factory closed it.")
         live.add(key)
         print(f"heal: closed {key}: already fixed, no PR")

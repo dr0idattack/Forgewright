@@ -5683,6 +5683,9 @@ class AlreadyFixedTest(unittest.TestCase):
               mock.patch.object(_review, "sh", _real_sh)):  # git runs in the temporary folder only
             tree = os.path.join(root, "PLA-1098")
             subprocess.run(["git", "init", "-q", tree], check=True)
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"],
+                           cwd=tree, check=True)  # a real worktree always has a HEAD
+            subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=tree, check=True)
             self.assertEqual(_review.already_fixed([self.issue(body)], live=set(), with_pr=set()), ["PLA-1098"])
             with open(os.path.join(tree, "unit.svg"), "w") as f:
                 f.write("<svg/>")
@@ -6014,3 +6017,28 @@ class UnknownSettingsTests(unittest.TestCase):
     def test_quiet_when_every_key_is_known(self):
         with mock.patch.object(_review.projectcfg, "unknown_keys", return_value=[]):
             _review.warn_unknown_settings({}, lambda *a: self.fail("no alarm"))
+
+
+class PrKeyRedMainTests(unittest.TestCase):
+    """PLA-1609: a red-main fix whose key is only in its PR title must still merge."""
+
+    def test_merge_paused_reads_the_key_from_the_pr_title(self):
+        from review import merge_paused
+        red = {"main_red": {"sha": "abc", "issue": "PLA-9"}}
+        fix = {"headRefName": "plan/fix-main", "title": "Fix main (PLA-9)"}
+        other = {"headRefName": "plan/other", "title": "Other (PLA-7)"}
+        self.assertFalse(merge_paused(red, fix))
+        self.assertTrue(merge_paused(red, other))
+
+    def test_open_pr_keys_use_the_title_too(self):
+        from review import open_pr_keys
+        prs = [{"headRefName": "x/pla-3-a", "title": "A"}, {"headRefName": "plan/b", "title": "B (PLA-4)"}]
+        self.assertEqual(open_pr_keys(prs), {"PLA-3", "PLA-4"})
+
+    def test_work_left_counts_a_failed_git_command_as_work_left(self):
+        import review
+        from review import unsaved_work, work_left
+        fail = mock.Mock(returncode=128, stdout="", stderr="fatal")
+        with mock.patch.object(review.os.path, "isdir", return_value=True), \
+                mock.patch.object(review, "sh", return_value=fail):
+            self.assertTrue(unsaved_work(*work_left("/some/tree")))
