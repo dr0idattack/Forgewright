@@ -117,7 +117,8 @@ def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=(
     no_pr: {issue key: sessions today that ended with no PR}; quiet: {issue key: seconds since its last
     Cyrus event or worktree change} (a key not in it counts as quiet); queued: issue keys that wait in the Cyrus
     queue (no builder yet, so not hung); reviewing: issue keys whose PR review runs now."""
-    out = [f"{repo} main is red ({r.get('issue')})" for repo, r in red.items() if r]
+    # a fix builder at work is not a problem; a hung one shows by its LONG_RUN line
+    out = [f"{repo} main is red ({r.get('issue')})" for repo, r in red.items() if r and r.get("issue") not in live]
     for p in prs:
         age = int((now - p["updated"]) // 60)
         name = f"{p['repo']}#{p['number']}"
@@ -126,6 +127,8 @@ def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=(
         m = re.search(r"pla-(\d+)", p["branch"], re.I)
         key = f"PLA-{m.group(1)}" if m else None
         if "needs-owner" in p["labels"]:
+            if key in live:
+                continue  # a fix round runs on it
             out.append(f"{name} needs the owner (untouched {age} min)")
         elif not key:
             continue  # appthree#71: an owner chat-session branch has no PLA key; review.py never reviews it

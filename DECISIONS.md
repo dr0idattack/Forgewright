@@ -735,3 +735,6 @@ The arbiter filed two follow-ups that change the pre-check as cards in a product
 
 ## 2026-12-19: A follow-up that only merges or gates is not filed
 Arbiter follow-ups such as "Merge PR #15", "Run scripts/gate.sh (full) on main" and "Record that PR #15 was closed" became seven docs-only PRs in one lane, and most failed review, because a builder cannot merge or gate main. The factory does both. Now `file_followups` skips such titles (`PROCESS_FOLLOWUP`) and logs them. Undo: drop that check.
+
+## 2026-12-19: A live fix builder silences its supervise alarm
+The 15-minute check woke a supervisor for a red main 14 minutes after review.py had sent the fix, and for a needs-owner PR whose fix round had run for 48 minutes. Both were already moving. Now `find_problems` skips a red main whose issue has a live builder, and a needs-owner PR whose issue has one. A hung builder still shows by its LONG_RUN line. Undo: drop the two `live` checks.

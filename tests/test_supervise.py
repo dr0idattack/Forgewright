@@ -62,6 +62,18 @@ class FindProblemsTests(unittest.TestCase):
         self.assertEqual(find_problems({}, [pr(7, 40, labels=["needs-owner"])], live=set(), log_age=0, now=NOW),
                          ["appone#7 needs the owner (untouched 40 min)"])
 
+    def test_needs_owner_pr_with_live_fix_round_is_quiet(self):
+        """2026-12-19: a needs-owner PR got an art fix round; the builder ran 48 min, yet the check woke a
+        supervisor that found the work already moving."""
+        self.assertEqual(find_problems({}, [pr(7, 40, labels=["needs-owner"])], live={"PLA-7": 48 * MIN},
+                                       log_age=0, now=NOW), [])
+
+    def test_red_main_with_live_fix_builder_is_quiet(self):
+        """2026-12-19: main went red, review.py sent the fix 14 min before; the check woke a supervisor anyway.
+        A hung fix builder still shows by its own LONG_RUN line."""
+        self.assertEqual(find_problems({"appone": {"issue": "PLA-9"}}, [], live={"PLA-9": 14 * MIN},
+                                       log_age=0, now=NOW), [])
+
     def test_draft_with_no_live_builder(self):
         self.assertEqual(find_problems({}, [pr(8, 45, draft=True, branch="jp/pla-8-x")], live=set(), log_age=0, now=NOW),
                          ["appone#8 draft untouched 45 min and no live builder for PLA-8"])
