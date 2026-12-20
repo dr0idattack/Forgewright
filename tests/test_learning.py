@@ -22,6 +22,16 @@ class RoleLessons(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
+    def test_cap_warning_once_per_file_content(self):
+        out = self.r.sh.return_value
+        out.stdout = LESSONS + "- " + "x" * 100
+        with mock.patch.object(self.r, "LESSONS_MAX", 10), mock.patch("builtins.print") as log:
+            self.r.lessons_text()
+            self.r.lessons_text()
+            out.stdout += "changed"
+            self.r.lessons_text()
+        self.assertEqual(log.call_count, 2)
+
     def test_reviewer_gets_only_the_reviewer_lessons(self):
         text = self.r.github_prompt("DR-1", "desc", 5, "body", "title")
         self.assertIn("- REVIEW", text)
@@ -144,6 +154,12 @@ class LessonsVersions(unittest.TestCase):
                 out.append([t, f"{version}-{n}", v, version])
         return out
 
+    def test_scores_include_all_review_rounds_and_unpassed_issues(self):
+        rows = [[1, "A", "pass", "v"], [2, "A", "fail", "v"],
+                [3, "B", "fail", "v"], [4, "C", "fail", "v"], [5, "C", "fail", "v"]]
+        self.assertEqual(ghstatus.lessons_scores(rows), [
+            {"version": "v", "issues": 3, "first_try": 33, "rounds": 1.7, "minutes": 0, "tokens": None}])
+
     def test_scores_per_version(self):
         rows = (self.rows("old", NOW - 20 * DAY, [["fail", "pass"], ["fail", "fail", "pass"], ["pass"], ["fail", "pass"], ["fail", "pass"]])
                 + self.rows("new", NOW - 5 * DAY, [["pass"], ["pass"], ["fail", "pass"], ["pass"], ["pass"]]))
@@ -161,10 +177,11 @@ class LessonsVersions(unittest.TestCase):
         self.assertEqual(ghstatus.lessons_verdict(ghstatus.lessons_scores(good + few)), "too early")
         self.assertEqual(ghstatus.lessons_verdict(ghstatus.lessons_scores(good)), "too early")
 
-    def test_an_issue_counts_under_its_first_lessons_version_and_open_issues_wait(self):
+    def test_an_issue_counts_under_its_first_lessons_version(self):
         rows = [[NOW, "X", "fail", "a"], [NOW + 60, "X", "pass", "b"], [NOW + 120, "Y", "fail", "b"]]
         s = ghstatus.lessons_scores(rows)
-        self.assertEqual(s, [{"version": "a", "issues": 1, "first_try": 0, "rounds": 2.0, "minutes": 0, "tokens": None}])  # Y has no pass yet
+        self.assertEqual(s, [{"version": "a", "issues": 1, "first_try": 0, "rounds": 2.0, "minutes": 0, "tokens": None},
+                             {"version": "b", "issues": 1, "first_try": 0, "rounds": 1.0, "minutes": 0, "tokens": None}])
 
     def test_old_rows_without_a_version_count_as_unknown(self):
         s = ghstatus.lessons_scores([[NOW, "X", "pass"]])
@@ -200,7 +217,7 @@ class ScoreMath(unittest.TestCase):
             [5, "C", "fail", "v2"], [6, "D", "pass", "v2"], [7, "E", "fail", "v2"], [8, "C", "pass", "v2"]]
         self.assertEqual(g.lessons_scores(rows), [
             {"version": "v1", "issues": 3, "first_try": 33, "rounds": 2.0, "minutes": 0, "tokens": None},
-            {"version": "v2", "issues": 1, "first_try": 100, "rounds": 1.0, "minutes": 0, "tokens": None}])
+            {"version": "v2", "issues": 2, "first_try": 50, "rounds": 1.0, "minutes": 0, "tokens": None}])
 
     def test_matches_plain_version(self):
         import random
@@ -216,15 +233,13 @@ class ScoreMath(unittest.TestCase):
             want = {}
             for key in {r[1] for r in rows}:
                 mine = sorted((r for r in rows if r[1] == key), key=lambda r: r[0])
-                n = next((i + 1 for i, r in enumerate(mine) if r[2] == "pass"), None)
-                if n:
-                    want.setdefault(mine[0][3] or "unknown", []).append(n)
+                want.setdefault(mine[0][3] or "unknown", []).append((len(mine), mine[0][2] == "pass"))
             got = {s["version"]: s for s in g.lessons_scores(rows)}
             self.assertEqual(set(got), set(want))
             for v, ns in want.items():
                 self.assertEqual(got[v]["issues"], len(ns))
-                self.assertEqual(got[v]["first_try"], round(100 * sum(n == 1 for n in ns) / len(ns)))
-                self.assertAlmostEqual(got[v]["rounds"], round(sum(ns) / len(ns), 1))
+                self.assertEqual(got[v]["first_try"], round(100 * sum(first for _, first in ns) / len(ns)))
+                self.assertAlmostEqual(got[v]["rounds"], round(sum(n for n, _ in ns) / len(ns), 1))
 
     def test_verdict_needs_both_ready(self):
         import ghstatus as g
@@ -240,6 +255,13 @@ class ScoreMath(unittest.TestCase):
 class FailKinds(unittest.TestCase):
     """Fixed and broken kinds of failure per lessons version (the AutoSaddler reflection step, made cheap)."""
 
+    def test_precheck_kinds_distinguish_findings(self):
+        r = load_review("demogame")
+        v = r.lint_verdict(["No Acceptance checklist in PR body",
+                            "Targeted test `pytest` fails at abc (exit 1)",
+                            "Acceptance check failed", "Unexpected problem"])
+        self.assertEqual(r.fail_kinds(v, "pre-check"), ["other", "paperwork", "tests"])
+
     def test_kinds_come_from_the_findings(self):
         r = load_review("demogame")
         v = {"verdict": "fail", "findings": [
@@ -248,7 +270,7 @@ class FailKinds(unittest.TestCase):
             {"severity": "minor", "text": "Docs typo"}]}  # minor findings do not count
         self.assertEqual(r.fail_kinds(v, "codex"), ["tests", "ui"])
         self.assertEqual(r.fail_kinds({"verdict": "fail", "findings": [{"severity": "blocker", "text": "x"}]}, "pre-check"),
-                         ["pre-check"])
+                         ["other"])
         self.assertEqual(r.fail_kinds({"verdict": "fail", "findings": [{"severity": "blocker", "text": "odd"}]}, "codex"),
                          ["other"])
         self.assertEqual(r.fail_kinds({"verdict": "pass", "findings": []}, "codex"), [])
