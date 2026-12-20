@@ -5405,6 +5405,20 @@ class GrokAgentTests(unittest.TestCase):
         self.assertEqual(st["grok_done"], ["PLA-4"])
 
 
+class LowDiskEvidenceTests(unittest.TestCase):
+    """2026-12-20: the disk fell from 45 to 2 GB in an hour and came back, and no log said what took the space."""
+
+    def test_names_swap_and_the_biggest_programs(self):
+        from review import memory_line
+        ps = "   RSS COMM\n1048576 /usr/bin/small\n4194304 /opt/bin/codex\n2097152 /opt/bin/codex\n 1024 /bin/sh\n"
+        self.assertEqual(memory_line("total = 8192.00M  used = 7013.38M  free = 1178.62M  (encrypted)", ps),
+                         "swap used 7013.38M; memory: codex x2 6.0 GB, small x1 1.0 GB, sh x1 0.0 GB")
+
+    def test_says_so_when_the_values_cannot_be_read(self):
+        from review import memory_line
+        self.assertEqual(memory_line("", ""), "swap used unknown; memory: unknown")
+
+
 class ArbiterRestartTests(unittest.TestCase):
     """Owner 2026-11-30: PR #736 (Far Reaches balance) was force-merged on the arbiter's second look and made the
     game easier. A rules or balance change restarts with a fresh builder instead of a forced merge."""
