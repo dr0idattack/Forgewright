@@ -1436,10 +1436,15 @@ def new_creature_sound(f):
     return f.get("changeType") == "ADDED" and re.fullmatch(re.escape(localcfg.APP) + r"/Audio/(?:signature-[a-z0-9-]+|hit-call[A-Za-z]+-\d)\.caf|scripts/generate_[a-z0-9_]+\.py", f["path"]) is not None
 
 
-def merge_paused(st, branch):
-    """True while main is red, for every PR except the one that fixes main."""
+def merge_paused(st, pr):
+    """True while main is red, for every PR except the one that fixes main. The key may be only in the PR title."""
     red = st.get("main_red")
-    return bool(red) and issue_key(branch) != red.get("issue")
+    key = pr_key(pr) if isinstance(pr, dict) else issue_key(pr)
+    return bool(red) and key != red.get("issue")
+
+
+def open_pr_keys(prs):
+    return {pr_key(p) for p in prs}
 
 
 def owner_intent(text):
@@ -2623,9 +2628,10 @@ def review(pr, st=None):
                                  "-q", "[.comments[].body]|join(\"\\n\")").stdout  # builders often post screenshots in comments
         found = scan_pr(tree)
         spec = (iss.get("description") or "").replace("\\", "")
+        old_body = body  # self_check swaps the Acceptance section; FAIL lines in the old one still count
         lint, body = self_check(pr, tree, body, pre_check(pr, tree, body, spec) + found["block"], spec)
         if not lint and BACKEND == "github":
-            lint = acceptance_gate(body, sha, st)
+            lint = acceptance_gate(old_body, sha, st) or acceptance_gate(body, sha, st)
         if lint:  # mechanical fail: skip the LLM review, post it as a fail round
             v = lint_verdict(lint)
             reviewer = "pre-check"
@@ -2672,7 +2678,7 @@ def review(pr, st=None):
             ask_owner(pr, f"Review passed, but PR #{pr['number']} touches risky files or its issue says not to merge, so you must merge it.")
             comment(iss["id"], f"{body}\n\nPR #{pr['number']} passed review. It touches risky files or its issue says not to merge, so @{OWNER} must merge it "
                                f"(or reply `approved`).", as_owner=False)
-        elif st is not None and merge_paused(st, pr["headRefName"]):
+        elif st is not None and merge_paused(st, pr):
             print(f"PR {pr['number']}: passed, merge waits for green main")  # main() merges it once main is green
         else:
             merge(pr["number"], iss["id"], f"{body}\n\nReview passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"])
@@ -2803,7 +2809,7 @@ def escalate(pr, iss, st, body, failures, blocked=""):
         else:
             set_status(sha, "success", "arbiter: merge")
             note = f"{body}\n\nThe arbiter decided to merge PR #{number}: {v['reason']}"
-            if merge_paused(st, pr["headRefName"]):
+            if merge_paused(st, pr):
                 comment(iss["id"], note + "\n\nMain is red, so the merge waits until main is green.")
                 st.setdefault("held_followups", {})[str(number)] = v["followups"]
                 return  # main() merges it once main is green
@@ -3682,8 +3688,11 @@ def push_branch(tree, branch, replace=False, lease=None):
     while nobody else has moved it (Dec 14)."""
     if sh("git", "push", "origin", f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
         return True
-    if replace and sh("git", "push", "--force", "origin", f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
-        return True
+    if replace:  # replace only the head we just saw, never a branch that moved since
+        seen = (sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=tree).stdout.split() or [""])[0]
+        if seen and sh("git", "push", f"--force-with-lease=refs/heads/{branch}:{seen}", "origin",
+                       f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
+            return True
     if lease and sh("git", "push", f"--force-with-lease=refs/heads/{branch}:{lease}", "origin",
                     f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
         return True
@@ -3816,7 +3825,11 @@ def run_side(lane, issues, st, prs):
             print(f"{NAME} job on {key}: could not check commits in {tree}; retrying next pass")
             return
         ahead = result.stdout.strip()
-        action = agy_finish_action(job, open_pr_for(key)) if ahead and ahead != "0" else None
+        try:
+            action = agy_finish_action(job, open_pr_for(key)) if ahead and ahead != "0" else None
+        except PrLookupFailed as e:
+            print(f"{NAME} job on {key}: {e}; retrying next pass")
+            return  # keep the job and its worktree: a failed lookup is not "no PR"
         if action == "drop":
             comment(iid, f"{NAME} finished a fix round, but its PR was merged or closed meanwhile, so the work was dropped.\n\n```\n{log}\n```")
         elif action:
@@ -4605,9 +4618,19 @@ def agy_refresh_pr(number, key, tree, job):
     sh("gh", "pr", "edit", str(number), "--repo", REPO, "--body", body)
 
 
+class PrLookupFailed(Exception):
+    """`gh pr list` failed: we do not know if a PR is open, so callers must not act as if none is."""
+
+
 def open_pr_for(key):
-    prs = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--json",
-                        "number,title,headRefName,headRefOid,labels").stdout or "[]")
+    r = sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--limit", "200", "--json",
+           "number,title,headRefName,headRefOid,labels")
+    try:
+        prs = json.loads(r.stdout or "[]") if r.returncode == 0 else None
+    except ValueError:
+        prs = None
+    if prs is None:
+        raise PrLookupFailed(f"gh pr list failed: {(r.stderr or r.stdout or '')[-200:]}")
     return next((p for p in prs if issue_key(p["headRefName"]) == key), None)
 
 
@@ -4630,7 +4653,12 @@ def handle_owner_comments(issues, st):
                 continue  # approvals count on any issue (Opus builds have no delegate, PLA-801); notes go only to agents
             st["done"].append(c["id"])
             if intent == "merge":
-                pr = open_pr_for(i["identifier"])
+                try:
+                    pr = open_pr_for(i["identifier"])
+                except PrLookupFailed as e:
+                    st["done"].remove(c["id"])  # read it again next pass
+                    print(f"owner approval on {i['identifier']}: {e}", file=sys.stderr)
+                    continue
                 if not pr and BACKEND == "github" and "gate:owner" in i.get("labels", []):
                     close_issue(i["id"], "Owner approved this gate. Closing it; work that waits on it can start.")
                     continue
@@ -4735,7 +4763,10 @@ def relay_pr_comments(prs, st):
 
 def merge_owner_approved(st):
     for key in list(st.get("approved", [])):
-        pr = open_pr_for(key)
+        try:
+            pr = open_pr_for(key)
+        except PrLookupFailed:
+            continue  # try again next pass
         if not pr:
             continue
         s_list = statuses(pr["headRefOid"])
@@ -4876,7 +4907,7 @@ def main():
         if key and merge_due(pr, ps) and pr_open(pr["number"]):  # the PR list is from the start of the pass:
             # the arbiter may have merged it since (DR PR #700 got a second, wrong "Review passed" note)
             iss = issue(key)
-            if passed_merge_ok(pr["number"], iss["description"], ps) and not merge_paused(st, pr["headRefName"]) \
+            if passed_merge_ok(pr["number"], iss["description"], ps) and not merge_paused(st, pr) \
                     and "gate:owner" not in iss.get("labels", []):  # GitHub: the owner approves these
                 merge(pr["number"], iss["id"], merge_note(pr["number"], ps), branch=pr["headRefName"])
     try:
@@ -5386,8 +5417,11 @@ def work_left(tree):
     """Git status text and the count of local commits not on the remote; nothing when there is no worktree."""
     if not os.path.isdir(tree):
         return "", 0
-    return (sh("git", "status", "--porcelain", cwd=tree).stdout,
-            int(sh("git", "rev-list", "--count", "HEAD", "--not", "--remotes", cwd=tree).stdout.strip() or 0))
+    status = sh("git", "status", "--porcelain", cwd=tree)
+    ahead = sh("git", "rev-list", "--count", "HEAD", "--not", "--remotes", cwd=tree)
+    if status.returncode or ahead.returncode:  # a failed git command is not a clean tree
+        return "?? git failed", 1
+    return status.stdout, int(ahead.stdout.strip() or 0)
 
 
 def rescue_stuck(st, issues, live, now):
@@ -5496,7 +5530,7 @@ def heal_cyrus(st, prs, issues):
         reroute_claude_art(st, issues, live, {issue_key(p['headRefName']) for p in prs})
     except Exception as e:  # keep healing
         print(f"heal: codex reroute crashed: {e}", file=sys.stderr)
-    for key in already_fixed(issues, live, {issue_key(p["headRefName"]) for p in prs}):
+    for key in already_fixed(issues, live, open_pr_keys(prs)):
         close_issue(key, "The builder found this already fixed and changed no code, so the factory closed it.")
         live.add(key)
         print(f"heal: closed {key}: already fixed, no PR")
