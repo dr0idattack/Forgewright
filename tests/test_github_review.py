@@ -40,6 +40,16 @@ class GitHubReview(unittest.TestCase):
              mock.patch.object(r.pr_lint, "lint", lambda body, *a, **k: [] if body is None else ["body rule"]):
             self.assertEqual(r.pre_check({"headRefOid": "abc"}, "/t", "TODO later"), [])
 
+    def test_local_evidence_directory(self):
+        r = self.r
+        with mock.patch.object(r, "sh", lambda *a, **k: Done("")):
+            def check(body):
+                return r.pre_check({"headRefOid": "abc"}, "/t", body)
+            self.assertEqual(check("/tmp/run.log:PASS"), [])
+            self.assertEqual(check("Evidence directory: https://example.org/tmp/run"), [])
+            self.assertEqual(check("Evidence directory: /tmp/run (published at https://example.org/run)"), [])
+            self.assertTrue(check("**Evidence directory:** `/tmp/run/` with logs"))
+
     def test_commands_in_a_folder_get_its_pwd(self):
         r = self.r
         with mock.patch.object(r.subprocess, "run") as run:
