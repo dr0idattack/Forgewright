@@ -2523,12 +2523,13 @@ def parse_arbiter(text):
             continue
         if isinstance(v, dict) and v.get("decision") in ("merge", "fix", "owner"):
             found = v
-    if not found or (found["decision"] == "fix" and not (found.get("fix") or "").strip()):
+    if not found or not isinstance(found.get("breaks_main"), bool) \
+            or (found["decision"] == "fix" and not (found.get("fix") or "").strip()):
         tail = " ".join(text.split())[-300:]
         return dict(ARBITER_OWNER, reason=ARBITER_OWNER["reason"] + (f" Output: {tail}" if tail else ""))
     return {"decision": found["decision"], "reason": str(found.get("reason") or ""),
             "followups": [f for f in found.get("followups") or [] if isinstance(f, dict) and f.get("title")],
-            "fix": str(found.get("fix") or ""), "breaks_main": found.get("breaks_main") is True}
+            "fix": str(found.get("fix") or ""), "breaks_main": found["breaks_main"]}
 
 
 def arbiter_retry(st, sha, tries=3):
@@ -2681,7 +2682,8 @@ def review(pr, st=None):
         elif st is not None and merge_paused(st, pr):
             print(f"PR {pr['number']}: passed, merge waits for green main")  # main() merges it once main is green
         else:
-            merge(pr["number"], iss["id"], f"{body}\n\nReview passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"])
+            merge(pr["number"], iss["id"], f"{body}\n\nReview passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"],
+                  sha=sha, gated=owner_gated(iss))
     elif int(failures or 0) <= MAX_ROUNDS and not taste_only(v) and not blocked:  # taste calls, BLOCKED builds: straight to the arbiter
         sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO, "--undo")
         builder = fix_owner(builder, st or {})
@@ -2813,7 +2815,7 @@ def escalate(pr, iss, st, body, failures, blocked=""):
                 comment(iss["id"], note + "\n\nMain is red, so the merge waits until main is green.")
                 st.setdefault("held_followups", {})[str(number)] = v["followups"]
                 return  # main() merges it once main is green
-            if merge(number, iss["id"], note, branch=pr["headRefName"]):
+            if merge(number, iss["id"], note, branch=pr["headRefName"], sha=sha, gated=owner_gated(iss)):
                 file_followups(v["followups"], number)
                 return
     to_owner(pr, iss, body, failures, v["reason"])
@@ -2833,14 +2835,24 @@ def merge_note(number, ps):
     return f"Review passed, so the factory merged PR #{number}."
 
 
-def merge(number, issue_id, note, branch=None):
+def owner_gated(iss):
+    return "gate:owner" in (iss.get("labels") or [])
+
+
+def merge(number, issue_id, note, branch=None, sha=None, gated=False):
+    """sha: the head that was reviewed; GitHub refuses the merge if a push moved it. gated: the issue has gate:owner,
+    so only the owner's approval may merge it (callers on owner-approval paths leave it False)."""
+    if gated:
+        print(f"PR #{number}: gate:owner, the factory does not merge it")
+        return False
     doing(f"merging PR #{number} into main")
     sh("gh", "pr", "ready", str(number), "--repo", REPO)  # gh refuses to merge a draft
     if branch:  # --delete-branch closes PRs stacked on this branch (PR #528): move them to main first
         stacked = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--base", branch, "--json", "number").stdout or "[]")
         for p in stacked:
             sh("gh", "pr", "edit", str(p["number"]), "--repo", REPO, "--base", "main")
-    r = sh("gh", "pr", "merge", str(number), "--repo", REPO, "--squash", "--delete-branch")
+    r = sh("gh", "pr", "merge", str(number), "--repo", REPO, "--squash", "--delete-branch",
+           *(["--match-head-commit", sha] if sha else []))
     if r.returncode == 0 and TRACKER:
         close_issue(issue_id, note)  # GitHub: comment, fx:merged, close
     else:
@@ -4686,13 +4698,13 @@ def handle_owner_comments(issues, st):
                     continue
                 st_list = statuses(pr["headRefOid"])
                 if st_list and st_list[0]["state"] == "success":
-                    if not merge(pr["number"], i["id"], f"Owner approved, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"]):
+                    if not merge(pr["number"], i["id"], f"Owner approved, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
                         queue_approval(st, i["identifier"])  # try again next pass
                 elif owner_decides(pr, st_list):
                     # the review failed and no new review is coming (PR #111 waited forever on "merges once its
                     # review passes"); the owner's approval decides, so it overrides the failed review
                     if not merge(pr["number"], i["id"], f"Owner approved over the failed review, so the factory merged PR #{pr['number']}.",
-                                 branch=pr["headRefName"]):
+                                 branch=pr["headRefName"], sha=pr["headRefOid"]):
                         queue_approval(st, i["identifier"])
                 else:
                     st.setdefault("approved", []).append(i["identifier"])
@@ -4791,10 +4803,10 @@ def merge_owner_approved(st):
             continue
         s_list = statuses(pr["headRefOid"])
         if s_list and s_list[0]["state"] == "success":
-            if merge(pr["number"], issue(key)["id"], f"Owner approved earlier and review passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"]):
+            if merge(pr["number"], issue(key)["id"], f"Owner approved earlier and review passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
                 st["approved"].remove(key)
         elif owner_decides(pr, s_list):
-            if merge(pr["number"], issue(key)["id"], f"Owner approved earlier over the failed review, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"]):
+            if merge(pr["number"], issue(key)["id"], f"Owner approved earlier over the failed review, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
                 st["approved"].remove(key)
 
 
@@ -4828,8 +4840,9 @@ def merge_passed_prs(prs, st, issues, live):
                 # the arbiter may have merged it since (DR PR #700 got a second, wrong "Review passed" note)
                 iss = issue(key)
                 if passed_merge_ok(pr["number"], iss["description"], ps) and not merge_paused(st, pr) \
-                        and "gate:owner" not in iss.get("labels", []):  # GitHub: the owner approves these
-                    merge(pr["number"], iss["id"], merge_note(pr["number"], ps), branch=pr["headRefName"])
+                        and not owner_gated(iss):  # GitHub: the owner approves these
+                    merge(pr["number"], iss["id"], merge_note(pr["number"], ps), branch=pr["headRefName"],
+                          sha=pr["headRefOid"], gated=owner_gated(iss))
         except Exception as e:  # one PR's error must not skip the others
             print(f"merge step for PR {pr['number']}: {e}", file=sys.stderr)
 
