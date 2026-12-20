@@ -2972,8 +2972,37 @@ def issue_markdown(i, lessons=""):
     return "\n".join(md) + "\n"
 
 
-def write_issue_files(issues, roots=WORKTREE_ROOTS):
-    """Write .factory/ISSUE.md into each issue worktree that exists. Returns the paths written."""
+UPLOAD_LINK = re.compile(r"\[([^\]]+)\]\((https://uploads\.linear\.app/[^)\s]+)\)")
+
+
+def linear_download(url):
+    """A Linear upload's bytes: the link needs the factory's token, which a builder never has."""
+    cfg = json.load(open(CONFIG))
+    token = "Bearer " + next(iter(cfg["linearWorkspaces"].values()))["linearToken"]
+    req = urllib.request.Request(url, headers={"Authorization": token})
+    return urllib.request.urlopen(req, timeout=120).read()
+
+
+def fetch_uploads(i, tree, fetch):
+    """Save each upload linked in the issue to .factory/source/<link text> (a builder stuck with no PR: PLA-1559)."""
+    notes = [c["body"] for c in (i.get("comments") or {}).get("nodes", [])]
+    for name, url in UPLOAD_LINK.findall("\n".join([i.get("description") or ""] + notes)):
+        path = os.path.join(tree, ".factory", "source", os.path.basename(name.strip()))
+        if os.path.basename(path) and not os.path.exists(path):
+            try:
+                data = fetch(url)
+            except Exception as e:
+                print(f"{i['identifier']}: could not fetch upload {os.path.basename(path)}: {e}")
+                continue
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+
+
+def write_issue_files(issues, roots=WORKTREE_ROOTS, fetch=None):
+    """Write .factory/ISSUE.md (and the issue's linked uploads) into each issue worktree that exists.
+    Returns the paths written."""
+    fetch = fetch or (None if TRACKER else linear_download)
     written = []
     for i in issues:
         for root in roots:
@@ -2986,6 +3015,8 @@ def write_issue_files(issues, roots=WORKTREE_ROOTS):
             if not os.path.exists(path) or open(path).read() != text:
                 with open(path, "w") as f:
                     f.write(text)
+            if fetch:
+                fetch_uploads(i, tree, fetch)
             written.append(path)
     return written
 
