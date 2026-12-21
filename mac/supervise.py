@@ -146,6 +146,7 @@ def retro_prompt(repo, state_file, lessons, trend, scores):
 
 
 REVIEW_QUEUE = 120  # minutes a ready PR may wait behind the running review of its lane
+REVIEW_GAP = 15 * 60  # seconds since a lane's last review line in which its queue still counts as moving
 
 
 def pr_key(p):
@@ -154,14 +155,15 @@ def pr_key(p):
     return f"PLA-{m.group(1)}" if m else None
 
 
-def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=(), reviewing=()):
+def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=(), reviewing=(), moving=()):
     """Problems a supervisor should look at. red: {repo: main_red}; live: {issue key: builder seconds};
     no_pr: {issue key: sessions today that ended with no PR}; quiet: {issue key: seconds since its last
     Cyrus event or worktree change} (a key not in it counts as quiet); queued: issue keys that wait in the Cyrus
-    queue (no builder yet, so not hung); reviewing: issue keys whose PR review runs now."""
+    queue (no builder yet, so not hung); reviewing: issue keys whose PR review runs now;
+    moving: repos whose lane started or ended a review lately (reviewed_lately)."""
     # a fix builder at work is not a problem; a hung one shows by its LONG_RUN line
     out = [f"{repo} main is red ({r.get('issue')})" for repo, r in red.items() if r and r.get("issue") not in live]
-    busy = {p["repo"] for p in prs if pr_key(p) in reviewing}  # a lane reviews one PR at a time; the others queue
+    busy = set(moving) | {p["repo"] for p in prs if pr_key(p) in reviewing}  # a lane reviews one PR at a time; the others queue
     for p in prs:
         age = int((now - p["updated"]) // 60)
         name = f"{p['repo']}#{p['number']}"
@@ -224,6 +226,17 @@ def no_pr_counts(lines, now):
         if k:
             out[k.group(1)] = out.get(k.group(1), 0) + 1
     return {k: n for k, n in out.items() if k not in has_pr}
+
+
+def reviewed_lately(lines, now):
+    """True when a lane's log shows a review that started or ended in the last REVIEW_GAP seconds. Between two
+    reviews no process sits in a review worktree, yet the queue moves. Log stamps have no year."""
+    year = time.localtime(now).tm_year
+    for line in lines:
+        m = re.match(r"(\d\d-\d\d \d\d:\d\d:\d\d) review (?:job started for )?PR #\d+", line)
+        if m and 0 <= now - time.mktime(time.strptime(f"{year}-{m.group(1)}", "%Y-%m-%d %H:%M:%S")) < REVIEW_GAP:
+            return True
+    return False
 
 
 def gh_prs(repo):
@@ -370,18 +383,22 @@ def main():
             pass
     prs = [p for repo in REPOS for p in gh_prs(repo)]
     log_age = loop_age([os.path.join(HERE, f) for f in ("review.log", "state.json")], now)
-    lines = []
-    for f in [p.replace("state", "review", 1).replace(".json", ".log") for p in REPOS.values()]:
+    lines, moving = [], set()
+    for repo, path in REPOS.items():
         try:
-            lines += open(os.path.join(HERE, f)).read().splitlines()[-3000:]
+            with open(os.path.join(HERE, path.replace("state", "review", 1).replace(".json", ".log"))) as f:
+                lane_lines = f.read().splitlines()[-3000:]
         except OSError:
-            pass
+            continue
+        lines += lane_lines
+        if reviewed_lately(lane_lines, now):
+            moving.add(repo)
     cyrus = cyrus_lines()
     live = live_issues(now, cyrus)
     problems = find_problems(red, prs, live, log_age, now, no_pr_counts(lines, now), quiet_issues(live, cyrus, now, worktree_process_starts(now)),
                              queued_only(cyrus, now, process_issues()),
                              review_issues(subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True,
-                                                          text=True).stdout))
+                                                          text=True).stdout), moving)
     problems += setting_problems(BAD_REPOS)
     try:
         seen = json.load(open(SEEN))

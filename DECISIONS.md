@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-21: the gap between two reviews is not an idle lane
+
+**Why:** the supervise check saw a busy lane only by a process in a review worktree. It ran seconds after a new review
+job started, before that job had a worktree, and woke a supervisor for a healthy PR queued for 53 min.
+**Change:** `reviewed_lately` in `mac/supervise.py`: a review line in the lane's log in the last 15 min also counts as a
+moving queue. The 2 h limit stays, so a starved PR still wakes a supervisor.
+**Undo:** pass no `moving` to `find_problems`.
+
 ## 2026-12-21: an idle lane gets no daily retro
 
 **Why:** a lane with no work since 15 Dec still woke Claude each day, and each retro ended with "no change".
