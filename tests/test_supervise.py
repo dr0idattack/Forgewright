@@ -54,6 +54,16 @@ class FindProblemsTests(unittest.TestCase):
         review-worktrees; the check called the PR untouched 36 min and woke a supervisor for nothing."""
         self.assertEqual(find_problems({}, [pr(7, 36)], live={}, log_age=0, now=NOW, reviewing={"PLA-7"}), [])
 
+    def test_ready_pr_queued_behind_a_running_review(self):
+        """2026-12-21: a lane reviews one PR at a time. A fixed PR waited 33 min behind three older PRs, and the
+        check woke a supervisor for a queue that moved. Another lane's review is no excuse, nor is a 2 h wait."""
+        running = pr(6, 5)
+        self.assertEqual(find_problems({}, [running, pr(7, 33)], live={}, log_age=0, now=NOW, reviewing={"PLA-6"}), [])
+        self.assertEqual(find_problems({}, [pr(6, 5, repo="apptwo"), pr(7, 33)], live={}, log_age=0, now=NOW,
+                                       reviewing={"PLA-6"}), ["appone#7 is ready but untouched for 33 min"])
+        self.assertEqual(find_problems({}, [running, pr(7, 120)], live={}, log_age=0, now=NOW, reviewing={"PLA-6"}),
+                         ["appone#7 is ready but untouched for 120 min"])
+
     def test_review_issues_reads_review_worktree_cwds(self):
         out = "p1\nfcwd\nn/h/factory/review-worktrees/PLA-7-ab12cd\np2\nfcwd\nn/h/factory/review-worktrees/plan-x1\n"
         self.assertEqual(review_issues(out), {"PLA-7"})

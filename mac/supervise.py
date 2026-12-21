@@ -112,6 +112,15 @@ def retro_prompt(repo, state_file, lessons, trend, scores):
 
 
 
+REVIEW_QUEUE = 120  # minutes a ready PR may wait behind the running review of its lane
+
+
+def pr_key(p):
+    """The issue key in a PR's branch name, or None."""
+    m = re.search(r"pla-(\d+)", p["branch"], re.I)
+    return f"PLA-{m.group(1)}" if m else None
+
+
 def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=(), reviewing=()):
     """Problems a supervisor should look at. red: {repo: main_red}; live: {issue key: builder seconds};
     no_pr: {issue key: sessions today that ended with no PR}; quiet: {issue key: seconds since its last
@@ -119,13 +128,13 @@ def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=(
     queue (no builder yet, so not hung); reviewing: issue keys whose PR review runs now."""
     # a fix builder at work is not a problem; a hung one shows by its LONG_RUN line
     out = [f"{repo} main is red ({r.get('issue')})" for repo, r in red.items() if r and r.get("issue") not in live]
+    busy = {p["repo"] for p in prs if pr_key(p) in reviewing}  # a lane reviews one PR at a time; the others queue
     for p in prs:
         age = int((now - p["updated"]) // 60)
         name = f"{p['repo']}#{p['number']}"
         if age < 30:
             continue
-        m = re.search(r"pla-(\d+)", p["branch"], re.I)
-        key = f"PLA-{m.group(1)}" if m else None
+        key = pr_key(p)
         if "needs-owner" in p["labels"]:
             if key in live:
                 continue  # a fix round runs on it
@@ -134,7 +143,8 @@ def find_problems(red, prs, live, log_age, now, no_pr=None, quiet=None, queued=(
             continue  # appthree#71: an owner chat-session branch has no PLA key; review.py never reviews it
         elif not p["isDraft"]:
             # a ready PR waits for green main (reported above) and for its live builder (review.py waits too)
-            if not red.get(p["repo"]) and key not in live and key not in reviewing:
+            if not red.get(p["repo"]) and key not in live and key not in reviewing \
+                    and not (p["repo"] in busy and age < REVIEW_QUEUE):
                 out.append(f"{name} is ready but untouched for {age} min")
         elif key not in live:
             out.append(f"{name} draft untouched {age} min and no live builder for {key}")
