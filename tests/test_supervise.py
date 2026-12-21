@@ -6,7 +6,7 @@ import time
 import calendar
 
 from supervise import (find_problems, last_events, loop_age, new_problems, newest_process_starts, no_pr_counts,
-                       queued_only, queued_sessions, review_issues, session_starts)
+                       queued_only, queued_sessions, review_issues, reviewed_lately, session_starts)
 
 NOW = 1_000_000.0
 MIN = 60
@@ -63,6 +63,25 @@ class FindProblemsTests(unittest.TestCase):
                                        reviewing={"PLA-6"}), ["appone#7 is ready but untouched for 33 min"])
         self.assertEqual(find_problems({}, [running, pr(7, 120)], live={}, log_age=0, now=NOW, reviewing={"PLA-6"}),
                          ["appone#7 is ready but untouched for 120 min"])
+
+    def test_ready_pr_queued_in_the_gap_between_two_reviews(self):
+        """2026-12-21: one review ended and the next job had no worktree yet when the check ran, so the lane looked
+        idle and a PR queued for 53 min woke a supervisor. A lane that reviewed lately still moves its queue."""
+        self.assertEqual(find_problems({}, [pr(7, 53)], live={}, log_age=0, now=NOW, moving={"appone"}), [])
+        self.assertEqual(find_problems({}, [pr(7, 53)], live={}, log_age=0, now=NOW, moving={"apptwo"}),
+                         ["appone#7 is ready but untouched for 53 min"])
+        self.assertEqual(find_problems({}, [pr(7, 120)], live={}, log_age=0, now=NOW, moving={"appone"}),
+                         ["appone#7 is ready but untouched for 120 min"])
+
+    def test_reviewed_lately_reads_the_lane_log(self):
+        now = time.mktime(time.strptime("2026-12-21 11:53:10", "%Y-%m-%d %H:%M:%S"))
+        gate = "12-21 11:53:01 main gate on ab12 waits: 5-minute load 48 is above 40"
+        self.assertTrue(reviewed_lately(["12-21 11:50:40 review PR #6 (PLA-6): pass by codex", gate], now))
+        self.assertTrue(reviewed_lately(["12-21 11:53:03 review job started for PR #6 at ab12", gate], now))
+        self.assertFalse(reviewed_lately(["12-21 11:20:00 review PR #6 (PLA-6): pass by codex", gate], now))
+        self.assertFalse(reviewed_lately([gate, "no stamp"], now))
+        january = time.mktime(time.strptime("2027-01-05 09:00:00", "%Y-%m-%d %H:%M:%S"))
+        self.assertFalse(reviewed_lately(["12-21 11:53:03 review PR #6 (PLA-6): pass by codex"], january))
 
     def test_review_issues_reads_review_worktree_cwds(self):
         out = "p1\nfcwd\nn/h/factory/review-worktrees/PLA-7-ab12cd\np2\nfcwd\nn/h/factory/review-worktrees/plan-x1\n"

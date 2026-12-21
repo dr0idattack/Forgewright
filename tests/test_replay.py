@@ -105,7 +105,8 @@ class SandboxTests(unittest.TestCase):
                 self.assertIn("a.A == 2", open(os.path.join(tree, "t", "test_a.py")).read())
                 check = f"{shlex.quote(sys.executable)} -m pytest -q -p no:cacheprovider {{tests}}"
                 self.assertFalse(replay.run_check(tree, task, check)[0])  # the base fails the hidden test
-                open(os.path.join(tree, "a.py"), "w").write("A = 2\n")
+                # another size than "A = 1": in the same second, Python would reuse the stale .pyc
+                open(os.path.join(tree, "a.py"), "w").write("A = 2  # fixed\n")
                 self.assertTrue(replay.run_check(tree, task, check)[0])
                 tree = replay.clone_at(base, "run-AB-1")
                 replay.show_tests(tree, task)
