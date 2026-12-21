@@ -2856,6 +2856,12 @@ class StatusParseTests(unittest.TestCase):
         self.assertEqual(our_statuses(json.dumps([ours, {"context": "other"}])), [ours])
 
 
+class TargetedRunnerTests(unittest.TestCase):
+    def test_the_factorys_own_test_run_does_not_wait_for_the_swift_lock(self):
+        """The run has a time limit: a wait behind a builder's solver run would be reported as a failed test."""
+        self.assertEqual(_review.targeted_runner("/tmp")('printf %s "$SWIFT_LOCK_HELD"').stdout, "1")
+
+
 if __name__ == "__main__":
     unittest.main()
 
