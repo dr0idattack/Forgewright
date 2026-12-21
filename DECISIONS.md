@@ -850,3 +850,9 @@ Load spikes above 200 have another cause that is not measured yet (the solver ru
 
 ## 2026-12-21: The Xcode wrapper does not wait for its own parent
 Builders ran `lockf mac-xcode.lock sim-test.sh`. The wrapper inside then waited for a lock that its own parent held, until the watchdog killed the run, and the builder started the same command again. `mac/xcodebuild` now looks at its parent commands: a `lockf` parent on the same lock is the holder, so the run starts at once. The watchdog stays for the other case (one run holds the simulator lock and waits for the Xcode lock, and a second run does the reverse).
+
+## 2026-12-21: Whole builder reports, and a warning when a fix round fails for the same kind of problem
+- On Linear projects the factory kept the last 2500 characters of a side lane's log as the PR body. Tool warnings and long reports pushed out the head SHA and the checklist heading, and the pre-check then failed the PR for them. `whole_report` now drops the tool warnings and progress talk and keeps the report whole (24000 characters at most). Builders put it between `BEGIN PR REPORT` and `END PR REPORT`.
+- A fix round saw only the newest review. In 4 days, 72 of 177 fix rounds failed again for the same kind of problem. `repeat_note` names the kind when the last two reviews share one, shows the open points of the earlier review and asks for the cause first. It says nothing when the shared kind is only "other".
+- `pr_lint.py --report FILE` checks a report before a PR exists. A run with no PR body now says that the body was not checked: a clean run looked like a full pass.
+- Judge it after a week by the share of fix rounds that fail again for the same kind.

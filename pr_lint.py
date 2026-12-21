@@ -3,6 +3,7 @@
 
     python3 pr_lint.py                      lint the current branch against origin/main (no PR body checks)
     python3 pr_lint.py --pr N --repo R      also lint the PR body (read with `gh pr view`)
+    python3 pr_lint.py --report FILE        also lint a report that will become the PR body
 
 Exit 1 when there are findings. Stdlib only; Pillow is optional (opaque-corner check)."""
 import argparse
@@ -342,9 +343,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--pr")
     ap.add_argument("--repo")
+    ap.add_argument("--report", help="a file with the text that will become the PR body")
     args = ap.parse_args(argv)
     sha, files, diff, mergeable, images, sources = collect_local()
     body = pr_body(args.pr, args.repo) if args.pr and args.repo else None
+    if args.report:
+        with open(args.report, encoding="utf-8", errors="replace") as fh:
+            body = fh.read()
+    if body is None:  # a clean run without the body looked like a full pass, and the pre-check then failed the body
+        print("The PR body was not checked. Run again with `--pr <N> --repo <owner/repo>`, or `--report <file>` before the PR exists.")
     spec = ""
     if os.path.isfile(os.path.join(".factory", "ISSUE.md")):
         with open(os.path.join(".factory", "ISSUE.md"), encoding="utf-8", errors="replace") as fh:
