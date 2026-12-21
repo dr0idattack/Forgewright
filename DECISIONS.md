@@ -810,3 +810,6 @@ An issue asked for one recording per theme, for the owner to hear before the mer
 
 ## 2026-12-21: Reviews start with the oldest PR, and unsent sounds do not fail one
 A lane runs one review job at a time, and `gh` lists the newest PR first, so newer PRs took each free job and an older ready PR waited. Now the pass reads PRs in `fix_round_order`. The same PR had failed two reviews because "the owner has not received the sounds", which no builder can do. The review prompt now says that the factory posts changed sounds after a pass and holds the PR for the owner; a recording that the issue asks for must still exist. Undo: loop over `prs` again, and remove the "cannot send files" lines in `prompt`.
+
+## 2026-12-21: A ready PR in the review queue is not a stuck PR
+A lane reviews one PR at a time. A fixed PR waited 33 minutes behind older PRs, and `supervise.py` woke a supervisor for a queue that moved. Now a ready PR may wait up to 120 minutes (`REVIEW_QUEUE`) while a review runs in its own lane. With no review running, the 30-minute alarm stays. Undo: remove `busy` in `find_problems`.
