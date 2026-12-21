@@ -801,3 +801,6 @@ PLA-1625 had a title and no description. The router called it easy, two small-mo
 
 ## 2026-12-20: Word checks read the issue's own text, not the factory's rules
 Since #79 the first dispatch adds the PR rules to the issue. The rules say "a new sound has an audio file" and "the same creature's other poses". So `sound_guard` failed a wording-only PR for "no audio file", the builder added a sound nobody asked for, and the PR then waited for the owner. The same text made `is_art_issue` true for each dispatched issue, which moved Claude fix work to the art model. `sound_guard`, `keyword_label` and `is_art_issue` now read `spec_text` (the description without tags and rules). Undo: read `description` again in those three functions.
+
+## 2026-12-20: A PR cannot push the lessons file over its size cap
+Two builder PRs added lines to a lessons file. It passed the 2,000-character cap, so builders lost lessons for most of a day. Only the log said so. Now `pr_lint` (and so the pre-check) fails a PR that leaves the planner and builder sections together over the cap. Undo: remove `lessons_findings`.

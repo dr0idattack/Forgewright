@@ -2189,6 +2189,7 @@ def pre_check(pr, tree, body, spec=""):
                 findings.append("Local evidence directory is inaccessible. Paste the results or replace the directory with a published link.")
                 break
     body = None if BACKEND == "github" else body  # the body rules (SHA, gate script names) are Appone's PR format
+    findings += pr_lint.lessons_findings(names, tree)
     return findings + pr_lint.lint(body, pr["headRefOid"], names, diff, None, images,  # conflicts: the rebase handler
                         pr_lint.read_sources(names, tree), pr_lint.strict_swift_gate(tree), pr_lint.has_android_gate(tree),
                         spec=spec)
@@ -3142,7 +3143,7 @@ You are `{model}`: {size}, running on a local PC, with about 16,000 output token
 
 
 LESSONS_FILE = projectcfg.get("lessons_file", "", local=False)  # e.g. docs/lessons.md: what earlier failures taught
-LESSONS_MAX = 2000  # owner 2026-12-07: token-lean; the planner gets only its own sections
+LESSONS_MAX = pr_lint.LESSONS_MAX  # owner 2026-12-07: token-lean; the planner gets only its own sections
 LESSONS_FOR = ("planner", "builder")
 # A/B holdout (owner 2026-12-16): this share of issues (0 to 1, 0 = off) gets no planner or builder lessons, picked by a
 # hash of the issue key so an issue stays in its arm. Reviewers keep their lessons in both arms, so both are judged
