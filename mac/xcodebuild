@@ -24,7 +24,7 @@ fi
 pid=$PPID
 while [ -z "$XCODE_LOCK_HELD" ] && [ "${pid:-0}" -gt 1 ]; do
   case " $(ps -o command= -p "$pid") " in
-    " lockf "*" $lock "*|" /usr/bin/lockf "*" $lock "*) export XCODE_LOCK_HELD=1 ;;
+    " lockf"*" $lock "*|" /usr/bin/lockf"*" $lock "*) export XCODE_LOCK_HELD=1 ;;
   esac
   pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
 done

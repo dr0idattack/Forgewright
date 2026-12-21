@@ -873,3 +873,7 @@ The review prompts never said what a fail needs. In a week three PRs failed for 
 
 ## 2026-12-21: A partial draft goes back to its builder, not to review
 A builder that ran out mid-issue wrote "This is a partial implementation ... Keep this PR in draft." Heal's forgotten-draft rule marked it ready anyway; the half-built PR failed three reviews in a row. Now a forgotten draft whose body says partial (`PARTIAL_DRAFT`) gets one comment on its issue that asks the builder to finish every item, once per head. Other forgotten drafts are still marked ready. Undo: remove the `PARTIAL_DRAFT` branch in `heal_prs`.
+
+## 2026-12-21: simctl app commands wait for a running Xcode test
+A builder took screenshots with `simctl install`, `launch` and `terminate` on the test simulator while a main gate ran its UI tests there. The app under test stopped, four launch tests failed and main turned red with no fault in the code. `mac/xcrun` now makes these commands wait while the Xcode lock is held, and refuses them if the wait ends. Reads and screenshots do not wait. Not covered: a test that starts in the middle of a builder's recording can spoil the recording. That builder records again.
+The `lockf` parent check in `mac/xcodebuild` missed a `lockf` call with no options. Both wrappers now see it.

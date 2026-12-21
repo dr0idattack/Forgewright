@@ -67,6 +67,15 @@ class XcodebuildLockTests(unittest.TestCase):
         self.assertEqual(code, 3, "the run itself must start and give its own exit code")
         self.assertLess(time.time() - t0, 3.5)
 
+    def test_a_parent_lock_command_with_no_options_counts_too(self):
+        script = os.path.join(self.tmp, "script.sh")
+        with open(script, "w") as f:
+            f.write(f'#!/bin/sh\n"{WRAPPER}" 3\n')
+        os.chmod(script, 0o755)
+        code = subprocess.run(["lockf", self.env["XCODE_LOCK_FILE"], script],
+                              env=dict(self.env, XCODE_LOCK_WAIT="3")).returncode
+        self.assertEqual(code, 3)
+
     def test_a_parent_that_only_waits_for_another_lock_does_not_count(self):
         holder = subprocess.Popen(["lockf", self.env["XCODE_LOCK_FILE"], "sleep", "2"])
         time.sleep(0.3)
