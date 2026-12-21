@@ -816,3 +816,6 @@ A lane reviews one PR at a time. A fixed PR waited 33 minutes behind older PRs, 
 
 ## 2026-12-21: A PR on a merged base branch moves to main
 Two PRs were opened on another PR's branch 40 minutes after that PR merged. `merge()` moves only the PRs that are open at that time, so both kept the old base, and a merge would have missed main. Now each pass moves a PR to main when its base branch has a merged PR and no open PR. Undo: remove `retarget_merged_bases`.
+
+## 2026-12-21: A gate that only needs the screen waits for the screen
+One lane's main gate passed every code step, but its app smoke needs an unlocked screen. The factory ran the full gate again each hour of the night (15 to 25 minutes each time) with the same result. Now that commit waits until the screen is unlocked, and the log says so once an hour. A new commit still gets its gate at once, because its code steps are not checked yet. Test: `GateHostFaultTests.test_locked_screen_gate_waits_for_the_screen_on_the_same_commit`.

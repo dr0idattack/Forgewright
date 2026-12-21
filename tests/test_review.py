@@ -3308,8 +3308,41 @@ class GateHostFaultTests(unittest.TestCase):
         popen.assert_not_called()
         self.assertIsNone(st["main_red"])
         self.assertEqual(st["gui_wait_at"], 100)  # the stall mail names the locked screen
-        _, _, popen = self.run_gate(st, now=100 + review.RED_RERUN_AFTER + 1)
+        with mock.patch("review.screen_locked", return_value=False):
+            _, _, popen = self.run_gate(st, now=100 + review.RED_RERUN_AFTER + 1)
         popen.assert_called_once()
+
+    # 2026-12-21 Redgrain 2ea81628: the gate ran all steps again each hour of the night, only to find the screen locked.
+    def test_locked_screen_gate_waits_for_the_screen_on_the_same_commit(self):
+        import review
+        self.LOG = self.LOCKED
+        st = {"main_gate": {"sha": "a" * 40, "started": 0, "status_set": True}, "main_red": None,
+              "main_checked": "a" * 40}
+        later = 100 + review.RED_RERUN_AFTER + 1
+        with mock.patch("review.screen_locked", return_value=True):
+            self.run_gate(st, now=100)
+            _, _, popen = self.run_gate(st, now=later)
+            popen.assert_not_called()
+        self.assertEqual(st["gui_wait_at"], later)  # the stall mail still names the locked screen
+        with mock.patch("review.screen_locked", return_value=False):
+            _, _, popen = self.run_gate(st, now=later + 1)
+        popen.assert_called_once()
+
+    def test_locked_screen_does_not_hold_a_new_commit(self):
+        import review
+        st = {"main_gate": None, "main_red": None, "main_checked": None, "gui_wait_at": 100, "gui_wait_sha": "b" * 40}
+        with mock.patch("review.screen_locked", return_value=True):
+            _, _, popen = self.run_gate(st, now=200)
+        popen.assert_called_once()
+
+    def test_screen_locked_reads_the_login_session(self):
+        import review
+        for out, want in (("<key>CGSSessionScreenIsLocked</key>\n\t<true/>", True),
+                          ("<key>CGSSessionScreenIsLocked</key>\n\t<false/>", False), ("", False)):
+            with mock.patch("review.sh", return_value=mock.Mock(stdout=out)):
+                self.assertEqual(review.screen_locked(), want)
+        with mock.patch("review.sh", side_effect=FileNotFoundError):  # linuxbox has no ioreg: never hold its gate
+            self.assertFalse(review.screen_locked())
 
     # 2026-12-20 Redgrain 5e9ca50d: every step passed, but the Mac was busy, so the benchmark could not judge its time.
     BUSY = ("PASS         2 swift test\nUNVERIFIED   7 benchmark (over budget on a busy machine; log: x)\n"
