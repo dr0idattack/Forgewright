@@ -226,6 +226,8 @@ Use this path only if you want Linear as the tracker. You need steps 1 to 3, and
 - Mail.app for mail.
 - Xcode for Swift projects. `mac/xcodebuild` adds a lock. Link it in front of the real one:
   `ln -s ~/dev/forgewright/mac/xcodebuild ~/.local/bin/xcodebuild`.
+  `mac/swift` lets one long `swift test` run at a time, at low priority. Link it in the same way:
+  `ln -s ~/dev/forgewright/mac/swift ~/.local/bin/swift`.
 - Physical devices: agents never install or run on a real phone. On the Mac, link `mac/xcrun` the same way.
   On a Linux host with the Android SDK, put `linux/` first in PATH, also for non-interactive SSH
   (the top of `~/.bashrc`): `export PATH="$HOME/dev/forgewright/linux:$PATH"`. Its `adb` lets device actions
