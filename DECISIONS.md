@@ -843,3 +843,7 @@ Checks added to `pr_lint`, each from real fails:
 - A bold `**Acceptance:**` line counts as an Acceptance heading. Those cards skipped the checklist.
 - A failed run belongs to the commit named next to it. A PR failed for a report about an old, fixed failure.
 Not built: checks for causes seen on one or two PRs. The new kinds show in a week which check is worth it next.
+
+## 2026-12-21: One long `swift test` at a time on the Mac
+Level-solver tests use 3 to 5 cores for 10 minutes. Two builders ran them together at normal priority, and timing tests in a main gate failed twice for that reason. `mac/swift` (a wrapper beside `mac/xcodebuild`, first in the builders' PATH) lets one long run at a time through, at low priority. A run is long with no `--filter`, or with a filter that names a solver or probe test. A quick filtered run waits 2 minutes at most. A run whose wait ends still runs, so a wait never looks like a failed test. The main gate and the factory's own test runs do not wait.
+Load spikes above 200 have another cause that is not measured yet (the solver runs alone give about 55).

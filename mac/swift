@@ -1,0 +1,57 @@
+#!/usr/bin/python3
+"""One long `swift test` at a time on this Mac, at low priority, across every project, agent and worktree.
+
+Level-solver tests use 3 to 5 cores for 10 minutes. Two builders at once took the time that timing tests in the main
+gate need (2026-12-21: two false red mains and a late TestFlight build).
+Install: ln -s ~/.cyrus/factory/mac/swift ~/.local/bin/swift (before /usr/bin in PATH).
+- A long run (no --filter, or a filter that names a solver or probe test) waits for the lock up to SWIFT_LOCK_WAIT.
+- A quick filtered run waits SWIFT_QUICK_WAIT, then runs at low priority beside the long one.
+- A run whose wait ends still runs: a wait must never look like a failed test.
+- The factory's own runs (SIM_LOCK_PRIORITY, SWIFT_LOCK_HELD) and all other swift commands run at once.
+- Each run stops after SWIFT_MAX_SECONDS, so a hung run frees the lock; exit 124 means it timed out.
+"""
+import fcntl
+import os
+import re
+import sys
+import time
+
+REAL = os.environ.get("REAL_SWIFT", "/usr/bin/swift")
+LOCK = os.environ.get("SWIFT_LOCK_FILE", "/tmp/mac-swift-test.lock")
+
+
+def is_long(args):
+    names = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--filter"]
+    names += [a.split("=", 1)[1] for a in args if a.startswith("--filter=")]
+    return not names or any(re.search(r"solver|probe", n, re.I) for n in names)
+
+
+def main(args):
+    e = os.environ
+    if args[:1] != ["test"] or "list" in args[1:2] or {"--help", "--version", "--list-tests"} & set(args) \
+            or e.get("SWIFT_LOCK_HELD") or e.get("SIM_LOCK_PRIORITY"):
+        os.execv(REAL, [REAL, *args])
+    wait = float(e.get("SWIFT_LOCK_WAIT", 2400) if is_long(args) else e.get("SWIFT_QUICK_WAIT", 120))
+    fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o666)
+    os.set_inheritable(fd, True)  # this process keeps the lock through exec, until it ends
+    end, told = time.time() + wait, False
+    while True:
+        try:
+            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if time.time() >= end:
+                print("swift: the wait ended; this test run starts beside the other one.", file=sys.stderr, flush=True)
+                break
+            if not told:
+                print(f"swift: waiting up to {wait:.0f} s for another `swift test` on this Mac ({LOCK}). "
+                      "Do not start it again.", file=sys.stderr, flush=True)
+                told = True
+            time.sleep(0.2)
+    os.nice(20)
+    e["SWIFT_LOCK_HELD"] = "1"
+    os.execv("/usr/bin/timeout", ["timeout", "-k", "30", e.get("SWIFT_MAX_SECONDS", "3600"), REAL, *args])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
