@@ -100,6 +100,9 @@ BUILDER_PR_RULE += " " + PR_LINT_RULE
 # Linear may escape the text it stores, so the plain mark finds the rules again.
 DISPATCH_MARK = "Factory rules: lessons from earlier failed reviews are in .factory/ISSUE.md"
 DISPATCH_RULES = f"\n\n---\n{DISPATCH_MARK}; follow each one that fits. {PR_LINT_RULE}"
+TITLE_ONLY = ("This issue has only a title: the title is the whole request. Look in the repo docs and git log for earlier "
+              "work like it, choose the most likely meaning, build that, and write your reading of the title in the PR body. "
+              "Do not stop because the description is missing.")
 RELAY_MAX_PER_HOUR = 3  # per PR; stops a relay loop
 
 # Model tiers: "plan" (large/deep models for architectural/design work) vs "exec" (fast/efficient models for implementation)
@@ -3437,6 +3440,11 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
         active += 1
         desc = i["description"] or ""
         label = label_for(i, st)
+        if spec_text(desc) in ("", TITLE_ONLY):  # the builder must choose what the title means: no work for the easy model
+            if not spec_text(desc):
+                desc = f"{desc}\n\n{TITLE_ONLY}".strip()
+            if label and label["difficulty"] == "easy":
+                label = {**label, "difficulty": "medium"}
         agent = route_agent(i["title"], desc, label)
         if agent in SIDE_LANES and not lane_ok(agent, st):  # out of quota: owner routes Antigravity work to Claude
             desc = re.sub(rf"\\?\[(?:agent|builder)={agent}\\?\]\s*|\\?\[model=[^\]\\]*\\?\]\s*", "", desc)
@@ -5485,9 +5493,14 @@ def reroute_codex_out(st, issues, live, open_keys):
         print(f"heal: {i['identifier']} moved off Codex (out of quota) to {('opus (paint)' if to_opus else 'antigravity') if art else 'opencode (local)'}")
 
 
+def spec_text(description):
+    """The issue's own text, without the factory's tags and rules."""
+    return re.sub(r"\\?\[(?:agent|builder|model|tier)=[^\]\\]*\\?\]\s*", "", (description or "").split(DISPATCH_MARK)[0].rstrip().removesuffix("---")).strip()
+
+
 def with_spec(body, description):
     """Add the issue description to a factory comment. A fresh worktree has no .factory/ISSUE.md yet."""
-    spec = re.sub(r"\\?\[(?:agent|builder|model|tier)=[^\]\\]*\\?\]\s*", "", (description or "").split(DISPATCH_MARK)[0].rstrip().removesuffix("---")).strip()
+    spec = spec_text(description)
     if not spec:
         return body
     return body + "\n\n---\nIssue description (also in .factory/ISSUE.md):\n\n" + spec + "\n\n---\n" + PR_LINT_RULE

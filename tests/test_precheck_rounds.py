@@ -36,10 +36,10 @@ class PreCheckRoundsTests(unittest.TestCase):
 
 
 class FirstDispatchRulesTests(unittest.TestCase):
-    def dispatched(self, desc):
+    def dispatched(self, desc, label=None):
         calls = []
         with mock.patch.object(review, "linear", lambda q, v, **k: calls.append(v) or {}), \
-                mock.patch.object(review, "issue_label", lambda i, st: None):
+                mock.patch.object(review, "issue_label", lambda i, st: label):
             issue = {"identifier": "PLA-3", "id": "z", "title": "Android flow", "delegate": None,
                      "description": desc, "state": {"type": "unstarted"}}
             review.dispatch([issue], {})
@@ -49,6 +49,22 @@ class FirstDispatchRulesTests(unittest.TestCase):
         d = self.dispatched("[agent=claude]\n\nMake the run flow work.")
         self.assertIn(review.PR_LINT_RULE, d)
         self.assertIn(".factory/ISSUE.md", d)
+
+    def test_title_only_issue_tells_the_builder_to_choose_a_reading(self):
+        """PLA-1625 had a title and no description: two builders stopped with "Blocked", then the wake said
+        "follow the issue description"."""
+        d = self.dispatched("[agent=claude]")
+        self.assertIn(review.TITLE_ONLY, d)
+        self.assertIn(review.TITLE_ONLY, review.with_spec("Start now.", d))  # a later wake carries it too
+        self.assertEqual(self.dispatched(d).count(review.TITLE_ONLY), 1)
+
+    def test_title_only_issue_never_goes_to_the_easy_model(self):
+        easy = {"kind": "code", "difficulty": "easy", "reason": "r", "source": "haiku"}
+        self.assertIn("[model=sonnet]", self.dispatched("[agent=claude]", easy))
+        self.assertIn("[model=haiku]", self.dispatched("[agent=claude]\n\nFix the typo.", easy))
+
+    def test_issue_with_a_description_gets_no_title_only_note(self):
+        self.assertNotIn(review.TITLE_ONLY, self.dispatched("[agent=claude]\n\nMake the run flow work."))
 
     def test_dispatch_again_adds_the_rules_once(self):
         d = self.dispatched(self.dispatched("[agent=claude]\n\nMake the run flow work."))
