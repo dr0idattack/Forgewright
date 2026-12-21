@@ -5497,6 +5497,14 @@ class TasteOnlyTests(unittest.TestCase):  # owner 2026-11-27: pure taste calls g
         self.assertFalse(_review.taste_only({"verdict": "pass", "findings": []}))
         self.assertFalse(_review.taste_only({"verdict": "fail", "findings": [{"severity": "minor", "text": "x", "taste": True}]}))
 
+    def test_review_prompt_says_the_factory_sends_sounds_to_the_owner(self):
+        # 2026-12-21: two reviews failed a sound PR because the builder had not sent the files; no builder can.
+        import review
+        with mock.patch.object(review, "BACKEND", "linear"):
+            text = " ".join(review.prompt("T-1", "Send the owner each sound.", 5).split())
+        self.assertIn("The builder cannot send files to the owner", text)
+        self.assertIn("a recording the spec asks for", text)
+
     def test_review_prompt_asks_for_taste_flag(self):
         self.assertIn('"taste"', _review.prompt("PLA-1", "desc", 1))
 

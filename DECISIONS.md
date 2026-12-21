@@ -807,3 +807,6 @@ Two builder PRs added lines to a lessons file. It passed the 2,000-character cap
 
 ## 2026-12-21: Listening clips leave the worktree before it is removed
 An issue asked for one recording per theme, for the owner to hear before the merge. The builder made them in `.factory/out/`, which git ignores. The factory then removed the worktree, so the clips were lost and the PR waited for an owner who had only the raw sound files. Now `run_side` posts each `.m4a` from `.factory/out/` on the issue first (Linear only), and names each audio file it could not send. Undo: remove `post_clips`.
+
+## 2026-12-21: Reviews start with the oldest PR, and unsent sounds do not fail one
+A lane runs one review job at a time, and `gh` lists the newest PR first, so newer PRs took each free job and an older ready PR waited. Now the pass reads PRs in `fix_round_order`. The same PR had failed two reviews because "the owner has not received the sounds", which no builder can do. The review prompt now says that the factory posts changed sounds after a pass and holds the PR for the owner; a recording that the issue asks for must still exist. Undo: loop over `prs` again, and remove the "cannot send files" lines in `prompt`.

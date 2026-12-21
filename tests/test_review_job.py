@@ -332,12 +332,10 @@ class PrTreeTests(unittest.TestCase):
 
 
 class PassTests(unittest.TestCase):
-    def test_running_job_does_not_block_merges(self):
-        st = {"review_job": {"pr": 7, "sha": "abc123", "started": time.time(), "pid": 4242, "pid_start": "t0"}}
-        other = dict(PR, number=8, headRefOid="def")
-        merged, reviewed = [], []
-        gh = mock.Mock(stdout=json.dumps([PR, other]), returncode=0)
-        patches = dict(PRIMARY=False, BACKEND="github", SIDE_LANES={},
+    def run_one_pass(self, st, prs, **extra):
+        """One run_pass over prs with every outside call mocked."""
+        gh = mock.Mock(stdout=json.dumps(prs), returncode=0)
+        patches = dict(dict(PRIMARY=False, BACKEND="github", SIDE_LANES={},
                        warn_unknown_settings=mock.Mock(), flush_mail=mock.Mock(), sh=mock.Mock(return_value=gh),
                        file_held_followups=mock.Mock(), factory_issues=mock.Mock(return_value=[]),
                        update_linear_stats=mock.Mock(), write_issue_files=mock.Mock(), refresh_crashes=mock.Mock(),
@@ -346,9 +344,8 @@ class PassTests(unittest.TestCase):
                        handle_owner_comments=mock.Mock(), main_gate=mock.Mock(), read_cyrus_log=mock.Mock(return_value=""),
                        statuses=mock.Mock(return_value=[]), set_status=mock.Mock(), doing=mock.Mock(),
                        pid_start=mock.Mock(return_value="t0"),
-                       review=lambda pr, st: reviewed.append(pr["number"]),
-                       merge_passed_prs=lambda prs, st, issues, live: merged.append([p["number"] for p in prs]),
-                       merge_owner_approved=mock.Mock(), heal=mock.Mock(), check_stall=mock.Mock())
+                       merge_passed_prs=mock.Mock(),
+                       merge_owner_approved=mock.Mock(), heal=mock.Mock(), check_stall=mock.Mock()), **extra)
         with contextlib.ExitStack() as stack:
             stack.enter_context(job_paths())
             stack.enter_context(mock.patch.object(r.subprocess, "Popen", side_effect=AssertionError("second job")))
@@ -356,9 +353,23 @@ class PassTests(unittest.TestCase):
             for name, value in patches.items():
                 stack.enter_context(mock.patch.object(r, name, value))
             r.run_pass(st)
+
+    def test_running_job_does_not_block_merges(self):
+        st = {"review_job": {"pr": 7, "sha": "abc123", "started": time.time(), "pid": 4242, "pid_start": "t0"}}
+        merged, reviewed = [], []
+        self.run_one_pass(st, [PR, dict(PR, number=8, headRefOid="def")],
+                          review=lambda pr, st: reviewed.append(pr["number"]),
+                          merge_passed_prs=lambda prs, st, issues, live: merged.append([p["number"] for p in prs]))
         self.assertEqual(reviewed, [])
         self.assertEqual(merged, [[7, 8]])
         self.assertEqual(st["review_job"]["pr"], 7)
+
+    def test_the_free_job_goes_to_the_oldest_pr(self):
+        # 2026-12-21: gh lists the newest PR first, so newer PRs took each free job and an older one waited.
+        asked = []
+        self.run_one_pass({}, [dict(PR, number=8, headRefOid="def"), PR],
+                          review_or_start=lambda pr, st: asked.append(pr["number"]))
+        self.assertEqual(asked, [7, 8])
 
     def test_merge_step_leaves_the_pr_under_review(self):
         st = {"review_job": {"pr": 7, "sha": "abc123"}}
