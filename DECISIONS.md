@@ -798,3 +798,6 @@ Undo: `FACTORY_INLINE_REVIEW=1` in the environment or `factory.local.env` (read 
 
 ## 2026-12-20: A title-only issue gets a builder that chooses a meaning
 PLA-1625 had a title and no description. The router called it easy, two small-model builders stopped with "Blocked", and the wake between them only said "follow the issue description". Now the first dispatch adds `TITLE_ONLY` (use the title as the request, look for earlier work like it, state the reading in the PR) and never uses the easy model for such an issue. A later wake carries the same text. Undo: remove the `TITLE_ONLY` block in `dispatch`.
+
+## 2026-12-20: Word checks read the issue's own text, not the factory's rules
+Since #79 the first dispatch adds the PR rules to the issue. The rules say "a new sound has an audio file" and "the same creature's other poses". So `sound_guard` failed a wording-only PR for "no audio file", the builder added a sound nobody asked for, and the PR then waited for the owner. The same text made `is_art_issue` true for each dispatched issue, which moved Claude fix work to the art model. `sound_guard`, `keyword_label` and `is_art_issue` now read `spec_text` (the description without tags and rules). Undo: read `description` again in those three functions.

@@ -341,7 +341,7 @@ Title: %s
 
 def keyword_label(title, description):
     """The old keyword rules, in label shape."""
-    text = f"{title} {description}"
+    text = f"{title} {spec_text(description)}"
     if DESIGN_WORDS.search(text) and not BUILD_WORDS.search(text):  # design questions only, not build issues
         kind = "design"
     elif AGY_WORDS.search(text):
@@ -2079,7 +2079,7 @@ NO_SOUND = re.compile(r"\b(no|without|not any)\s+(new\s+)?(sound|sounds|audio|mu
 
 def sound_guard(iss, names, v):
     """A spec asking for a new sound fails when the diff changes no audio file (PLA-286 merged with none)."""
-    text = f"{iss.get('title') or ''} {iss.get('description') or ''}".replace("\\", "")
+    text = f"{iss.get('title') or ''} {spec_text(iss.get('description'))}".replace("\\", "")
     text = NO_SOUND.sub(" ", text)  # "No sound." forbids a sound; it does not ask for one (PR #390)
     text = OUT_OF_SCOPE.sub(" ", text)  # "Out of scope: ... sound" does not ask for one either (PR #440)
     if not ASKS_FOR_SOUND.search(text) or any(AUDIO_FILE.search(n) for n in names):
@@ -2323,7 +2323,7 @@ def screenshot_previews(tree, body):
 
 def is_art_issue(iss):
     """Art issues have art words. (The Terra tag no longer means art: Terra builds all Codex work, 2026-11-29.)"""
-    d = (iss.get("description") or "").replace("\\", "")
+    d = spec_text(iss.get("description")).replace("\\", "")
     return (keyword_label(iss.get("title") or "", d)["kind"] == "art"
             or PAINT_WORDS.search(f"{iss.get('title') or ''} {d}") is not None)
 
