@@ -78,6 +78,23 @@ class FirstDispatchRulesTests(unittest.TestCase):
         d = self.dispatched("[agent=claude]\n\nMake the run flow work.")
         self.assertEqual(review.with_spec("Fix it.", d).count(review.PR_LINT_RULE), 1)
 
+    def test_factory_rules_do_not_ask_for_a_sound(self):
+        """Appfour PR #276 (2026-12-20): a wording issue failed review with "the spec asks for a sound". The match was
+        "a new sound has an audio file" in the factory's own rules, so the builder added a sound nobody wanted."""
+        v = {"verdict": "pass", "findings": []}
+        wording = {"title": "Review the wording", "description": self.dispatched("[agent=claude]\n\nFix the words.")}
+        self.assertEqual(review.sound_guard(wording, ["Sources/Terms.swift"], v)["verdict"], "pass")
+        asked = {"title": "Hit", "description": self.dispatched("[agent=claude]\n\nAdd a new hit sound for a match.")}
+        self.assertEqual(review.sound_guard(asked, ["Sources/Terms.swift"], v)["verdict"], "fail")
+
+    def test_factory_rules_do_not_make_an_art_issue(self):
+        """The rules say "the same creature's other poses": each dispatched issue counted as art and got the art model."""
+        d = self.dispatched("[agent=claude]\n\nFix the save bug.")
+        self.assertFalse(review.is_art_issue({"title": "Fix the save bug", "description": d}))
+        self.assertEqual(review.keyword_label("Fix the save bug", d)["kind"], "code")
+        d = self.dispatched("[agent=claude]\n\nRepaint the hurt pose.")
+        self.assertTrue(review.is_art_issue({"title": "Owl", "description": d}))
+
 
 class NestedBulletTests(unittest.TestCase):
     def test_nested_acceptance_bullets_are_not_items(self):
