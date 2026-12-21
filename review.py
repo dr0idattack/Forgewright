@@ -2911,6 +2911,20 @@ def merge(number, issue_id, note, branch=None, sha=None, gated=False):
     return r.returncode == 0
 
 
+def retarget_merged_bases(prs):
+    """Move a PR to main when its base branch merged already. merge() moves only the PRs that are open at that time."""
+    heads = {p["headRefName"] for p in prs}
+    for p in prs:
+        base = p.get("baseRefName") or "main"
+        if base == "main" or base in heads:
+            continue
+        if json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "merged", "--head", base,
+                         "--json", "number").stdout or "[]"):
+            r = sh("gh", "pr", "edit", str(p["number"]), "--repo", REPO, "--base", "main")
+            print(f"PR #{p['number']}: base {base} merged already, " +
+                  ("moved to main" if r.returncode == 0 else f"but the move to main failed: {r.stderr[-200:]}"))
+
+
 def load_state():
     try:
         st = json.load(open(STATE))
@@ -5133,7 +5147,11 @@ def run_pass(st):
     except Exception as e:  # never block the run on mail
         print(f"held mail flush crashed: {e}", file=sys.stderr)
     prs = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--json",
-                        "number,title,labels,headRefName,headRefOid,isDraft,body,mergeable,commits").stdout or "[]")
+                        "number,title,labels,headRefName,baseRefName,headRefOid,isDraft,body,mergeable,commits").stdout or "[]")
+    try:
+        retarget_merged_bases(prs)
+    except Exception as e:  # tried again on the next pass
+        print(f"stale base: {e}", file=sys.stderr)
     try:
         file_held_followups(st, {p["number"] for p in prs})
     except Exception as e:  # tried again on the next pass
