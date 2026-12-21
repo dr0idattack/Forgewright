@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-21: the PR list of a pass does not ask for commits
+
+**Why:** all lanes of one GitHub account share 5000 GraphQL points per hour, and passes failed with "API rate limit
+already exceeded" in the last minutes before the reset. The open-PR list with `commits` cost 31 points per pass; without
+it, 1. Only the check for a draft that its agent forgot to mark ready used the commits.
+**Change:** the list has no `commits`. `forgotten_draft` in `review.py` reads the head commit's date with one REST call,
+and only for a draft that every other rule lets through. An unknown date still readies nothing.
+**Note:** `gh api rate_limit` can show another counter. Read the real one with
+`gh api graphql -f query='{rateLimit{used resetAt}}'`.
+**Undo:** add `commits` to the list in `review.py` and take the newest `committedDate` in `commit_age`.
+
 ## 2026-12-21: the gap between two reviews is not an idle lane
 
 **Why:** the supervise check saw a busy lane only by a process in a review worktree. It ran seconds after a new review

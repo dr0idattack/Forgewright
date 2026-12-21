@@ -5222,7 +5222,7 @@ def run_pass(st):
     except Exception as e:  # never block the run on mail
         print(f"held mail flush crashed: {e}", file=sys.stderr)
     prs = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--json",
-                        "number,title,labels,headRefName,baseRefName,headRefOid,isDraft,body,mergeable,commits").stdout or "[]")
+                        "number,title,labels,headRefName,baseRefName,headRefOid,isDraft,body,mergeable").stdout or "[]")
     try:
         retarget_merged_bases(prs)
     except Exception as e:  # tried again on the next pass
@@ -5467,11 +5467,19 @@ def ready_due(pr, has_status, commit_age, done, running):
 
 
 def commit_age(pr, now):
-    """Seconds since the newest commit on the PR branch (0 when unknown, so nothing is readied blindly)."""
-    dates = [c["committedDate"] for c in pr.get("commits") or [] if c.get("committedDate")]
-    if not dates:
+    """Seconds since the PR's head commit (0 when unknown, so nothing is readied blindly). One REST call: the commits of
+    every open PR in the pass's PR list cost 31 GraphQL points per pass, and without them the list costs 1."""
+    date = sh("gh", "api", f"repos/{REPO}/commits/{pr['headRefOid']}", "--jq", ".commit.committer.date").stdout.strip()
+    try:
+        return now - calendar.timegm(time.strptime(date, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
         return 0
-    return now - calendar.timegm(time.strptime(max(dates), "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def forgotten_draft(pr, has_status, done, running, now):
+    """ready_due, but the head commit's age is read only for a draft that every other rule lets through."""
+    return (ready_due(pr, has_status, float("inf"), done, running)
+            and ready_due(pr, has_status, commit_age(pr, now), done, running))
 
 
 def to_claude(desc):
@@ -5972,7 +5980,7 @@ def heal_prs(st, prs, issues, live, now):
         if in_review(st, pr):  # the review job may still run the arbiter on it
             continue
         ps = statuses(pr["headRefOid"])
-        if ready_due(pr, bool(ps), commit_age(pr, now), st.setdefault("readied", []), session_running(live, key or "")):
+        if forgotten_draft(pr, bool(ps), st.setdefault("readied", []), session_running(live, key or ""), now):
             st["readied"].append(pr["headRefOid"])
             sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
             print(f"heal: marked draft PR #{pr['number']} ready")
