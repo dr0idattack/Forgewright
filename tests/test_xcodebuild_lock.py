@@ -55,6 +55,26 @@ class XcodebuildLockTests(unittest.TestCase):
         self.assertLess(time.time() - t0, 3, "a call inside a locked job must not wait")
         holder.kill()
 
+    def test_a_call_under_a_command_that_holds_the_lock_does_not_wait(self):
+        """`lockf mac-xcode.lock script` sets no XCODE_LOCK_HELD: the wrapper inside waited for its own parent."""
+        script = os.path.join(self.tmp, "script.sh")
+        with open(script, "w") as f:
+            f.write(f'#!/bin/sh\n"{WRAPPER}" 3\n')
+        os.chmod(script, 0o755)
+        t0 = time.time()
+        code = subprocess.run(["lockf", "-t", "5", self.env["XCODE_LOCK_FILE"], "env", "A=1", script],
+                              env=dict(self.env, XCODE_LOCK_WAIT="4")).returncode
+        self.assertEqual(code, 3, "the run itself must start and give its own exit code")
+        self.assertLess(time.time() - t0, 3.5)
+
+    def test_a_parent_that_only_waits_for_another_lock_does_not_count(self):
+        holder = subprocess.Popen(["lockf", self.env["XCODE_LOCK_FILE"], "sleep", "2"])
+        time.sleep(0.3)
+        t0 = time.time()
+        subprocess.run(["lockf", os.path.join(self.tmp, "other-lock"), WRAPPER, "0"], env=self.env)
+        self.assertGreater(time.time() - t0, 2, "it must still wait for the Xcode lock")
+        holder.wait()
+
 
 if __name__ == "__main__":
     unittest.main()
