@@ -1,5 +1,6 @@
 import os
 import struct
+import tempfile
 import unittest
 import zlib
 from unittest import mock
@@ -338,6 +339,20 @@ class StraySidecarTests(unittest.TestCase):
         out = pr_lint.lint(None, SHA, ["old.gd.uid", "new.png.import"], diff, "MERGEABLE")
         self.assertFalse(any("old.gd.uid" in f for f in out))
         self.assertTrue(any("new.png.import" in f for f in out))
+
+    def test_lessons_file_over_the_cap_is_flagged(self):
+        """Two builder PRs pushed a lessons file over the cap, so builders lost lessons without a word (2026-12-20)."""
+        def found(builder, names=("docs/lessons.md",)):
+            with tempfile.TemporaryDirectory() as root:
+                os.makedirs(os.path.join(root, "docs"))
+                with open(os.path.join(root, "docs", "lessons.md"), "w") as fh:
+                    fh.write("# Lessons\n\n## For planners\n\n- p\n\n## For builders\n\n" + builder
+                             + "\n\n## For reviewers\n\n" + "r" * 5000)
+                return pr_lint.lessons_findings(names, root)
+        self.assertEqual(found("- short"), [])
+        self.assertIn("docs/lessons.md", found("b" * 2000)[0])
+        self.assertEqual(found("b" * 2000, ("docs/other.md",)), [])
+        self.assertEqual(pr_lint.lessons_findings(["docs/lessons.md"], "/nonexistent"), [])  # the PR deletes the file
 
     def test_sidecar_without_its_source_flagged(self):
         out = pr_lint.lint(None, SHA, ["data/m.tres", "scripts/core/scale_test.gd.uid",

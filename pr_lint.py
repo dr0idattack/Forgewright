@@ -162,6 +162,25 @@ def has_android_gate(root="."):
     return os.path.isfile(os.path.join(root, "scripts", "android-gate.sh"))
 
 
+LESSONS_MAX = 2000  # the planner and builder sections together; review.project_lessons drops lines over this
+
+
+def lessons_findings(names, root="."):
+    """A changed lessons.md whose planner and builder sections pass the cap: agents would lose lessons (2026-12-20)."""
+    out = []
+    for n in names:
+        p = os.path.join(root, n)
+        if os.path.basename(n) != "lessons.md" or not os.path.isfile(p):
+            continue
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            parts = re.split(r"(?m)^## ", fh.read())[1:]
+        size = len("\n".join("## " + x.strip() for x in parts if re.search("planner|builder", x.split("\n", 1)[0], re.I)))
+        if size > LESSONS_MAX:
+            out.append(f"{n}: the planner and builder sections have {size} characters, over the {LESSONS_MAX} cap, so agents "
+                       "lose lessons. Merge or shorten lines.")
+    return out
+
+
 SPEC_ACCEPTANCE = re.compile(r"^#+\s*(?:Acceptance|Wanted)\b[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
 CHECKLIST = re.compile(r"^#+\s*Acceptance checklist[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
 BULLET = re.compile(r"^[*-]\s+\S", re.M)  # top-level only: a nested bullet is detail, not an item
@@ -291,6 +310,7 @@ def main(argv=None):
         with open(os.path.join(".factory", "ISSUE.md"), encoding="utf-8", errors="replace") as fh:
             spec = fh.read()
     findings = lint(body, sha, files, diff, mergeable, images, sources, strict_swift_gate(), has_android_gate(), spec)
+    findings += lessons_findings(files)
     import scanners  # the same free scanners the review runs, so the builder fixes their findings first (2026-12-15)
     found = scanners.scan(".", [f for f in files if os.path.isfile(f)], diff)
     findings += found["block"]
