@@ -106,6 +106,39 @@ def retro_lane(repos, lessons, seen, now):
     return None
 
 
+IDLE_WINDOW = 2 * RETRO_EVERY  # wider than the retro gap, so a late retro misses no work
+HOUSEKEEPING = re.compile(r"refreshed Linear token|linear step: |ALARM |heal: killed older duplicate session |"
+                          r"heal: \S+ is parked or closed, killed |$")  # says nothing about this lane's own work
+
+
+def lane_idle(lines, prs, now):
+    """True when the lane did nothing a retro can learn from: no PR touched (prs: count, None = check failed) and only
+    housekeeping lines in its review log. A line this does not know counts as work. Log stamps have no year."""
+    if prs != 0:
+        return False
+    year = time.localtime(now).tm_year
+    for line in lines:
+        m = re.match(r"(\d\d-\d\d \d\d:\d\d:\d\d) (.*)", line)
+        if not m or HOUSEKEEPING.match(m.group(2)):
+            continue
+        age = min((now - time.mktime(time.strptime(f"{y}-{m.group(1)}", "%Y-%m-%d %H:%M:%S"))
+                   for y in (year, year - 1) if m.group(1)[:5] != "02-29" or calendar.isleap(y)), key=abs, default=0)
+        if age < IDLE_WINDOW:
+            return False
+    return True
+
+
+def touched_prs(repo, now):
+    """How many PRs (any state) changed or got a comment in IDLE_WINDOW; None when gh fails."""
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - IDLE_WINDOW))
+    try:
+        r = subprocess.run(["gh", "pr", "list", "--repo", f"{OWNER}/{repo}", "--state", "all", "--search",
+                            f"updated:>={since}", "--json", "number"], capture_output=True, text=True, timeout=60)
+        return len(json.loads(r.stdout)) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
 def retro_prompt(repo, state_file, lessons, trend, scores):
     log = state_file.replace("state", "review", 1).replace(".json", ".log")
     return RETRO.format(repo=repo, owner=OWNER, lessons=lessons, log=log, trend=trend, scores=scores)
@@ -376,6 +409,15 @@ def run_retro(repo, now):
     sys.path.insert(0, os.path.join(HERE, "github"))
     import ghstatus
     state_file = REPOS[repo]
+    try:
+        with open(os.path.join(HERE, state_file.replace("state", "review", 1).replace(".json", ".log"))) as f:
+            idle = lane_idle(f.read().splitlines(), touched_prs(repo, now), now)
+    except OSError:
+        idle = False
+    if idle:
+        with open(LOG, "a") as log:
+            log.write(f"{time.strftime('%m-%d %H:%M')} daily retro skipped: {repo} had no work in 2 days\n")
+        return
     try:
         st = json.load(open(os.path.join(HERE, state_file)))
     except (OSError, ValueError):

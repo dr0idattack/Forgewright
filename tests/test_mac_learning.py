@@ -1,4 +1,8 @@
 """The Mac (Linear) lanes learn too: the reviewer reads the lessons, and supervise.py runs a daily retro per lane."""
+import os
+import sys
+import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -44,6 +48,63 @@ class MacRetro(unittest.TestCase):
         r = subprocess.run([sys.executable, "-c", "import sys; sys.path[:0]=['mac']; import supervise; print(supervise.PROMPT)"],
                            cwd=root, capture_output=True, text=True, env={**os.environ, "FACTORY_BOT_LOGIN": "shopbot"})
         self.assertIn("@shopbot [agent=claude]", r.stdout, r.stderr[-300:])
+
+
+class IdleLaneRetro(unittest.TestCase):
+    """A lane with no work since the last retros has nothing to teach: skip the claude run, and say so in the log."""
+    NOW = time.mktime(time.strptime("2026-12-21 10:00:00", "%Y-%m-%d %H:%M:%S"))
+
+    def test_only_housekeeping_lines_is_idle(self):
+        lines = ["12-15 15:58:55 dispatched PLA-1 to codex (m)",
+                 "12-20 20:36:59 refreshed Linear token",
+                 "12-20 08:41:18 ALARM App factory: disk almost full",
+                 "12-20 09:00:00 linear step: <urlopen error [Errno 65] No route to host>",
+                 "12-21 09:03:03 heal: killed older duplicate session 99",
+                 "12-20 09:57:28 heal: PLA-2 is parked or closed, killed its session 5"]
+        self.assertTrue(supervise.lane_idle(lines, 0, self.NOW))
+
+    def test_any_other_recent_line_is_work(self):
+        for text in ("main is red at abc", "review PR #3 (PLA-1): fail by claude", "heal: PLA-1 ended with no PR",
+                     "dispatched PLA-1 to codex (m)", "a line nobody knows yet"):
+            self.assertFalse(supervise.lane_idle(["12-20 11:00:00 " + text], 0, self.NOW), text)
+
+    def test_year_change_keeps_yesterdays_work(self):
+        now = time.mktime(time.strptime("2027-01-01 08:00:00", "%Y-%m-%d %H:%M:%S"))
+        self.assertFalse(supervise.lane_idle(["12-31 20:00:00 main is red at abc"], 0, now))
+
+    def test_a_touched_pr_or_a_failed_check_is_not_idle(self):
+        self.assertFalse(supervise.lane_idle([], 1, self.NOW))
+        self.assertFalse(supervise.lane_idle([], None, self.NOW))
+
+    def test_failed_gh_is_unknown_not_zero(self):
+        with mock.patch.object(supervise.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")):
+            self.assertIsNone(supervise.touched_prs("app", self.NOW))
+        with mock.patch.object(supervise.subprocess, "run", return_value=mock.Mock(returncode=0, stdout='[{"number": 3}]')):
+            self.assertEqual(supervise.touched_prs("app", self.NOW), 1)
+
+    def run_lane(self, line):
+        root = tempfile.mkdtemp()
+        with open(os.path.join(root, "review-app.log"), "w") as f:
+            f.write(line + "\n")
+        log = os.path.join(root, "supervise.log")
+        with mock.patch.object(supervise, "HERE", root), mock.patch.object(supervise, "LOG", log), \
+                mock.patch.object(supervise, "REPOS", {"app": "state-app.json"}), \
+                mock.patch.object(supervise, "touched_prs", return_value=0), \
+                mock.patch.object(supervise.head, "command", return_value=(["true"], "")), \
+                mock.patch.object(supervise.subprocess, "run", return_value=mock.Mock(stdout="ok", stderr="")) as run, \
+                mock.patch.dict(sys.modules, {"ghstatus": mock.MagicMock()}):
+            supervise.run_retro("app", self.NOW)
+        return run.called, open(log).read()
+
+    def test_idle_lane_starts_no_claude_and_logs_it(self):
+        called, log = self.run_lane("12-20 20:36:59 refreshed Linear token")
+        self.assertFalse(called)
+        self.assertIn("daily retro skipped: app", log)
+
+    def test_busy_lane_still_gets_its_retro(self):
+        called, log = self.run_lane("12-21 08:00:00 main is red at abc")
+        self.assertTrue(called)
+        self.assertIn("daily retro: app", log)
 
 
 class BuilderLessonsInIssueFile(unittest.TestCase):
