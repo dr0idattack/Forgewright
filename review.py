@@ -6181,6 +6181,15 @@ def gui_wait(log_text):
     return "no GUI session" in log_text and not re.search(r"^FAIL[:\s]", log_text, re.M)
 
 
+def screen_locked():
+    """The Mac's screen is locked now, so an app smoke cannot run. False where ioreg does not exist (linuxbox)."""
+    try:
+        out = sh("ioreg", "-n", "Root", "-d1", "-a").stdout or ""
+    except OSError:
+        return False
+    return bool(re.search(r"<key>CGSSessionScreenIsLocked</key>\s*<true/>", out))
+
+
 def bench_wait(log_text):
     """The benchmark was over budget on a busy machine, and no step failed: the result says nothing about the code."""
     return "over budget on a busy machine" in log_text and not re.search(r"^FAIL[:\s]", log_text, re.M)
@@ -6317,7 +6326,7 @@ def main_gate(st, issues, now=None):
         print(f"main gate on {gate['sha'][:9]}: {why}; no issue, it runs again in an hour")
         st["main_gate"], st["main_checked"], st["host_fault_at"] = None, None, now
         if screen:
-            st["gui_wait_at"] = now
+            st["gui_wait_at"], st["gui_wait_sha"] = now, gate["sha"]
         red = st.get("main_red")
         if red and not red.get("smoke" if screen else "bench"):  # every code step passed, so a code red is over; merges go on
             close_issue(red["issue"], f"Every code step passed at {gate['sha'][:9]}; only this is open: {why}. Closing.")
@@ -6387,6 +6396,11 @@ def main_gate(st, issues, now=None):
         return
     if st.get("host_fault_at") and now - st["host_fault_at"] < RED_RERUN_AFTER:
         return  # the host toolchain was broken: a gate now fails the same way
+    if st.get("gui_wait_sha") == sha and screen_locked():  # every code step passed on this commit; only the screen is left
+        if now - st.get("gui_wait_at", 0) >= RED_RERUN_AFTER:  # say so once an hour
+            print(f"main gate on {sha[:9]} waits: the screen is locked, and only the app smoke is left")
+            st["gui_wait_at"] = now
+        return
     load = os.getloadavg()[1]
     if load > GATE_MAX_LOAD:  # timing tests fail on an overloaded host: a false red pauses merges and starts a fix
         print(f"main gate on {sha[:9]} waits: 5-minute load {load:.0f} is above {GATE_MAX_LOAD}")
