@@ -255,25 +255,68 @@ class ScoreMath(unittest.TestCase):
 class FailKinds(unittest.TestCase):
     """Fixed and broken kinds of failure per lessons version (the AutoSaddler reflection step, made cheap)."""
 
-    def test_precheck_kinds_distinguish_findings(self):
+    def kinds(self, reviewer, *texts):
         r = load_review("demogame")
-        v = r.lint_verdict(["No Acceptance checklist in PR body",
-                            "Targeted test `pytest` fails at abc (exit 1)",
-                            "Acceptance check failed", "Unexpected problem"])
-        self.assertEqual(r.fail_kinds(v, "pre-check"), ["other", "paperwork", "tests"])
+        return r.fail_kinds({"verdict": "fail", "findings": [{"severity": "blocker", "text": t} for t in texts]}, reviewer)
+
+    def test_precheck_kinds_name_the_check(self):
+        """Real pre-check lines: each kind names what to fix, so the counts show which check costs the most rounds."""
+        for text, kind in (
+                ("Targeted test `swift test --filter X` fails at abc1234 (exit 1), run by the factory", "test-fails"),
+                ("A test fails at the head: 3 failures", "test-fails"),
+                ("Acceptance check `pytest` fails here but passes on main", "test-fails"),
+                ("No head SHA in PR body. Write the test result as `swift test`", "stale-result"),
+                ("Stale PR body: no SHA matches head 59062dd3.", "stale-result"),
+                ("PR body says 'pending'. Replace it with the real result.", "stale-result"),
+                ("No test result in PR body. Run the targeted tests", "stale-result"),
+                ("New test in class FooTests, but the PR body names no run of FooTests.", "stale-result"),
+                ("No Acceptance checklist in PR body. Add it", "checklist"),
+                ("Acceptance checklist item 3 has no evidence.", "checklist"),
+                ("The issue asks for something on a screen, but the diff changes no screen file", "missing-part"),
+                ("Scratch file in diff: .factory/ISSUE.md.", "scratch-file"),
+                ("Unexpected problem", "other")):
+            self.assertEqual(self.kinds("pre-check", text), [kind], text)
+
+    def test_review_kinds_name_the_cause_before_the_area(self):
+        """Real review findings (2026-12): the cause comes first, so a missing screen is not counted as "ui"."""
+        for text, kind in (
+                ("The PR says recordings were not captured. The issue requires recordings for owner listening", "owner-step"),
+                ("Results announce the open B-side: No results-screen code changed in diff.", "missing-part"),
+                ("The spec asks for a sound, but the diff changes no audio file", "missing-part"),
+                ("The five new smoke checks have never been executed", "no-evidence"),
+                ("PR reports fast gate on 8a31e2b, before the final merge commit", "no-evidence"),
+                ("The regression test stops after levelStartSong, so it would still pass if the song restarted", "weak-test"),
+                ("No test covers the new parser", "weak-test"),
+                ("The east-facing sprite has a tube across its back", "art"),
+                ("Setting volume to zero makes the cue silent", "sound"),
+                ("The button overlaps the title", "ui"),
+                ("The 1-star score of level 13 is negative", "balance"),
+                ("Adding a non-optional key breaks every existing save", "other")):
+            self.assertEqual(self.kinds("codex", text), [kind], text)
 
     def test_kinds_come_from_the_findings(self):
         r = load_review("demogame")
         v = {"verdict": "fail", "findings": [
             {"severity": "blocker", "text": "No test covers the new parser"},
-            {"severity": "major", "file": "ui/Menu.swift", "text": "The button overlaps the title in the screenshot"},
+            {"severity": "major", "file": "ui/Menu.swift", "text": "The button overlaps the title"},
             {"severity": "minor", "text": "Docs typo"}]}  # minor findings do not count
-        self.assertEqual(r.fail_kinds(v, "codex"), ["tests", "ui"])
-        self.assertEqual(r.fail_kinds({"verdict": "fail", "findings": [{"severity": "blocker", "text": "x"}]}, "pre-check"),
-                         ["other"])
-        self.assertEqual(r.fail_kinds({"verdict": "fail", "findings": [{"severity": "blocker", "text": "odd"}]}, "codex"),
-                         ["other"])
+        self.assertEqual(r.fail_kinds(v, "codex"), ["ui", "weak-test"])
         self.assertEqual(r.fail_kinds({"verdict": "pass", "findings": []}, "codex"), [])
+
+    def test_unmet_criteria_count_too(self):
+        """Many reviews name the fault only in an unmet criterion; those rows were all "other"."""
+        r = load_review("demogame")
+        v = {"verdict": "fail", "findings": [], "criteria": [
+            {"met": True, "text": "Saves stars", "evidence": "No test covers it"},
+            {"met": False, "text": "Flip the record on the map", "evidence": "No map code changed in the diff"}]}
+        self.assertEqual(r.fail_kinds(v, "codex"), ["missing-part"])
+
+    def test_rows_with_the_old_kind_names_are_not_compared(self):
+        """The kinds got new names on 2026-12-21: comparing old rows with new ones would blame a lessons change."""
+        t = ghstatus.KINDS_SINCE
+        old = self.rows("a", t - 9 * DAY, [["tests"]] * 5)
+        new = self.rows("b", t + DAY, [["weak-test"]] * 5)
+        self.assertEqual(ghstatus.kind_changes(old + new), {"broken": [], "fixed": []})
 
     def test_record_keeps_the_kinds(self):
         r = load_review("demogame")

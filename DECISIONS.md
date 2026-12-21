@@ -835,3 +835,11 @@ Two PRs were opened on another PR's branch 40 minutes after that PR merged. `mer
 
 ## 2026-12-21: A gate that only needs the screen waits for the screen
 One lane's main gate passed every code step, but its app smoke needs an unlocked screen. The factory ran the full gate again each hour of the night (15 to 25 minutes each time) with the same result. Now that commit waits until the screen is unlocked, and the log says so once an hour. A new commit still gets its gate at once, because its code steps are not checked yet. Test: `GateHostFaultTests.test_locked_screen_gate_waits_for_the_screen_on_the_same_commit`.
+
+## 2026-12-21: A failure kind names the cause, and three checks replace a review round
+The old kinds ("tests", "ui", "other") named the area of a fail, not what to fix. In a week of failed reviews the largest groups were claims with no proof, tests that prove too little, and parts that were not built. `fail_kinds` now names the cause first and also reads unmet criteria. `KINDS_SINCE` stops a comparison of old and new names.
+Checks added to `pr_lint`, each from real fails:
+- A card that wants something on a screen and asks for screenshots needs a changed screen file. Two PRs had only the data layer and failed five LLM reviews. Replayed on 139 merged PRs: no false finding. `No screen change: <reason>` in the PR body is the way out.
+- A bold `**Acceptance:**` line counts as an Acceptance heading. Those cards skipped the checklist.
+- A failed run belongs to the commit named next to it. A PR failed for a report about an old, fixed failure.
+Not built: checks for causes seen on one or two PRs. The new kinds show in a week which check is worth it next.

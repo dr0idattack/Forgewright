@@ -93,6 +93,14 @@ def body_findings(body, head_sha, docs_only=False, site_only=False):
         out.append(f"Stale PR body: no SHA matches head {head_sha[:8]}. Update the checks to the current head.")
     for line in body.splitlines():  # a merged PR with "at <head>: failed, 1 failure" broke main
         if FAILED_RUN.search(line) and any(head_sha.lower().startswith(s) for s in SHA.findall(line.lower())):
+            # The failure belongs to the commit right after it ("3 failures at abc1234"), else to the last one before it,
+            # else to the first one after it: a report may tell of an old failure and name the head later in the line.
+            hit = FAILED_RUN.search(line)
+            close = re.match(rf"[^.;]{{0,12}}\b(?:at|on)\s+`?({SHA.pattern})", line[hit.end():], re.I)
+            named = [(m.start(), m.group(0)) for m in SHA.finditer(line)]
+            sha = close.group(1) if close else ([s for n, s in named if n < hit.start()][-1:] or [named[0][1]])[0]
+            if not head_sha.lower().startswith(sha.lower()):
+                continue
             out.append(f"A test fails at the head: {line.strip()[:120]}. Fix it; a failing test turns main red.")
             break
     tested = GATE.search(body) or (site_only and "python3 scripts/test_site.py" in body)
@@ -181,7 +189,8 @@ def lessons_findings(names, root="."):
     return out
 
 
-SPEC_ACCEPTANCE = re.compile(r"^#+\s*(?:Acceptance|Wanted)\b[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
+# "## Acceptance" or a bold "**Acceptance:**" line (supervisor cards); the section ends at the next heading of either kind.
+SPEC_ACCEPTANCE = re.compile(r"^(?:#+\s*|\*\*)(?:Acceptance|Wanted)\b[^\n]*\n(.*?)(?=^#+\s|^\*\*[^*\n]+\*\*|\Z)", re.S | re.M | re.I)
 CHECKLIST = re.compile(r"^#+\s*Acceptance checklist[^\n]*\n(.*?)(?=^#+\s|\Z)", re.S | re.M | re.I)
 BULLET = re.compile(r"^[*-]\s+\S", re.M)  # top-level only: a nested bullet is detail, not an item
 CHECK_ITEM = re.compile(r"^\s*[*-]\s*\[([ xX])\]\s*(.*)$", re.M)
@@ -230,6 +239,37 @@ def acceptance_findings(spec, body):
     return out
 
 
+# A card that wants something on a screen and asks for a screenshot of it needs a changed screen file (2026-12-21: two
+# PRs changed only the data layer and failed five LLM reviews). Replayed on 139 merged PRs: no false finding.
+SCREEN_PLACE = (r"(?:results? screen|title screen|play screen|level screen|settings(?: screen)?|on the map|map path|sidebar"
+                r"|hud|button|overlay|panel)")
+SCREEN_VERB = r"(?:shows?|says?|displays?|opens?|appears?|sits?|flips?|draws?|adds?|taps?|tapping|plays?)"
+ASKS_FOR_SCREEN = re.compile(rf"\b{SCREEN_VERB}\b[^.;\n]{{0,90}}\b{SCREEN_PLACE}s?\b"
+                             rf"|\b{SCREEN_PLACE}s?\b[^.;\n]{{0,70}}\b{SCREEN_VERB}\b", re.I)
+SCREENSHOT = re.compile(r"\bscreen ?shots?\b", re.I)
+NOT_ASKED = re.compile(r"\b(?:no|not|without|never|unchanged|out of scope|don't|keep|already|now|today|currently|bug|find)\b", re.I)
+SCREEN_FILE = re.compile(r"(?:^|/)(?:screens?|views?|app|play|ui|hud|scenes?|components?|pages?|game|battlefield|skirmish)/[^/]+"
+                         r"\.(?:swift|kt|gd|tscn|tsx|jsx|vue|svelte|css|html)$"
+                         r"|(?:view|screen|scene|panel|hud|sidebar|card|button)\w*\.(?:swift|kt|gd|tscn|tsx|jsx)$", re.I)
+TEST_FILE = re.compile(r"(?:^|/)(?:\w*tests?|specs?)/|tests?\.\w+$", re.I)
+NO_SCREEN_CHANGE = re.compile(r"\bno screen changes?:\s*\w", re.I)
+FACTORY_TEXT = re.compile(r"^(?:## (?:For (?:builders|planners|reviewers)|Comments)|Lessons from |Factory rules: )", re.M)  # added to .factory/ISSUE.md
+
+
+def screen_findings(spec, body, changed_files):
+    if not changed_files or all(f.lower().endswith(".md") for f in changed_files) or NO_SCREEN_CHANGE.search(body or ""):
+        return []
+    if any(SCREEN_FILE.search(f) and not TEST_FILE.search(f) for f in changed_files):
+        return []
+    lines = [x.strip(" *-") for x in re.split(r"(?<=[.;])\s+|\n", FACTORY_TEXT.split(spec or "")[0])]
+    lines = [x for x in lines if not NOT_ASKED.search(x)]
+    asked = [x for x in lines if ASKS_FOR_SCREEN.search(x)]
+    if not asked or not any(SCREENSHOT.search(x) for x in lines):
+        return []
+    return [f"The issue asks for something on a screen (\"{asked[0][:140]}\"), but the diff changes no screen file. Build that "
+            "part too. If the screen needs no change, write `No screen change: <reason>` in the PR body."]
+
+
 def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, sources=None, strict_swift=False,
          android_gate=False, spec=None):
     """Short finding strings. body None means no PR yet: body checks are skipped."""
@@ -237,7 +277,7 @@ def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, 
     site_only = bool(changed_files) and all(f.startswith("site/") or f == "scripts/test_site.py" for f in changed_files)
     out = [] if body is None else body_findings(body, head_sha, docs_only, site_only)
     if body is not None and spec:
-        out += acceptance_findings(spec, body)
+        out += acceptance_findings(spec, body) + screen_findings(spec, body, changed_files)
     for f in changed_files:
         if SCRATCH.search(f) or (XCODEPROJ.search(f) and not f.startswith(TRACKED_XCODEPROJ)) \
                 or (CONTACT.search(f) and not EVIDENCE.search(f)):
