@@ -353,6 +353,59 @@ class AgyFixTests(unittest.TestCase):
                 self.assertIs(state[review.SIDE_LANES["antigravity"]["job"]], job)
                 self.assertFalse(any(args[:3] == ("git", "worktree", "remove") for args in calls))
 
+    def run_finished_job(self, tree, action="create", upload=None):
+        """Finish one Antigravity job that has commits; returns (comments, worktree removals)."""
+        import review
+        job = {"tree": tree, "key": "T-1", "issue": "id", "pid": 123, "log": "/missing", "branch": "b"}
+        comments, removed = [], []
+
+        def fake(*args, **kwargs):
+            if args[:3] == ("git", "worktree", "remove"):
+                removed.append(len(comments))
+            return mock.Mock(stdout="1\n" if args[:2] == ("git", "rev-list") else "", stderr="", returncode=0)
+
+        with mock.patch.object(review, "BACKEND", "linear"), mock.patch.object(review, "sh", side_effect=fake), \
+             mock.patch.object(review.subprocess, "run", return_value=mock.Mock(returncode=1)), \
+             mock.patch.object(review, "commit_leftovers", return_value=False), \
+             mock.patch.object(review, "open_pr_for", return_value=None), \
+             mock.patch.object(review, "agy_finish_action", return_value=action), \
+             mock.patch.object(review, "push_branch", return_value=True), \
+             mock.patch.object(review, "issue", return_value={"title": "T", "description": ""}), \
+             mock.patch.object(review, "agy_pr_text", return_value=("t", "b")), \
+             mock.patch.object(review, "pr_checks", return_value=""), \
+             mock.patch.object(review, "set_state"), \
+             mock.patch.object(review, "upload", side_effect=upload or (lambda p: "https://up/" + os.path.basename(p))), \
+             mock.patch.object(review, "comment", side_effect=lambda i, b: comments.append(b)):
+            review.run_side("antigravity", [], {review.SIDE_LANES["antigravity"]["job"]: job}, [])
+        return comments, removed
+
+    def clip_tree(self, tmp):
+        out = os.path.join(tmp, ".factory", "out")
+        os.makedirs(out)
+        for name in ("era-one.m4a", "era-two.m4a", "raw.wav"):
+            open(os.path.join(out, name), "w").close()
+        return tmp
+
+    def test_listening_clips_are_posted_before_the_worktree_goes(self):
+        # 2026-12-21: a builder rendered the clips the issue asked for; the worktree was removed and they were lost.
+        with tempfile.TemporaryDirectory() as tmp:
+            comments, removed = self.run_finished_job(self.clip_tree(tmp))
+        self.assertIn("[era-one.m4a](https://up/era-one.m4a)", comments[-1])
+        self.assertIn("[era-two.m4a](https://up/era-two.m4a)", comments[-1])
+        self.assertIn("Not sent: raw.wav", comments[-1])
+        self.assertEqual(removed, [len(comments)])
+
+    def test_failed_clip_upload_is_told_and_the_job_still_ends(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            comments, removed = self.run_finished_job(self.clip_tree(tmp), upload=OSError("down"))
+        self.assertIn("Not sent: era-one.m4a, era-two.m4a, raw.wav", comments[-1])
+        self.assertEqual(len(removed), 1)
+
+    def test_no_clip_comment_without_clips_or_for_dropped_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse([c for c in self.run_finished_job(tmp)[0] if "Listening clips" in c])
+            self.assertFalse([c for c in self.run_finished_job(self.clip_tree(tmp), "drop")[0] if "Listening clips" in c])
+
     def test_clean_agy_tree_commits_nothing(self):
         import review
         with mock.patch.object(review, "sh", return_value=mock.Mock(stdout="", stderr="", returncode=0)) as sh:

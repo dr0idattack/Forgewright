@@ -804,3 +804,6 @@ Since #79 the first dispatch adds the PR rules to the issue. The rules say "a ne
 
 ## 2026-12-20: A PR cannot push the lessons file over its size cap
 Two builder PRs added lines to a lessons file. It passed the 2,000-character cap, so builders lost lessons for most of a day. Only the log said so. Now `pr_lint` (and so the pre-check) fails a PR that leaves the planner and builder sections together over the cap. Undo: remove `lessons_findings`.
+
+## 2026-12-21: Listening clips leave the worktree before it is removed
+An issue asked for one recording per theme, for the owner to hear before the merge. The builder made them in `.factory/out/`, which git ignores. The factory then removed the worktree, so the clips were lost and the PR waited for an owner who had only the raw sound files. Now `run_side` posts each `.m4a` from `.factory/out/` on the issue first (Linear only), and names each audio file it could not send. Undo: remove `post_clips`.

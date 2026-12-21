@@ -3984,6 +3984,8 @@ def run_side(lane, issues, st, prs):
         else:
             comment(iid, f"{NAME} made no commit. @{OWNER} please check.\n\n```\n{log}\n```")
             set_state(iid, "fx:needs-owner")
+        if action and action != "drop" and BACKEND != "github":
+            post_clips(iid, tree)
         sh("git", "worktree", "remove", "--force", tree, cwd=SOURCE)
         st[J] = None
         if BACKEND != "github":
@@ -6026,6 +6028,23 @@ def upload(path):
     headers.update({h["key"]: h["value"] for h in up["headers"]})
     urllib.request.urlopen(urllib.request.Request(up["uploadUrl"], data=data, headers=headers, method="PUT"), timeout=120)
     return up["assetUrl"]
+
+
+def post_clips(iid, tree):
+    """Post the m4a clips a builder left in .factory/out: git ignores that folder and the worktree goes next."""
+    links, unsent = [], []
+    for path in audio_files(sorted(glob.glob(os.path.join(tree, ".factory", "out", "*")))):
+        name = os.path.basename(path)
+        try:
+            if not name.lower().endswith(".m4a"):  # upload() sends m4a only
+                raise ValueError("not an m4a file")
+            links.append(f"[{name}]({upload(path)})")
+        except Exception as e:
+            print(f"clip {name} not sent: {e}", file=sys.stderr)
+            unsent.append(name)
+    if links or unsent:
+        comment(iid, "Listening clips from the builder: " + (" · ".join(links) or "none") + "."
+                + (f" Not sent: {', '.join(unsent)}." if unsent else ""))
 
 
 def github_listen(pr):
