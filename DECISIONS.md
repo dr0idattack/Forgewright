@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-21: an idle lane gets no daily retro
+
+**Why:** a lane with no work since 15 Dec still woke Claude each day, and each retro ended with "no change".
+**Change:** `run_retro` in `mac/supervise.py` first checks the last 2 days. No PR touched and only housekeeping lines in
+the lane's review log: it logs "daily retro skipped" and starts no agent. A failed check or an unknown line runs the
+retro as before. It does not see an issue comment in a lane with no PR or factory work.
+**Undo:** remove the `idle` check in `run_retro`.
+
 ## 2026-12-15: the factory runs the targeted tests itself when the pre-check finds only PR-body paperwork
 
 **Why:** on 14-15 Dec, 7 of 10 first fails were the pre-check, almost all PR-report paperwork (no head SHA, stale
