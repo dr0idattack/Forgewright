@@ -795,3 +795,6 @@ heal skip the PR under review. A job past `REVIEW_JOB_LIMIT` (4 h) gets SIGTERM;
 worktree and write a partial result, and its PR gets an error status, so it is reviewed again. After 2 stops on one
 head the PR goes to the owner (`needs-owner`). `pr_tree` raises when fetch or worktree add fails.
 Undo: `FACTORY_INLINE_REVIEW=1` in the environment or `factory.local.env` (read each pass) reviews inside the pass again.
+
+## 2026-12-20: A title-only issue gets a builder that chooses a meaning
+PLA-1625 had a title and no description. The router called it easy, two small-model builders stopped with "Blocked", and the wake between them only said "follow the issue description". Now the first dispatch adds `TITLE_ONLY` (use the title as the request, look for earlier work like it, state the reading in the PR) and never uses the easy model for such an issue. A later wake carries the same text. Undo: remove the `TITLE_ONLY` block in `dispatch`.
