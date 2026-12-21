@@ -450,14 +450,16 @@ def lessons_verdict(scores):
 
 MIN_FAILS = 3  # fails of one kind before a change in that kind counts as real, not noise
 
+KINDS_SINCE = 1_797_888_000  # 2026-12-21: review.fail_kinds got new names; older rows cannot be compared
+
 
 def kind_changes(rows):
     """Kinds of failure (review.fail_kinds) whose share of reviews rose ("broken") or fell ("fixed") by 10
     points or more from the lessons version before to the newest one; each version needs MIN_ISSUES reviews."""
     order, per = [], {}
     for r in sorted(rows, key=lambda r: r[0]):
-        if len(r) < 5 or is_holdout(r):
-            continue  # rows from before kinds were kept
+        if len(r) < 5 or is_holdout(r) or r[0] < KINDS_SINCE:
+            continue  # rows from before the kinds had these names
         if r[3] not in per:
             order.append(r[3])
         per.setdefault(r[3], []).append(r[4])

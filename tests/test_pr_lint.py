@@ -71,6 +71,13 @@ class LintTests(unittest.TestCase):
         self.assertEqual(run(body=GOOD + "\n- On `1d0e212b` (old code) the new test failed: 1 failure.\n"), [])
         self.assertEqual(run(body=GOOD + "\n- `swift test` at `eb0cba8e`: 12 tests, 0 failures.\n"), [])
 
+    def test_failed_run_at_another_commit_is_not_a_fail_at_the_head(self):
+        # A fix-round report told of 3 old failures at a merge commit and named the head later in the same line.
+        line = "\n- `swift test` at merge 90c4d16 had 373 tests and 3 failures. I fixed them at eb0cba8e: all pass.\n"
+        self.assertEqual(run(body=GOOD + line), [])
+        line = "\n- 12 passed at 90c4d16, then 3 failures at eb0cba8e.\n"  # the head follows the failure
+        self.assertTrue(any("fails at the head" in f for f in run(body=GOOD + line)))
+
     def test_file_link_flagged(self):
         found = run(body=GOOD + "\nsee file:///tmp/x.png\n")
         self.assertTrue(any("file:///" in f and "--attach" in f and "docs/pr-evidence" not in f for f in found), found)
@@ -365,12 +372,47 @@ class StraySidecarTests(unittest.TestCase):
         self.assertFalse([f for f in out if "Stray sidecar" in f])
 
 
+class MissingScreenTests(unittest.TestCase):
+    """Two cards asked for things on the map and results screens; the PRs changed only the data layer and failed five
+    LLM reviews for it (2026-12-21). The cheap check says so first."""
+    SPEC = ("**Play:** 3 stars on a level flips its record on the map to the B-side.\n\n"
+            "**Flow:** The results screen says the B-side is open, with a Play button.\n\n"
+            "**Acceptance:**\n\n* map and results screenshots.\n")
+
+    def flagged(self, files, spec=None, body=GOOD):
+        return any("changes no screen file" in f for f in run(body=body, changed_files=files, spec=spec or self.SPEC))
+
+    def test_data_only_diff_is_flagged(self):
+        self.assertTrue(self.flagged(["Packages/Core/Sources/Core/Progress/Progress.swift", "Packages/Core/Tests/CoreTests/ScreenTests.swift"]))
+
+    def test_a_changed_screen_file_passes(self):
+        for f in ("App/Screens/MapView.swift", "App/Play/PlayModel.swift", "scenes/hud.tscn", "src/components/Menu.tsx",
+                  "android/app/src/main/java/x/ResultsScreen.kt"):
+            self.assertFalse(self.flagged([f]), f)
+
+    def test_a_card_without_screenshots_or_a_screen_is_not_flagged(self):
+        core = ["Packages/Core/Sources/Core/Progress/Progress.swift"]
+        self.assertFalse(self.flagged(core, "Save the stars.\n\n## Acceptance\n\n* It saves.\n"))
+        self.assertFalse(self.flagged(core, "The results screen shows the stars.\n"))  # asks for no screenshot
+        self.assertFalse(self.flagged(core, "Do not add a button to the map path. No screenshots.\n"))
+
+    def test_docs_only_and_a_stated_reason_pass(self):
+        self.assertFalse(self.flagged(["docs/lessons.md"]))
+        self.assertFalse(self.flagged(["Packages/Core/Sources/Core/Progress/Progress.swift"],
+                                      body=GOOD + "\nNo screen change: the screen already reads this value.\n"))
+
+
 class AcceptanceChecklistTests(unittest.TestCase):
     # Owner 2026-12-18: 96 LLM fails were "spec not met" and 52 "no evidence"; the pre-check asks for both first.
     SPEC = "Do X.\n\n## Acceptance\n\n* Failing test first: X works.\n* Screenshot of the screen.\n\n## Notes\n\n* not a bullet to check\n"
 
     def test_no_acceptance_section_needs_no_checklist(self):
         self.assertEqual(pr_lint.acceptance_findings("Do X.", "body"), [])
+
+    def test_a_bold_acceptance_heading_counts(self):
+        """Supervisor cards write "**Acceptance:**", not "## Acceptance": their items were never asked for."""
+        out = pr_lint.acceptance_findings("Do X.\n\n**Acceptance:**\n\n* X works;\n* a test.\n\n**Notes:**\n\n* no item\n", "## Tests\nok")
+        self.assertIn("2 Wanted and Acceptance items", out[0])
 
     def test_missing_checklist_is_a_finding(self):
         out = pr_lint.acceptance_findings(self.SPEC, "## Tests\nok")

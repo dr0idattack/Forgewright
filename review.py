@@ -3247,32 +3247,48 @@ REVIEW_PERIOD = 28 * 24 * 3600  # the review verdicts kept for the weekly fail r
 
 
 FAIL_KINDS = (  # first match wins per finding; fixed words, no model call, so the counts are cheap and stable
-    ("security", r"secur|secret|credential|inject|xss|api key"),
-    ("tests", r"\btests?\b|coverage|unit test|test case"),
-    ("ui", r"\bui\b|screenshot|layout|overlap|button|screen|visual|font|colou?r"),
-    ("sound", r"sound|audio|\.wav\b|volume"),
-    ("docs", r"\bdocs?\b|readme"),
-    ("build", r"build|compile|warning|lint|crash"),
+    # The cause of a fail first: it names what to fix, or which check to write. In 588 fails (2026-12) the old area
+    # words ("tests", "other") hid that most fails were a part not built or a claim with no proof.
+    ("security", r"\bsecur|\bsecret|credential|\binject|\bxss\b|api key"),
+    ("owner-step", r"\bowner\b[^.]{0,60}\b(?:approv|listen|confirm|hear)|(?:approv|listen|confirm|sent|send)[^.]{0,40}\bowner\b"
+                   r"|\brecordings?\b[^.]{0,40}\b(?:not|missing)\b|\bno recording"),
+    ("missing-part", r"\bno (?:[\w/-]+ ){0,4}(?:changes?|changed|code|view|files?|flow|logic|implementation|playback)\b"
+                     r"|not (?:implemented|wired|built|added|present|in the diff)|never wired|persistence only"
+                     r"|diff (?:only|changes no)|not met\b|does not exist|was not (?:produced|done|added|made)|not done"),
+    ("no-evidence", r"\b(?:not|never|without|no)\b[^.]{0,50}\b(?:run|ran|executed|verified|recorded|linked|supplied|provided"
+                    r"|evidence|reported)\b|stale|\bpending\b|does not (?:name|list|link|provide|report)"
+                    r"|\bpr(?:'s)? (?:body|report)|\bbefore (?:the |its )?(?:final|new)\b|omits"),
+    ("weak-test", r"\btests?\b[^.]{0,80}\b(?:never|does not|do not|stops?|only|cannot|skips?)\b|would (?:still )?pass"
+                  r"|\bno (?:\w+ ){0,3}tests?\b|\btests?\b[^.]{0,30}\bmissing|coverage"),
+    ("art", r"sprite|\bposes?\b|paint|portrait|\bicon|\.heic"),
+    ("sound", r"\bsounds?\b|audio|\.wav\b|\.m4a|loudness|volume|\bsong"),
+    ("ui", r"\bui\b|layout|overlap|button|\bscreens?\b|screenshot|\bfont|colou?r|opacity|\bpanel|\bclip"),
+    ("balance", r"win.rate|\bstars?\b|solver|\bbalance"),
+    ("docs", r"\bdocs?\b|readme|\.md\b"),
+    ("build", r"\bbuild\b|compile|warning|\blint|crash"),
+)
+PRE_CHECK_KINDS = (
+    ("missing-part", r"changes no (?:screen|audio) file"),
+    ("test-fails", r"targeted test .*fails|a test fails|acceptance check\b"),
+    ("stale-result", r"no head sha|stale pr body|pr body says|no test result|names no run of|-warnings-as-errors"
+                     r"|android-gate|evidence directory"),
+    ("checklist", r"checklist"),
+    ("scratch-file", r"scratch file|stray sidecar"),
+    ("conflict", r"merge conflict"),
 )
 
 
 def fail_kinds(v, reviewer):
-    """The kinds of the blocker and major findings of a failed review, sorted: ghstatus.kind_changes compares
-    them between lessons versions to show which kinds a lessons change fixed or broke."""
+    """The kinds of the blocker and major findings and the unmet criteria of a failed review, sorted:
+    ghstatus.kind_changes compares them between lessons versions to show which kinds a lessons change fixed or broke.
+    After a change of the kind names, set ghstatus.KINDS_SINCE."""
     if v.get("verdict") != "fail":
         return []
-    kinds = set()
-    for f in v.get("findings") or []:
-        if f.get("severity") not in ("blocker", "major"):
-            continue
-        text = f"{f.get('file') or ''} {f.get('text') or ''}".lower()
-        if reviewer == "pre-check":
-            rules = (("paperwork", r"checklist|pr body|pr_lint|evidence directory"),
-                     ("tests", r"\btests?\b|acceptance check"))
-        else:
-            rules = FAIL_KINDS
-        kinds.add(next((k for k, rx in rules if re.search(rx, text)), "other"))
-    return sorted(kinds or {"other"})
+    texts = [f"{f.get('file') or ''} {f.get('text') or ''}" for f in v.get("findings") or []
+             if f.get("severity") in ("blocker", "major")]
+    texts += [f"{c.get('text') or ''}: {c.get('evidence') or ''}" for c in v.get("criteria") or [] if not c.get("met")]
+    rules = PRE_CHECK_KINDS if reviewer == "pre-check" else FAIL_KINDS
+    return sorted({next((k for k, rx in rules if re.search(rx, t.lower())), "other") for t in texts} or {"other"})
 
 
 def record_review(st, key, verdict, now, version="", kinds=(), arm=""):
