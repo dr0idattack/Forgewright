@@ -1,6 +1,8 @@
 #!/bin/sh
 # xcrun wrapper: agents never touch a physical iPhone (owner rule: real devices take store or beta builds only).
 # Refuses `xcrun devicectl device ...` (install, launch, files, ...). `devicectl list` and simctl pass.
+# An app command on a simulator (simctl install, uninstall, launch, terminate) waits while an Xcode build or test runs:
+# it would stop the app under that test. If the wait ends (XCODE_LOCK_WAIT, default 2400 s), the command is refused.
 # The owner's own tools may set FACTORY_PHONE_OK=1.
 # Install: ln -s ~/dev/forgewright/mac/xcrun ~/.local/bin/xcrun (before /usr/bin in PATH).
 real="${REAL_XCRUN:-/usr/bin/xcrun}"
@@ -8,4 +10,23 @@ if [ "$1" = "devicectl" ] && [ "$2" = "device" ] && [ "$FACTORY_PHONE_OK" != "1"
   echo "xcrun: refused: agents never install, launch or run anything on a physical device. Use the test simulator." >&2
   exit 3
 fi
+case "$1 $2" in
+  "simctl install"|"simctl uninstall"|"simctl launch"|"simctl terminate")
+    lock="${XCODE_LOCK_FILE:-/tmp/mac-xcode.lock}"
+    # A `lockf` parent on this lock is the holder (see mac/xcodebuild): do not wait for it.
+    pid=$PPID
+    while [ -z "$XCODE_LOCK_HELD" ] && [ "${pid:-0}" -gt 1 ]; do
+      case " $(ps -o command= -p "$pid") " in
+        " lockf"*" $lock "*|" /usr/bin/lockf"*" $lock "*) XCODE_LOCK_HELD=1 ;;
+      esac
+      pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+    done
+    if [ -z "$XCODE_LOCK_HELD" ] && ! lockf -s -t 0 "$lock" true 2>/dev/null; then
+      echo "xcrun: simctl $2 waits: an Xcode build or test runs on this Mac ($lock). Do not start it again." >&2
+      if ! lockf -s -t "${XCODE_LOCK_WAIT:-2400}" "$lock" true; then
+        echo "xcrun: refused: simctl $2 would stop the app under a running test. Try again later." >&2
+        exit 75
+      fi
+    fi ;;
+esac
 exec "$real" "$@"
