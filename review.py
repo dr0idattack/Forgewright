@@ -2033,6 +2033,9 @@ Do not fail a strip pose for a small extra or missing detail (a second tool, a m
 only when it reads as a different creature or the anatomy is plainly broken at strip size.
 Sound is judged hard too. If the spec asks for a sound and the diff has no new or changed audio file
 (.caf, .wav, .m4a) or sound generator script, fail it: haptics or code alone are not a new sound.
+The builder cannot send files to the owner. After a pass the factory posts the changed sounds on the issue and holds
+the PR until the owner approves, so unsent files are not a finding. Still fail a PR that has no sign of a recording
+the spec asks for: the PR body must name or link it.
 A creature's sound must fit its look and lore. Read the creature's row in docs/new-creatures-plan.md and
 its entry in Sources/GameCore/Resources/lore.json (and its sound brief in docs/creature-sounds.md if
 that file exists), then read how the sound is made (the generator script
@@ -5190,7 +5193,7 @@ def run_pass(st):
     except Exception as e:  # never let the job check stop merges
         print(f"review job: {e}", file=sys.stderr)
     live = live_sessions(read_cyrus_log(), time.time())
-    for pr in prs:
+    for pr in fix_round_order(prs):  # a newer PR must not take each free review job
         pr_statuses = statuses(pr["headRefOid"])  # newest first
         if pending_mark_due(pr, pr_statuses):
             set_status(pr["headRefOid"], "pending", PENDING_MARK)
