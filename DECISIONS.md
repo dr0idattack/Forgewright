@@ -813,3 +813,6 @@ A lane runs one review job at a time, and `gh` lists the newest PR first, so new
 
 ## 2026-12-21: A ready PR in the review queue is not a stuck PR
 A lane reviews one PR at a time. A fixed PR waited 33 minutes behind older PRs, and `supervise.py` woke a supervisor for a queue that moved. Now a ready PR may wait up to 120 minutes (`REVIEW_QUEUE`) while a review runs in its own lane. With no review running, the 30-minute alarm stays. Undo: remove `busy` in `find_problems`.
+
+## 2026-12-21: A PR on a merged base branch moves to main
+Two PRs were opened on another PR's branch 40 minutes after that PR merged. `merge()` moves only the PRs that are open at that time, so both kept the old base, and a merge would have missed main. Now each pass moves a PR to main when its base branch has a merged PR and no open PR. Undo: remove `retarget_merged_bases`.

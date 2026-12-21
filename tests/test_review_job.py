@@ -371,6 +371,29 @@ class PassTests(unittest.TestCase):
                           review_or_start=lambda pr, st: asked.append(pr["number"]))
         self.assertEqual(asked, [7, 8])
 
+    def test_pr_on_a_merged_base_branch_moves_to_main(self):
+        # 2026-12-21: two PRs were opened on a branch that had merged already; a merge would have missed main.
+        def moved(prs, merged):
+            calls = []
+            def fake(*a, **k):
+                calls.append(a)
+                return mock.Mock(stdout=json.dumps(merged), returncode=0)
+            with mock.patch.object(r, "sh", fake):
+                r.retarget_merged_bases(prs)
+            return [a[3] for a in calls if a[:3] == ("gh", "pr", "edit")]
+        stale = dict(PR, baseRefName="factory/pla-6-x")
+        self.assertEqual(moved([stale], [{"number": 6}]), ["7"])
+        self.assertEqual(moved([stale], []), [])  # the base is not merged: a real stack
+        self.assertEqual(moved([dict(PR, baseRefName="main")], [{"number": 6}]), [])
+        parent = dict(PR, number=6, headRefName="factory/pla-6-x", baseRefName="main")
+        self.assertEqual(moved([stale, parent], [{"number": 5}]), [])  # the base branch has an open PR again
+
+    def test_each_pass_checks_the_base_branches(self):
+        seen = []
+        self.run_one_pass({}, [PR], retarget_merged_bases=lambda prs: seen.append([p["number"] for p in prs]),
+                          review_or_start=mock.Mock())
+        self.assertEqual(seen, [[7]])
+
     def test_merge_step_leaves_the_pr_under_review(self):
         st = {"review_job": {"pr": 7, "sha": "abc123"}}
         with mock.patch.object(r, "statuses") as statuses:
