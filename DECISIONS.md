@@ -870,3 +870,6 @@ Builders ran `lockf mac-xcode.lock sim-test.sh`. The wrapper inside then waited 
 
 ## 2026-12-21: Minor findings alone do not fail a review
 The review prompts never said what a fail needs. In a week three PRs failed for one minor finding: a missing checklist line, a stale line in a report, a missing matrix row. Each cost a fix round and a second review. Now `VERDICT_RULE` is in both prompts, and `parse_verdict` turns a fail into a pass when every finding is minor and every criterion is met. An unmet criterion still fails. The minor findings stay in the review comment. Undo: remove `VERDICT_RULE` and the `elif` in `parse_verdict`.
+
+## 2026-12-21: A partial draft goes back to its builder, not to review
+A builder that ran out mid-issue wrote "This is a partial implementation ... Keep this PR in draft." Heal's forgotten-draft rule marked it ready anyway; the half-built PR failed three reviews in a row. Now a forgotten draft whose body says partial (`PARTIAL_DRAFT`) gets one comment on its issue that asks the builder to finish every item, once per head. Other forgotten drafts are still marked ready. Undo: remove the `PARTIAL_DRAFT` branch in `heal_prs`.

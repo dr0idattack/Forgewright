@@ -5476,6 +5476,10 @@ def commit_age(pr, now):
         return 0
 
 
+# A builder that stopped mid-issue says so in the PR body ("partial implementation", "keep this PR in draft").
+PARTIAL_DRAFT = re.compile(r"\bpartial (?:implementation|work|PR)\b|\bkeep (?:this|the) PR (?:in|as a) draft\b", re.I)
+
+
 def forgotten_draft(pr, has_status, done, running, now):
     """ready_due, but the head commit's age is read only for a draft that every other rule lets through."""
     return (ready_due(pr, has_status, float("inf"), done, running)
@@ -5982,6 +5986,13 @@ def heal_prs(st, prs, issues, live, now):
         ps = statuses(pr["headRefOid"])
         if forgotten_draft(pr, bool(ps), st.setdefault("readied", []), session_running(live, key or ""), now):
             st["readied"].append(pr["headRefOid"])
+            if key and PARTIAL_DRAFT.search(pr.get("body") or ""):  # a half-built PR fails every review (#288)
+                iss = issue(key)
+                comment(iss["id"], with_spec(f"{AT} Draft PR #{pr['number']} says it is partial. Finish every Wanted and "
+                                             f"Acceptance item {on_branch(pr['headRefName'])}, run the targeted tests, "
+                                             "then mark the PR ready.", iss["description"]), as_owner=True)
+                print(f"heal: sent partial draft PR #{pr['number']} back to finish")
+                continue
             sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
             print(f"heal: marked draft PR #{pr['number']} ready")
             continue

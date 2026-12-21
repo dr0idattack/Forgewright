@@ -44,5 +44,36 @@ class ForgottenDraftTest(unittest.TestCase):
                 self.assertFalse(review.forgotten_draft(self.pr, False, [], False, NOW))
 
 
+class PartialDraftTest(unittest.TestCase):
+    """2026-12-21: a builder ran out mid-issue and wrote "This is a partial implementation ... Keep this PR in draft."
+    Heal marked the draft ready anyway, and the half-built PR failed three reviews in a row."""
+    pr = {"number": 62, "isDraft": True, "headRefName": "examplefactory/pla-72-x", "headRefOid": "abc", "labels": [],
+          "body": "## Summary\n\nThis is a partial implementation; the playable flow remains incomplete. Keep this PR in draft."}
+
+    def heal(self, pr):
+        with mock.patch.object(review, "pr_key", return_value="PLA-72"), \
+             mock.patch.object(review, "read_cyrus_log", return_value=""), \
+             mock.patch.object(review, "statuses", return_value=[]), \
+             mock.patch.object(review, "forgotten_draft", side_effect=lambda pr, _s, done, _r, _n: pr["headRefOid"] not in done), \
+             mock.patch.object(review, "issue", return_value={"id": "i1", "description": "[agent=codex]\n\nB-sides."}), \
+             mock.patch.object(review, "comment") as comment, \
+             mock.patch.object(review, "sh") as sh:
+            st = {}
+            review.heal_prs(st, [pr], [], set(), NOW)
+            review.heal_prs(st, [pr], [], set(), NOW)
+        return comment, sh
+
+    def test_a_partial_draft_goes_back_to_its_builder_once(self):
+        comment, sh = self.heal(self.pr)
+        self.assertNotIn(("gh", "pr", "ready"), [c.args[:3] for c in sh.call_args_list])
+        comment.assert_called_once()
+        self.assertIn("finish", comment.call_args.args[1].lower())
+
+    def test_a_finished_draft_is_still_marked_ready(self):
+        comment, sh = self.heal(dict(self.pr, body="## Summary\n\nAdds B-sides."))
+        self.assertIn(("gh", "pr", "ready"), [c.args[:3] for c in sh.call_args_list])
+        comment.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
