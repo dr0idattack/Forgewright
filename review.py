@@ -2715,8 +2715,9 @@ def review(pr, st=None):
         builder = fix_owner(builder, st or {})
         if builder is None:
             return  # run_side() runs the fix round; Cyrus cannot run agy or grok
-        notes = pr_notes(json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
-                                       "--jq", "[.comments[].body]").stdout or "[]"))
+        bodies = json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
+                               "--jq", "[.comments[].body]").stdout or "[]")
+        notes = pr_notes(bodies)
         notes = (f"\n\nOther comments on the PR. A clarification from the issue author or the owner wins over the review when they disagree:\n\n{notes}"
                  if notes else "")
         fix_model = desc_model(iss["description"]) or oc_exec_model()
@@ -2730,7 +2731,7 @@ def review(pr, st=None):
             print(f"heal: {key} no longer blocked by {blocker}: its PR #{pr['number']} needs a fix round")
         comment(iss["id"], with_spec(f"{AT} [agent={builder}] The adversarial review failed on PR #{pr['number']}. "
                                      f"Merge origin/main into the branch first if it conflicts. Fix every blocker and major finding {on_branch(pr['headRefName'])}, rerun the checks, "
-                                     f"then mark the PR ready again.\n\n{body}{notes}", iss["description"]), as_owner=True)
+                                     f"then mark the PR ready again.{repeat_note(bodies)}\n\n{body}{notes}", iss["description"]), as_owner=True)
         print(f"review PR #{pr['number']}: fix round {failures} sent to {builder}")
     else:
         escalate(pr, iss, st, body, failures, blocked=blocked)
@@ -2752,6 +2753,30 @@ def pr_fail_rounds(number):
         return fail_rounds(json.loads(out or "[]"))
     except ValueError:
         return 0
+
+
+REVIEW_POINT = re.compile(r"^- (?:\*\*(?:blocker|major)\*\*|\[ \]) (.*)$", re.M)  # the open points in report()'s text
+
+
+def repeat_note(bodies, limit=1600):
+    """For a fix round: the last two reviews failed for the same kind of problem, so name it and show the earlier
+    points. Else "". A fix round saw the newest review only, and 72 of 177 fix rounds failed again for the same kind
+    (2026-12-21)."""
+    last = [b for b in bodies if (b or "").startswith("**Adversarial review")][-2:]
+    if len(last) < 2 or not all(": FAIL" in b.split("\n", 1)[0] for b in last):
+        return ""
+    points = [REVIEW_POINT.findall(b) for b in last]
+    kinds = [set(fail_kinds({"verdict": "fail", "findings": [{"severity": "blocker", "text": t} for t in found]},
+                            "pre-check" if b.startswith("**Adversarial review (pre-check)") else ""))
+             for b, found in zip(last, points)]
+    same = sorted((kinds[0] & kinds[1]) - {"other"})
+    if not same:
+        return ""
+    earlier = "\n".join(f"- {t[:300]}" for t in points[0])[:limit]
+    return (f"\n\n**The last two reviews failed for the same kind of problem: {', '.join(same)}.** The last fix did not "
+            "remove the cause. Before you change anything, find why. Then check every place where the same problem can "
+            "be, not only the lines that the review names, and write the cause in the PR body.\n\n"
+            f"Open points of the earlier review (some can be fixed already):\n{earlier}")
 
 
 def pr_notes(bodies, limit=3000):
@@ -3636,7 +3661,10 @@ def builder_prompt(key, text):
             f"{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:', key)}\n\n"
             "Commit your work on this branch. Do not push and do not open a PR; the factory does that. "
             f"{BUILDER_PR_RULE} "
-            "End with a short summary: what changed, what you tested, what is not done.")
+            "Put your final report between standalone lines BEGIN PR REPORT and END PR REPORT: what changed, what you "
+            "tested at which head SHA, what is not done, and the whole `## Acceptance checklist`. It becomes the whole PR "
+            "body, also after a fix round, so give all of it each time. Before you end, save it to .factory/REPORT.md, run "
+            "`python3 ~/.cyrus/factory/pr_lint.py --report .factory/REPORT.md` and fix every finding.")
 
 
 def save_state(st):
@@ -4035,8 +4063,9 @@ def run_side(lane, issues, st, prs):
         i = by_key.get(key)
         if not i:
             continue
-        review_text = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments",
-                         "--jq", '[.comments[].body | select(startswith("**Adversarial review"))] | last // ""').stdout
+        reviews = json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments", "--jq",
+                                '[.comments[].body | select(startswith("**Adversarial review"))] | .[-2:]').stdout or "[]")
+        review_text = reviews[-1] if reviews else ""
         status = fix_status(statuses(pr["headRefOid"]), review_text)
         fails = pr_fail_rounds(pr["number"])
         plan = arbiter_fix_text(st, pr["headRefOid"]) if BACKEND == "github" and lane == "claude" else ""
@@ -4051,7 +4080,7 @@ def run_side(lane, issues, st, prs):
             fix_model, fix_effort = TIERS[lane]["art" if is_art_issue(i) else "exec"]
         task = (f"The arbiter looked at this PR after {fails} failed reviews. Do exactly this, then commit:\n\n{plan}\n\n"
                 "The last review, for context:" if plan and kind == "fix" else
-                "Fix every blocker and major finding below, then commit." if kind == "fix" else
+                f"Fix every blocker and major finding below, then commit.{repeat_note(reviews)}" if kind == "fix" else
                 "It conflicts with main. Merge origin/main into the branch, keep both sides of added tests, "
                 "credits and lists, run the targeted tests, then commit.")
         fix_text = agy_fix_text(pr["number"], task, i["title"], i["description"], review_text if kind == "fix" else "")
@@ -4718,6 +4747,24 @@ def pr_checks(tree, key, desc):
 AGY_NOISE = re.compile(r"^root agent idle;|\(`task-\d+`\)|Not pushed and no PR opened")
 
 
+AGY_WARNING = re.compile(r"^warning: Invalid .*?^Fix: replace [^\n]*\n?", re.S | re.M)  # its config warnings, on every run
+REPORT_MAX = 24000  # GitHub takes 65536 characters in a PR body
+
+
+def whole_report(log):
+    """The builder's report from a side lane's log (Linear). The last 2500 characters alone lost the head SHA and the
+    checklist heading of long reports, and the pre-check then failed the PR for them (2026-12-21)."""
+    text = "\n".join(l for l in AGY_WARNING.sub("", log).split("\n") if not AGY_NOISE.search(l)).strip()
+    marked = re.findall(r"^BEGIN PR REPORT\s*$\n(.*?)^END PR REPORT\s*$", text, re.S | re.M)
+    if marked:
+        text = marked[-1].strip()
+    else:
+        text = re.sub(r"^(?:BEGIN|END) PR REPORT\s*$\n?", "", text, flags=re.M)
+        heading = re.search(r"^#{1,4} \S", text, re.M)  # talk about running jobs comes before the first heading
+        text = text[heading.start():] if heading else text
+    return text if len(text) <= REPORT_MAX else text[-REPORT_MAX:].split("\n", 1)[-1]
+
+
 def agy_pr_text(key, issue_title, commits, summary, model, checks=""):
     """PR title and body for an Antigravity branch. commits: subjects, oldest first. checks: run_acceptance output."""
     first = re.sub(rf"^{key}:\s*", "", commits[0]).strip() if commits else ""
@@ -4733,6 +4780,8 @@ def agy_pr_text(key, issue_title, commits, summary, model, checks=""):
                 summary = "BLOCKED: incomplete PR report."
         elif len(summary.strip()) > 2500:
             summary = "\n".join(summary.strip()[-2500:].split("\n")[1:])
+    else:
+        summary = whole_report(summary)
     title = first if len(first.split()) >= 3 else issue_title.strip()
     summary = re.sub(r"file://\S*?/(?:agy|grok)-worktrees/[^/\s]+/", "", summary)  # worktree links become repo paths
     summary = re.sub(r"file://(\S+)", r"\1", summary)  # other local links: plain paths, not links
@@ -4742,8 +4791,6 @@ def agy_pr_text(key, issue_title, commits, summary, model, checks=""):
     unfinished = re.search(r"^[\s*>-]*BLOCKED:", summary, re.M) or re.search(rf"\bRefs #{num}\b", summary)
     closes = f"{'Refs' if unfinished else 'Closes'} #{num}\n\n" if BACKEND == "github" else ""
     checks = f"{checks.strip()}\n\n" if checks.strip() else ""
-    if BACKEND != "github":
-        summary = summary.strip()[-2500:]
     body = (f"{closes}Issue: {key} {issue_title.strip()}\n\n{checks}## Summary\n\n{summary.strip() or 'No summary.'}\n\n"
             "## Commits\n\n" + "\n".join(f"- {c}" for c in commits) +
             "\n\n<!-- generated-by-cyrus -->")  # no agent attribution (AGENTS.md)
