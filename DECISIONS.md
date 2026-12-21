@@ -847,3 +847,6 @@ Not built: checks for causes seen on one or two PRs. The new kinds show in a wee
 ## 2026-12-21: One long `swift test` at a time on the Mac
 Level-solver tests use 3 to 5 cores for 10 minutes. Two builders ran them together at normal priority, and timing tests in a main gate failed twice for that reason. `mac/swift` (a wrapper beside `mac/xcodebuild`, first in the builders' PATH) lets one long run at a time through, at low priority. A run is long with no `--filter`, or with a filter that names a solver or probe test. A quick filtered run waits 2 minutes at most. A run whose wait ends still runs, so a wait never looks like a failed test. The main gate and the factory's own test runs do not wait.
 Load spikes above 200 have another cause that is not measured yet (the solver runs alone give about 55).
+
+## 2026-12-21: The Xcode wrapper does not wait for its own parent
+Builders ran `lockf mac-xcode.lock sim-test.sh`. The wrapper inside then waited for a lock that its own parent held, until the watchdog killed the run, and the builder started the same command again. `mac/xcodebuild` now looks at its parent commands: a `lockf` parent on the same lock is the holder, so the run starts at once. The watchdog stays for the other case (one run holds the simulator lock and waits for the Xcode lock, and a second run does the reverse).
