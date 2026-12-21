@@ -856,3 +856,6 @@ Builders ran `lockf mac-xcode.lock sim-test.sh`. The wrapper inside then waited 
 - A fix round saw only the newest review. In 4 days, 72 of 177 fix rounds failed again for the same kind of problem. `repeat_note` names the kind when the last two reviews share one, shows the open points of the earlier review and asks for the cause first. It says nothing when the shared kind is only "other".
 - `pr_lint.py --report FILE` checks a report before a PR exists. A run with no PR body now says that the body was not checked: a clean run looked like a full pass.
 - Judge it after a week by the share of fix rounds that fail again for the same kind.
+
+## 2026-12-21: Minor findings alone do not fail a review
+The review prompts never said what a fail needs. In a week three PRs failed for one minor finding: a missing checklist line, a stale line in a report, a missing matrix row. Each cost a fix round and a second review. Now `VERDICT_RULE` is in both prompts, and `parse_verdict` turns a fail into a pass when every finding is minor and every criterion is met. An unmet criterion still fails. The minor findings stay in the review comment. Undo: remove `VERDICT_RULE` and the `elif` in `parse_verdict`.

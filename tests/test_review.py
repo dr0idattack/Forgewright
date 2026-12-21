@@ -114,6 +114,19 @@ class ReviewRulesTests(unittest.TestCase):
         self.assertEqual(v["verdict"], "fail")
         self.assertEqual(len(v["findings"]), 1)
 
+    def test_minor_findings_alone_do_not_fail_a_pr(self):
+        minor = '"findings": [{"severity": "minor", "text": "a stale line in a report"}]'
+        met = '{"verdict": "fail", "criteria": [{"text": "a", "met": true}], ' + minor + '}'
+        self.assertEqual(parse_verdict(met)["verdict"], "pass")
+        unmet = '{"verdict": "fail", "criteria": [{"text": "a", "met": false}], ' + minor + '}'
+        self.assertEqual(parse_verdict(unmet)["verdict"], "fail")
+        self.assertEqual(parse_verdict('{"verdict": "fail", "findings": []}')["verdict"], "fail")
+
+    def test_both_review_prompts_say_what_a_fail_needs(self):
+        import review
+        for text in (review.github_prompt("K-1", "spec", 1), prompt("K-1", "spec", 1)):
+            self.assertIn(review.VERDICT_RULE, text)
+
     def test_parse_verdict_ignores_braces_in_echoed_prompt(self):
         out = ('user\nEnd with {"verdict": "pass" or "fail", "findings": [{...}]}\n'
                'codex\n{"verdict": "pass", "findings": []}\ntokens used\n')

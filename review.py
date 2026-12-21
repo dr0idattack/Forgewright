@@ -207,6 +207,11 @@ def note_review(st, reviewer, day=None):
     st["reviews_today"] = c
 
 
+VERDICT_RULE = ("Fail the PR only for a blocker or major finding, or for a spec criterion that is not met. Criteria come from "
+                "the spec only: never add one of your own (a missing checklist item is at most a minor finding). A minor "
+                "finding is a note; it never fails a PR.")
+
+
 def parse_verdict(text):
     text, found, dec = text or "", None, json.JSONDecoder()
     for i, ch in enumerate(text):
@@ -221,6 +226,10 @@ def parse_verdict(text):
     if found:
         if any(f.get("severity") in ("blocker", "major") for f in found.get("findings", [])):
             found["verdict"] = "fail"
+        elif found["verdict"] == "fail" and found.get("findings") and all(
+                f.get("severity") == "minor" for f in found["findings"]) and all(
+                c.get("met") is True for c in found.get("criteria") or []):
+            found["verdict"] = "pass"  # VERDICT_RULE: a fix round for notes costs more than it gives
         return found
     return {"verdict": "error", "findings": [{"severity": "blocker", "text": "Reviewer output had no readable verdict."}]}
 
@@ -1980,6 +1989,7 @@ origin/main is never a finding. If the PR adds images, open them (you can see im
 AGENTS.md's art rules.
 Do not edit any file. Do not post anything.
 
+{VERDICT_RULE}
 End your answer with one JSON object and nothing after it:
 {{"verdict": "pass" or "fail",
   "criteria": [{{"text": "...", "met": true, "evidence": "..."}}],
@@ -2056,6 +2066,7 @@ If you cannot reach GitHub, judge from the PR body, the diff and the files. Neve
 because evidence is stored elsewhere or you cannot verify it offline; fail only on a real defect.
 Do not edit any file. Do not run simulator tests. Do not post anything.
 
+{VERDICT_RULE}
 End your answer with one JSON object and nothing after it:
 {{"verdict": "pass" or "fail",
   "criteria": [{{"text": "...", "met": true, "evidence": "..."}}],
