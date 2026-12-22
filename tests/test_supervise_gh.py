@@ -150,6 +150,15 @@ class FindProblems(unittest.TestCase):
 
 
 class OwnerPush(unittest.TestCase):
+    def test_resolved_problem_wakes_again_when_it_recurs(self):
+        seen = {"tick": NOW, "resumed": NOW, "retro": NOW}
+        p = ["#877 Each story line is fx:needs-owner: decide it if it is not truly the owner's"]
+        self.assertEqual(s.new_problems(p, seen, NOW), p)
+        self.assertEqual(s.new_problems(p, seen, NOW + 900), [])  # still stuck: throttled
+        self.assertEqual(s.new_problems([], seen, NOW + 1800), [])  # fixed and building again
+        self.assertEqual(s.new_problems(p, seen, NOW + 2700), p)  # new incident on #877 wakes at once
+        self.assertEqual(seen["tick"], NOW)
+
     def test_push_once_then_on_change(self):
         seen = {}
         with mock.patch.object(s.phone_push, "push", return_value=True) as push:

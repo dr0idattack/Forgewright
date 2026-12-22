@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: clear `supervise_gh` problem throttle once a problem resolves
+
+**Why:** `dungeonring#877` woke the supervisor at `10:53`, returned to `fx:ready` → `fx:building`, merged PR #944 at `12:26`, and re-entered `fx:needs-owner` (`Refs #877`). Because `new_problems()` kept `#877`'s `10:53` timestamp in `seen` for `REWAKE` (3 hours) even after `#877` had left `fx:needs-owner`, the `12:41` supervisor tick skipped `#877` and would have pushed the owner's phone at `13:27` without the supervisor ever reviewing the new transition.
+**Change:** `new_problems()` in `github/supervise_gh.py` drops non-metadata keys (`SEEN_META = {"retro", "tick", "resumed", "owner-list"}`) from `seen` when they are absent from the current tick's `problems`.
+**Undo:** remove `SEEN_META` and the `for k in list(seen)` cleanup from `new_problems()` in `github/supervise_gh.py`.
+
 ## 2026-12-22: move merged `Refs #n` / `BLOCKED:` GitHub issues out of `fx:review`
 
 **Why:** When a GitHub PR with `Refs #n` or `BLOCKED:` (e.g. `dungeonring#861` / PR #924 and `dungeonring#923` / PR #936, where builders noted pre-existing baseline failures) passed review and merged, `merge()` kept the issue open in `fx:review` with no open PR for `STAGE_STUCK` (3 hours), holding up dependent `fx:backlog` cards (`#864`, `#868`, `#869`) and milestone promotion.
