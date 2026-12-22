@@ -612,3 +612,21 @@ class HumanToBuilderRouting(unittest.TestCase):
         self.assertIn("gemini-4-neon", started[0])
         self.assertEqual(st["agy"]["model"], "gemini-4-neon")
 
+    def test_answered_human_playtest_card_runs_on_github_when_human_hold_is_released(self):
+        r = self.r
+        unanswered = {"id": "DR-636", "identifier": "DR-636",
+                      "title": "Human playtest timing for rustwood_boss (10-15 min target)",
+                      "description": "Time the first clear.", "labels": ["fx:plan", "owner:agy"],
+                      "priority": 0, "state": {"type": "unstarted"}, "delegate": {"id": "factory"},
+                      "inverseRelations": {"nodes": []}, "comments": {"nodes": []}}
+        self.assertTrue(r.owner_held(unanswered))
+        answered = dict(unanswered,
+                        description="Time the first clear.\n\n## Owner answer (2026-12-22), binding for this issue\n\nhave antigravity Neon resolve")
+        self.assertFalse(r.owner_held(answered))
+        reheld = dict(answered, labels=["fx:plan", "owner:agy", "owner:human"])
+        self.assertTrue(r.owner_held(reheld))
+        paused = dict(answered, title="Human playtest timing (paused)")
+        self.assertTrue(r.owner_held(paused))
+        self.assertEqual([x["identifier"] for x in r.github_queue([answered], "fx:plan")], ["DR-636"])
+
+
