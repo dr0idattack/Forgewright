@@ -3019,6 +3019,8 @@ def merge(number, issue_id, note, branch=None, sha=None, gated=False):
     if r.returncode == 0 and TRACKER and pr_closes_issue(number):
         close_issue(issue_id, note)  # GitHub: comment, fx:merged, close
     else:
+        if r.returncode == 0 and TRACKER:
+            set_state(issue_id, "fx:needs-owner")
         comment(issue_id, note if r.returncode == 0 else f"Merge of PR #{number} failed: {r.stderr[-400:]}")
     return r.returncode == 0
 

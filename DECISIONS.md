@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: move merged `Refs #n` / `BLOCKED:` GitHub issues out of `fx:review`
+
+**Why:** When a GitHub PR with `Refs #n` or `BLOCKED:` (e.g. `dungeonring#861` / PR #924 and `dungeonring#923` / PR #936, where builders noted pre-existing baseline failures) passed review and merged, `merge()` kept the issue open in `fx:review` with no open PR for `STAGE_STUCK` (3 hours), holding up dependent `fx:backlog` cards (`#864`, `#868`, `#869`) and milestone promotion.
+**Change:** When `merge()` merges a PR on `TRACKER` (`BACKEND == "github"`) and `pr_closes_issue(number)` is `False`, it transitions the issue to `fx:needs-owner` (without `owner:human`), so `supervise_gh.py` evaluates and closes or re-queues it on its next 15-minute tick instead of waiting 3 hours in `fx:review`.
+**Undo:** remove `if r.returncode == 0 and TRACKER: set_state(issue_id, "fx:needs-owner")` from `merge()` in `review.py`.
+
 ## 2026-12-22: assign a builder lane when an `owner:human` card returns to `fx:plan`
 
 **Why:** PR #125 removed `owner:human` on dashboard answers, leaving human-only cards (such as `dungeonring#636`, where the owner answered "have antigravity Neon resolve") in `fx:plan` with no `owner:*` builder label, so `plan_github` skipped them forever, GitHub lanes ignored `model=` tags, and `owner_held` still blocked `"Human playtest ..."` titles even after a binding `## Owner answer (` cleared `owner:human`.
