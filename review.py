@@ -2426,9 +2426,30 @@ def followup_description(f, number):
             f"build it, and say your pick in the PR.\n\nFollow-up from PR #{number}{followup_acceptance(f.get('text', ''))}")
 
 
+FOLLOWUP_SKIP_FLAGS = {
+    "--repo", "--json", "--jq", "--state", "--base", "--head", "--body", "--draft", "--path",
+    "--headless", "--fixed-fps", "--stat", "--check", "--no-renames", "--squash", "--delete-branch",
+    "--force", "--quiet", "--verbose", "--help", "--version", "--numstat", "--short", "--oneline",
+    "--cached", "--staged", "--name-only", "--name-status",
+}
+
+
 def followup_acceptance(text):
     """An Acceptance section from the commands the follow-up names, so the factory runs them on the new PR."""
-    cmds = [c.strip() for c in re.findall(r"`([^`\n]+)`", text or "") if ACCEPTANCE_COMMANDS.match(c.strip())]
+    t = text or ""
+    cmds = []
+    for raw in re.findall(r"`([^`\n]+)`", t):
+        c = raw.strip()
+        if ACCEPTANCE_COMMANDS.match(c) or c in ACCEPTANCE_ALIASES or (
+            c.startswith("--") and "--" in ACCEPTANCE_ALIASES and c.split()[0] not in FOLLOWUP_SKIP_FLAGS
+        ):
+            cmds.append(c)
+    if "--" in ACCEPTANCE_ALIASES:
+        plain = re.sub(r"`[^`\n]+`", " ", t)
+        for m in re.finditer(r"(?<!\S)(--(?:t|shot|skilltest|playthrough|mission)\s+[a-z0-9_.-]+|--[a-z][a-z0-9_-]{2,})\b", plain):
+            c = m.group(1).strip()
+            if c.split()[0] not in FOLLOWUP_SKIP_FLAGS:
+                cmds.append(c)
     cmds = list(dict.fromkeys(cmds))
     return ("\n\n## Acceptance\n" + "\n".join(f"- `{c}`" for c in cmds)) if cmds else ""
 
@@ -3861,6 +3882,21 @@ def body_fix_ready(pr, review_status):
     return bool(pr) and (review_status or "").startswith("pre-check")
 
 
+def report_only_fix_ready(pr, log_text, refreshed):
+    """GitHub side-lane fix round with 0 commits: accept a fresh, unblocked BEGIN/END PR REPORT once per head SHA
+    so evidence-only review failures refresh the PR body and factory checks instead of escalating (DR-941)."""
+    if BACKEND != "github" or not pr or pr.get("headRefOid") in refreshed:
+        return False
+    lines = clean_output(log_text or "").strip().splitlines()
+    if "BEGIN PR REPORT" not in lines:
+        return False
+    start = len(lines) - lines[::-1].index("BEGIN PR REPORT")
+    if "END PR REPORT" not in lines[start:]:
+        return False
+    report = "\n".join(lines[start:lines.index("END PR REPORT", start)]).strip()
+    return bool(report) and not re.search(r"^[\s*>-]*BLOCKED:", report, re.M)
+
+
 def agy_fix_text(number, task, title, description, review):
     """The fix-round prompt. A rewritten history cannot be pushed (PR #593 sat 40 minutes after a `git reset --soft`)."""
     return (f"Fix round for PR #{number}. {task} Add new commits on top of the branch. "
@@ -4182,6 +4218,15 @@ def run_side(lane, issues, st, prs):
                 pr := open_pr_for(key), pr and (statuses(pr["headRefOid"]) or [{}])[0].get("description")):
             sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
             comment(iid, f"{NAME} fixed the PR #{pr['number']} body and made no commit; review runs again.\n\n```\n{log}\n```")
+            set_state(iid, "fx:review")
+        elif job.get("base", "origin/main") != "origin/main" and report_only_fix_ready(
+                pr := open_pr_for(key), read_text(job["log"]) if os.path.exists(job["log"]) else "",
+                st.setdefault("body_refreshed", [])):
+            st["body_refreshed"].append(pr["headRefOid"])
+            agy_refresh_pr(pr["number"], key, tree, job)
+            set_status(pr["headRefOid"], "pending", PENDING_MARK)
+            sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
+            comment(iid, f"{NAME} refreshed PR #{pr['number']} report and checks with no code change; review runs again.\n\n```\n{log}\n```")
             set_state(iid, "fx:review")
         elif BACKEND == "github" and lane == "opencode" and job.get("base", "origin/main") == "origin/main":
             local_failed(st, key, iid, log)  # new work: plan finer and try again

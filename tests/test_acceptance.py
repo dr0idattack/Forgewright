@@ -84,6 +84,19 @@ class Commands(unittest.TestCase):
     def test_no_acceptance_section_runs_nothing(self):
         self.assertEqual(self.r.acceptance_commands("## Task\n`uv run x`"), [])
 
+    def test_followup_acceptance_extracts_test_flags_and_aliases(self):
+        # DR-941 (PR #943): follow-up prose named "Run --picktest and --t book." without backticks.
+        sec = self.r.followup_acceptance("Authorize scripts/core/pick_test.gd. Run --picktest and --t book. Check git diff --stat.")
+        self.assertIn("## Acceptance", sec)
+        self.assertIn("- `--picktest`", sec)
+        self.assertIn("- `--t book`", sec)
+        self.assertNotIn("--stat", sec)
+        cmds = self.r.acceptance_commands("PR #939 is merged.\n\nFollow-up from PR #939" + sec)
+        self.assertEqual(cmds, [
+            "timeout 120 ~/tools/godot --headless --path . -- --picktest",
+            "timeout 120 ~/tools/godot --headless --path . -- --t book",
+        ])
+
     def test_section_block(self):
         r = self.r
         ran = []

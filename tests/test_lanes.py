@@ -309,6 +309,45 @@ class GitHubLanes(unittest.TestCase):
         self.assertEqual(r.builder_for(tracker.set_description.call_args.args[1]), "claude")
         self.assertIn("made no commit, so Claude runs this fix round", tracker.comment.call_args.args[1])
 
+    def test_report_only_fix_round_refreshes_pr_and_requeues_review_once_per_head(self):
+        """DR-941 (PR #943): when code needs no change and a GitHub builder outputs a fresh BEGIN/END PR REPORT
+        with 0 commits, refresh the PR body + factory checks and re-queue review once per head SHA."""
+        r = self.r
+        tracker = mock.Mock()
+        tracker.issue.return_value = {"id": "DR-941", "identifier": "DR-941", "title": "Extend --picktest",
+                                      "description": "[agent=opencode]\n\nBody"}
+        pr = {"number": 943, "headRefOid": "bb941ec", "headRefName": "opencode/dr-941", "isDraft": True}
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "DR-941-oc.log")
+            open(log, "w").write("BEGIN PR REPORT\nAll checks pass at bb941ec.\nEND PR REPORT\n")
+            job = {"pid": 999999, "tree": d, "key": "DR-941", "issue": "DR-941", "log": log,
+                   "base": "origin/opencode/dr-941", "branch": "opencode/dr-941", "model": "m", "effort": ""}
+            st = {"oc": dict(job)}
+            sh_calls = []
+            def fake_sh(*a, **k):
+                sh_calls.append(a)
+                return Done("0\n" if a[:2] == ("git", "rev-list") else "")
+            with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "open_pr_for", return_value=pr), \
+                 mock.patch.object(r, "agy_refresh_pr") as refresh, mock.patch.object(r, "set_status") as set_st, \
+                 mock.patch.object(r, "sh", fake_sh), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)):
+                r.run_side("opencode", [], st, [])
+            refresh.assert_called_once_with(943, "DR-941", d, job)
+            set_st.assert_called_once_with("bb941ec", "pending", r.PENDING_MARK)
+            self.assertTrue(any(c[:3] == ("gh", "pr", "ready") for c in sh_calls))
+            self.assertEqual(st["body_refreshed"], ["bb941ec"])
+            tracker.swap_label.assert_not_called()
+            # A second 0-commit round at the same head SHA must not loop: escalate normally.
+            st["oc"] = dict(job)
+            with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "open_pr_for", return_value=pr), \
+                 mock.patch.object(r, "agy_refresh_pr") as refresh2, mock.patch.object(r, "set_status") as set_st2, \
+                 mock.patch.object(r, "sh", fake_sh), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)):
+                r.run_side("opencode", [], st, [])
+            refresh2.assert_not_called()
+            set_st2.assert_not_called()
+            tracker.swap_label.assert_any_call("DR-941", "owner:local", "owner:claude")
+
     def finish_with_failed_pr_lookup(self, base):
         """`gh pr list` fails while a job with commits finishes."""
         r = self.r
