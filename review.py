@@ -6247,7 +6247,8 @@ def check_stall(st, prs, issues):
 MAIN_GATE_DIR = os.path.join(HOME, f"main-gate{_SUFFIX}")
 MAIN_GATE_LOG = MAIN_GATE_DIR + ".log"
 MAIN_GATE_DONE = MAIN_GATE_DIR + ".done"
-GATE_GIVE_UP = 3600
+GATE_LOCK_WAIT = 2400  # the scripts wait `lockf -t 2400` for the shared simulator and Xcode locks
+GATE_GIVE_UP = 3600 + GATE_LOCK_WAIT + 300
 XCTEST_FAIL = re.compile(r"(?:error: |Test Case ')-\[(\S+) (\w+)\]'? ?(?::|failed)")
 SWIFT_TEST_FAIL = re.compile(r"^\s*✘ Test (.+?) failed\b")
 ERROR_LINE = re.compile(r"\berror: (.+)")
@@ -6405,8 +6406,10 @@ GATE_MAX_LOAD = 40  # 5-minute load; the same line where adjust_slots takes a sl
 
 
 def main_gate_command(tree, log, done):
-    """SIM_LOCK_PRIORITY=1: builder gates hold back so they cannot starve the main gate of the simulator lock."""
-    return f"cd {tree} && {GATE_COMMAND} > {log} 2>&1; echo $? > {done}"
+    """SIM_LOCK_PRIORITY=1: builder gates hold back so they cannot starve the main gate of the simulator lock.
+    The configured `timeout N` is for the work; the wait for a lock comes on top."""
+    command = re.sub(r"\btimeout (\d+)\b", lambda m: f"timeout {int(m.group(1)) + GATE_LOCK_WAIT}", GATE_COMMAND, count=1)
+    return f"cd {tree} && {command} > {log} 2>&1; echo $? > {done}"
 
 
 def main_gate(st, issues, now=None):

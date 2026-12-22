@@ -456,6 +456,15 @@ class WatchdogTests(unittest.TestCase):
             review.watchdog()
         self.assertEqual([a for a in ran if a[0] == "kill"], [("kill", "70794")])
 
+    def test_main_gate_limit_leaves_the_lock_wait_out(self):
+        # Dec 21: two gates used 36 and 24 min of their limit in line for the Xcode lock; one gave up after 60 min.
+        import review
+        with mock.patch.object(review, "GATE_COMMAND", "SIM_LOCK_PRIORITY=1 timeout 3300 scripts/gate.sh"):
+            self.assertIn("SIM_LOCK_PRIORITY=1 timeout 5700 scripts/gate.sh > /l", review.main_gate_command("/t", "/l", "/d"))
+        with mock.patch.object(review, "GATE_COMMAND", "npm test"):
+            self.assertIn("&& npm test > /l", review.main_gate_command("/t", "/l", "/d"))
+        self.assertGreater(review.GATE_GIVE_UP, 3600 + review.GATE_LOCK_WAIT)  # the gate's own limit ends it first
+
     def test_hung_xcodebuild_found(self):
         ps = ("  101  31:05 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test -project Appone.xcodeproj\n"
               "  102  05:00 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test -project Appone.xcodeproj\n"
@@ -3146,7 +3155,7 @@ class FailingTestsTests(unittest.TestCase):
 
 class MainGateTests(unittest.TestCase):
     def test_gate_state(self):
-        from review import gate_state
+        from review import GATE_GIVE_UP, gate_state
         self.assertEqual(gate_state(None, None, 100), "idle")
         self.assertEqual(gate_state({"sha": "a", "started": 0}, None, 100), "running")
         self.assertEqual(gate_state({"sha": "a", "started": 0}, "0\n", 100), "green")
@@ -3154,8 +3163,8 @@ class MainGateTests(unittest.TestCase):
         self.assertEqual(gate_state({"sha": "a", "started": 0}, "124\n", 100), "timeout",
                          "a timed-out gate (long simulator queue) is not a red main")
         self.assertEqual(gate_state({"sha": "a", "started": 0}, "", 100), "running")  # file not written yet
-        self.assertEqual(gate_state({"sha": "a", "started": 0}, None, 3601), "timeout")
-        self.assertEqual(gate_state({"sha": "a", "started": 0}, "1", 3601), "red")
+        self.assertEqual(gate_state({"sha": "a", "started": 0}, None, GATE_GIVE_UP + 1), "timeout")
+        self.assertEqual(gate_state({"sha": "a", "started": 0}, "1", GATE_GIVE_UP + 1), "red")
 
     def test_red_issue_open(self):
         from review import red_issue_open
