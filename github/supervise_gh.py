@@ -172,12 +172,19 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
     return problems, owner
 
 
+SEEN_META = {"retro", "tick", "resumed", "owner-list"}
+
+
 def new_problems(problems, seen, now, wait=REWAKE):
-    """Problems not woken for in the last `wait` seconds (minute and hour counts do not change the key)."""
+    """Problems not woken for in the last `wait` seconds (minute and hour counts do not change the key).
+    Once a problem clears on a tick, its throttle clears too, so a new stall on the same card wakes at once."""
     import re
+    keys = {re.sub(r"\d+ (min|h)\b", r"N \1", p): p for p in problems}
+    for k in list(seen):
+        if k not in SEEN_META and k not in keys:
+            del seen[k]
     fresh = []
-    for p in problems:
-        key = re.sub(r"\d+ (min|h)\b", r"N \1", p)
+    for key, p in keys.items():
         if now - seen.get(key, 0) >= wait:
             seen[key] = now
             fresh.append(p)
