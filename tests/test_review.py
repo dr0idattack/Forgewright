@@ -456,6 +456,19 @@ class WatchdogTests(unittest.TestCase):
             review.watchdog()
         self.assertEqual([a for a in ran if a[0] == "kill"], [("kill", "70794")])
 
+    def test_failed_check_shows_the_lines_that_failed(self):
+        # PR #288, Dec 22: the unit tests did not start; the report showed the last 15 lines, all of passed UI tests.
+        import review
+        out = ("Test Case '-[A b]' failed (0.1 seconds).\n/t/A.swift:3: error: -[A b] : no chain\n"
+               + "".join(f"Test Case '-[U t{n}]' passed (1 seconds){'.' * 150}\n" for n in range(40)) + "Testing started\n")
+        def text(exit_code):
+            r = subprocess.CompletedProcess("c", exit_code, out, "")
+            return "\n".join(review.run_check("c", lambda c: r, "/t")[1])
+        self.assertIn("no chain", text(65))
+        self.assertIn("'-[A b]' failed", text(65))
+        self.assertIn("Testing started", text(65))
+        self.assertNotIn("no chain", text(0))  # a pass keeps the short tail
+
     def test_lock_that_gave_up_is_no_turn(self):
         # PR #298, Dec 22: lockf stopped after its own 40 min with exit 75; the builder got a fix round for it.
         import review
