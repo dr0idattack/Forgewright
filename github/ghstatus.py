@@ -316,7 +316,7 @@ def act(project, action, number, text=""):
         body = json.loads(gh("issue", "view", issue_no, "--repo", repo, "--json", "body"))["body"] or ""
         gh("issue", "edit", issue_no, "--repo", repo, "--body-file", "-", input=f"{body.rstrip()}\n\n{section}\n")
         labels = [l["name"] for l in json.loads(gh("issue", "view", issue_no, "--repo", repo, "--json", "labels"))["labels"]]
-        old = [l for l in labels if l.startswith("fx:")]
+        old = [l for l in labels if l.startswith("fx:") or l == "owner:human"]
         args = ["issue", "edit", issue_no, "--repo", repo, "--add-label", "fx:plan"]
         for l in old:
             if l != "fx:plan":
@@ -367,7 +367,7 @@ def act(project, action, number, text=""):
                 return {"ok": True, "message": f"Filed #{fix} with your notes; #{n} comes back to you when it is merged."}
             to_plan(n, f"## Owner answer ({stamp}), binding for this issue\n\n{text}")
             gh("issue", "comment", n, "--repo", repo, "--body",
-               "Owner answered on the dashboard; the answer is in the issue body. Back to planning.")
+               "<!-- factory -->\nOwner answered on the dashboard; the answer is in the issue body. Back to planning.")
             msg = f"Answer saved on #{n}; it goes back to planning on the next pass."
         else:
             return {"ok": False, "message": f"unknown action {action}"}

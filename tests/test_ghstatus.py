@@ -101,6 +101,15 @@ class OwnerActions(unittest.TestCase):
         self.assertIn("fx:plan", edit)
         self.assertIn("fx:needs-owner", edit)
 
+    def test_answer_releases_human_hold_for_planning(self):
+        calls = []
+        fake = self.fake_gh(calls, labels=("fx:needs-owner", "owner:human"))
+        with mock.patch.object(ghstatus.subprocess, "run", fake):
+            self.assertTrue(ghstatus.act("demogame", "answer", 14, "Measured 12 minutes.")["ok"])
+        edit = next(a for a, _ in calls if "--add-label" in a)
+        self.assertIn("fx:plan", edit)
+        self.assertIn(("--remove-label", "owner:human"), list(zip(edit, edit[1:])))
+
     def test_empty_answer_is_refused(self):
         self.assertFalse(ghstatus.act("demogame", "answer", 14, "  ")["ok"])
 
