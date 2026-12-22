@@ -22,6 +22,11 @@ class Commands(unittest.TestCase):
     def setUpClass(cls):
         cls.r = load_review("demogame")
 
+    def test_additional_acceptance_runs_concrete_checks(self):
+        card = "## Also in Acceptance\n- `--smoke`\n- `--playthrough --mission <id>`\n"
+        self.assertEqual(self.r.acceptance_commands(card), [
+            "timeout 120 ~/tools/godot --headless --path . -- --smoke"])
+
     def test_bold_acceptance_stops_at_next_section(self):
         card = ("**Acceptance**\n```bash\ntimeout 120 uv run pytest tests\n```\n"
                 "**Notes**\n`uv run other.py`\n")
