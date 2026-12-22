@@ -5597,6 +5597,17 @@ class PreCheckTests(unittest.TestCase):
         self.assertFalse(_review.needs_prebuild_plan("Fix `App/Game.swift`\n\n## Acceptance\n- pass", "hard", "opus", enabled=True))
         self.assertFalse(_review.needs_prebuild_plan(f"Fix crash\n\n## {_review.PLAN_MARK}\n1. do it", "hard", "opus", enabled=True))
 
+    def test_dispatch_rules_includes_builder_lessons_when_configured(self):
+        with mock.patch.object(_review, "lessons_text", return_value="\n\nLessons:\n- Use targeted tests"):
+            text = _review.dispatch_rules("PLA-5")
+        self.assertIn(_review.DISPATCH_MARK, text)
+        self.assertIn("- Use targeted tests", text)
+
+    def test_side_pre_lint_flags_non_paperwork_blockers_and_ignores_paperwork(self):
+        with mock.patch.object(_review, "pre_check", return_value=[self.NO_SHA, "Scratch file in diff: tmp/a.log"]):
+            blockers = _review.side_pre_lint({"headRefOid": "abc1234"}, "/t", "body", "spec")
+        self.assertEqual(blockers, ["Scratch file in diff: tmp/a.log"])
+
     def _timed_out_check(self, out):
         def runner(tree):
             def run(c):
