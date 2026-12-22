@@ -117,8 +117,9 @@ TIERS = {
     },
     "antigravity": {
         "plan": ("gemini-4-neon", "medium"),  # owner 2026-11-27: Neon plans; never Argon
-        "exec": ("gemini-helium", "medium"),  # owner 2026-12-18: Helium is more efficient than Hydrogen
+        "exec": ("gemini-4-neon", "medium"),  # owner 2026-12-22: favor expanded Neon capacity
         "art": ("gemini-4-neon", "medium"),  # owner 2026-11-19: try Neon; Hydrogen's poses drifted
+        "easy": ("gemini-helium", "medium"),  # Helium stays the fallback and easy tier
     },
     "grok": {  # owner 2026-11-30: Grok CLI, its own agent and side slot (Cyrus has no Grok runner)
         "plan": ("grok-4.7", "high"),
@@ -497,11 +498,9 @@ def route_agent(title, description, label=None):
     if re.search(r"model=(?:opus|sonnet|haiku|fable)\b", (description or "").replace("\\", "")):
         return "claude"  # PLA-1052: a Claude model tag is Claude work; balance() must not move it to another vendor
     label = label or keyword_label(title, description)
-    # Claude's weekly quota is the scarce one: Claude plans and designs, Codex builds.
+    # Favor expanded Antigravity Neon capacity for design and sound; Claude keeps explicit tags and fallbacks.
     kind = label["kind"]
-    if kind == "design":
-        return "claude"
-    if kind == "sound":
+    if kind in ("design", "sound"):
         return "antigravity"
     if kind == "writing" and label["difficulty"] != "hard":
         return "opencode"
@@ -509,12 +508,11 @@ def route_agent(title, description, label=None):
 
 
 def balance(agent, art, codex_ok, loads, opencode_ok=True, agy_ok=True, grok_ok=False):
-    """Spread general work over the least busy builder. Claude (scarce quota), sound (Antigravity) and
-    writing (opencode) keep their specialist. Art never goes to opencode. Ties prefer opencode (owner 2026-12-07:
-    use the OpenCode Go quota on Kimi first), then codex, then antigravity."""
+    """Spread general work over the least busy builder. Specialists keep their builder. Art never goes to
+    opencode. Ties prefer antigravity (owner 2026-12-22: expanded Neon capacity), then opencode, then codex."""
     if agent != "codex":
         return agent
-    pool = ([] if art else ["opencode"]) + ["codex", "antigravity", "grok"]
+    pool = ["antigravity"] + ([] if art else ["opencode"]) + ["codex", "grok"]
     if not codex_ok:
         pool.remove("codex")
     if not opencode_ok and "opencode" in pool:
@@ -1217,9 +1215,10 @@ def agy_reset_seconds(output):
 
 
 def agy_other(model):
-    """The other Antigravity model: Neon plans, Helium executes. One stands in while the other is out of quota."""
-    ex, plan = TIERS["antigravity"]["exec"][0], TIERS["antigravity"]["plan"][0]
-    return plan if model == ex else ex
+    """The other Antigravity model: Neon executes/plans, Helium is the fallback/easy tier. One stands in while the other is out of quota."""
+    ex = TIERS["antigravity"]["exec"][0]
+    alt = TIERS["antigravity"].get("easy", TIERS["antigravity"]["plan"])[0]
+    return alt if model == ex else ex
 
 
 def agy_live_model(st, model, now=None):
@@ -3482,8 +3481,19 @@ def dispatch_order(i):
     return PRIORITY_RANK.get(i.get("priority") or 0, 3), num
 
 
-# Owner 2026-11-28: open delegated issues per builder, across all projects (each factory adds the others' counts).
-VENDOR_CAPS = {"claude": 4, "codex": 1, "antigravity": 1, "opencode": 2}  # opencode 2: Kimi (Go) beside linuxbox (owner 2026-12-07)
+# Owner 2026-12-22: favor expanded Antigravity Neon capacity (2 parallel when load allows) and trim Claude cap.
+VENDOR_CAPS = {"claude": 2, "codex": 1, "antigravity": 2, "opencode": 2}
+AGY_CONCURRENCY_LOAD = 25
+
+
+def agy_concurrency(load=None):
+    """Concurrent Antigravity jobs allowed on this Mac: VENDOR_CAPS['antigravity'] when load < 25, else 1."""
+    if load is None:
+        try:
+            load = os.getloadavg()[1]
+        except OSError:
+            load = 0
+    return VENDOR_CAPS.get("antigravity", 1) if load < AGY_CONCURRENCY_LOAD else 1
 
 
 def claude_cap(caps, slots):
@@ -4037,9 +4047,10 @@ def agy_finish_action(job, open_pr):
     return "create" if job.get("base", "origin/main") == "origin/main" else "drop"
 
 
-def agy_elsewhere(pgrep_out, own):
-    """True when an Antigravity job runs that this instance did not start (the other project's instance)."""
-    return any(p.strip() and int(p) != own for p in pgrep_out.splitlines())
+def agy_elsewhere(pgrep_out, own, limit=1):
+    """True when at least `limit` other Antigravity jobs run that this instance did not start."""
+    others = [p for p in pgrep_out.splitlines() if p.strip() and int(p) != own]
+    return len(others) >= limit
 
 
 def stop_job(pid, tree, lsof_text=None, killpg=os.killpg, kill=os.kill):
@@ -4072,7 +4083,8 @@ def run_side(lane, issues, st, prs):
         st[J] = None
         return
     if not job and agy_elsewhere(subprocess.run(["pgrep", "-f", SIDE_LANES[lane]["pgrep"]],
-                                                capture_output=True, text=True).stdout, None):
+                                                capture_output=True, text=True).stdout, None,
+                                 limit=agy_concurrency() if lane == "antigravity" else 1):
         return  # the other instance's job holds this lane
     if job:
         if ("pid_start" not in job or (job["pid_start"] and pid_start(job["pid"]) == job["pid_start"])) and \

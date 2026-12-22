@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: favor expanded Antigravity Neon capacity across routing, tiers, concurrency, and head.py
+
+**Why:** Antigravity Neon has expanded capacity compared to Claude's tighter weekly limit.
+**Change:** Added `antigravity[:model]` (default `gemini-4-neon`) to `head.py`. Set `TIERS["antigravity"]["exec"]` to `("gemini-4-neon", "medium")` with `easy` on `gemini-helium` (and `agy_other` toggling Neon <-> Helium). Put `antigravity` first in `balance()`, routed `design` issues to `antigravity`, updated `VENDOR_CAPS` to `claude: 2, antigravity: 2`, and added load-gated `agy_concurrency()` (2 when 5-min load < 25, else 1) in `agy_elsewhere` / `run_side`.
+**Undo:** revert `head.py` and the `TIERS`/`route_agent`/`balance`/`VENDOR_CAPS`/`agy_concurrency` changes in `review.py`.
+
 ## 2026-12-22: inject builder lessons into Linear dispatch and pre-lint side-lane PRs
 
 **Why:** Linear builders only saw `docs/lessons.md` if they remembered to read it, and side-lane PRs (Antigravity/OpenCode) opened ready without a `pr_lint` gate, wasting review rounds on mechanical findings.
