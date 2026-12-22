@@ -5466,6 +5466,10 @@ class PreCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "waited for the test lock"):
                 self._timed_out_check(out)
 
+    def test_targeted_limit_leaves_a_full_run_after_the_longest_lock_wait(self):
+        # Raindoku PR #76, Dec 21: every finished test passed, but the wait for the lock had used most of the 1800 s.
+        self.assertGreaterEqual(_review.SELF_CHECK_TIMEOUT, 2400 + 1800)  # the scripts wait `lockf -t 2400`
+
     def test_tests_that_started_and_hung_still_fail(self):
         findings, _ = self._timed_out_check((b"Test Suite 'A' started at 1\n", b"Waiting for the simulator test lock (x)...\n"))
         self.assertIn("no result after 1860 s", findings[0])  # the real limit, not the 600 s of an acceptance check

@@ -10,7 +10,9 @@ line, and the builder got a fix round for it.
 **Change:** `stop_idle_opencode` in `review.py`: a `lockf` process in the worktree starts the idle clock again.
 `self_check`: a run that only waited for a lock, with no test started, gives the review an error status, which retries.
 A run that started its tests and then hung is still a failure, and its text now shows the real time limit.
-**Undo:** remove the `busy` set and `NO_TURN`.
+**Later the same day:** `SELF_CHECK_TIMEOUT` is 4200 s, not 1800: the longest lock wait (2400 s) plus 1800 s to build
+and run. A Raindoku PR failed at 1800 s with every finished test green, because the wait used most of that time.
+**Undo:** remove the `busy` set and `NO_TURN`; set the limit back to 1800.
 
 ## 2026-12-21: the PR list of a pass does not ask for commits
 
