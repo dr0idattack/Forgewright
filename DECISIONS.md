@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-21: an older OpenCode session in the same worktree is a duplicate too
+
+**Why:** each heal of one issue queued a new session. Three OpenCode sessions and one Claude session then worked in one
+folder and held all 4 slots for an hour while 12 starts waited. The duplicate check saw only Claude processes.
+**Change:** `agent_session_procs` in `review.py` (was `claude_session_procs`) also lists the OpenCode sessions that Cyrus
+starts, so only the newest session of an issue stays. The check for parked or closed issues uses the same list.
+**Undo:** remove the OpenCode part of `AGENT_SESSION`.
+
 ## 2026-12-21: a wait for the test lock is not idle, and not a failed test
 
 **Why:** on a busy Mac a test can wait 30 min or more for the simulator or Xcode lock. The idle check stopped one

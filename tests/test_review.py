@@ -4394,6 +4394,21 @@ class CodexOutRerouteTests(unittest.TestCase):
                  (13, 950.0, "PLA-515"), (14, 990.0, "PLA-515"), (15, 500.0, "PLA-538")]
         self.assertEqual(sorted(duplicate_session_pids(procs)), [10, 12, 13])
 
+    def test_older_opencode_sessions_in_one_worktree_are_duplicates_too(self):
+        # PLA-1637, Dec 21: three OpenCode sessions and one Claude session worked in one folder and held all 4 slots
+        # for an hour while 12 starts waited. Only Claude processes counted. The server child goes with its session.
+        import review
+        run = "opencode run --standalone --format json --print-logs --title Cyrus OpenCode session --model brainiac/m"
+        claude = "/x/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude --output-format stream-json"
+        ps = "\n".join([f"  10 Mon Dec 21 19:47:00 2026 {run}",
+                        "  11 Mon Dec 21 19:47:01 2026 /u/.opencode/bin/opencode serve --stdio --port 0",
+                        f"  12 Mon Dec 21 20:30:00 2026 {run}",
+                        f"  13 Mon Dec 21 20:39:00 2026 {claude}",
+                        "  14 Mon Dec 21 20:41:00 2026 opencode run --title my own work"])
+        lsof = "".join(f"p{p}\nn/Users/u/.cyrus/worktrees/PLA-1637\n" for p in (10, 11, 12, 13, 14))
+        with mock.patch.object(review, "sh", lambda *a, **k: mock.Mock(stdout=ps if a[0] == "ps" else lsof)):
+            self.assertEqual(sorted(review.duplicate_session_pids(review.agent_session_procs())), [10, 12])
+
     def test_only_claude_sessions_count_as_hung(self):
         # PLA-537, Nov 22: an OpenCode session logs nothing to Cyrus until it ends; the hung check killed it mid-edit.
         from review import hung_kill_target

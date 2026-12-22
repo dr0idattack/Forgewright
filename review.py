@@ -948,7 +948,7 @@ def silent_sessions(log_text, live, now, idle=SILENT_IDLE):
 
 
 def duplicate_session_pids(procs):
-    """procs: (pid, start epoch, issue key) for Claude session processes. All but the newest per key."""
+    """procs: (pid, start epoch, issue key) for agent session processes. All but the newest per key."""
     newest = {}
     for pid, start, key in procs:
         if key not in newest or start > newest[key][1]:
@@ -956,13 +956,16 @@ def duplicate_session_pids(procs):
     return [pid for pid, _, key in procs if newest[key][0] != pid]
 
 
-def claude_session_procs():
-    """(pid, start epoch, key) for each Cyrus Claude session process whose cwd is an issue worktree."""
+AGENT_SESSION = re.compile(r"claude-agent-sdk-[^/]*/claude(\s|$)|^\S*opencode run .*--title Cyrus OpenCode session\b")
+
+
+def agent_session_procs():
+    """(pid, start epoch, key) for each Cyrus Claude or OpenCode session process whose cwd is an issue worktree."""
     ps = sh("ps", "-axo", "pid=,lstart=,command=").stdout
     starts = {}
     for line in ps.splitlines():
         parts = line.split(None, 6)
-        if len(parts) == 7 and re.search(r"claude-agent-sdk-[^/]*/claude(\s|$)", parts[6]):
+        if len(parts) == 7 and AGENT_SESSION.search(parts[6]):
             starts[int(parts[0])] = time.mktime(time.strptime(" ".join(parts[1:6]), "%a %b %d %H:%M:%S %Y"))
     out, pid = [], None
     for line in sh("lsof", "-a", "-d", "cwd", "-Fpn").stdout.splitlines():
@@ -996,7 +999,7 @@ def issue_state(key):
 
 
 def stop_parked(issues):
-    for pid, key in parked_session_pids(claude_session_procs(), issues, issue_state):
+    for pid, key in parked_session_pids(agent_session_procs(), issues, issue_state):
         try:
             os.kill(pid, signal.SIGTERM)
             print(f"heal: {key} is parked or closed, killed its session {pid}")
@@ -1005,7 +1008,7 @@ def stop_parked(issues):
 
 
 def stop_duplicates():
-    for pid in duplicate_session_pids(claude_session_procs()):
+    for pid in duplicate_session_pids(agent_session_procs()):
         try:
             os.kill(pid, signal.SIGTERM)
             print(f"heal: killed older duplicate session {pid}")
