@@ -5480,6 +5480,10 @@ def run_pass(st):
 def owner_held(i):
     """A title ending "(owner)" or saying "do not build" waits for the owner: the factory neither starts nor wakes it."""
     t = (i.get("title") or "").rstrip().lower()
+    if t.endswith("(owner)") or "do not build" in t or "(paused)" in t:
+        return True
+    if BACKEND == "github" and "owner:human" not in (i.get("labels") or []) and "## Owner answer (" in (i.get("description") or ""):
+        return False
     # "Decide ..." asks the owner to choose (PLA-587); a builder must not choose for them.
     decide = re.match(r"^(?:[a-z]+-\d+\s*[—-]\s*)?decide\b", t) is not None
     # "Android (paused): ..." waits for the owner to lift a pause (PLA-1137).
@@ -5487,7 +5491,7 @@ def owner_held(i):
     human = re.search(r"\bhuman play-?test", t) is not None
     # A check "on a real device" / "Device check: ..." needs the owner's phone: an agent has none (PLA-1459, PLA-1466).
     device = re.search(r"\b(on|real)[ -](a )?(real )?device\b|^(?:[a-z]+-\d+\s*[—-]\s*)?device check\b", t) is not None
-    return t.endswith("(owner)") or "do not build" in t or "(paused)" in t or decide or human or device
+    return decide or human or device
 
 
 PR_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")

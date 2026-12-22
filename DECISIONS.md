@@ -4,9 +4,9 @@ Newest first. Each entry says what changed, why, and how to undo it.
 
 ## 2026-12-22: assign a builder lane when an `owner:human` card returns to `fx:plan`
 
-**Why:** PR #125 removed `owner:human` on dashboard answers, leaving human-only cards (such as `dungeonring#636`, where the owner answered "have antigravity Neon resolve") in `fx:plan` with no `owner:*` builder label, so `plan_github` skipped them forever and GitHub lanes ignored `model=` tags.
-**Change:** `answer_routing` / `to_plan` in `github/ghstatus.py` assigns the requested builder (`owner:agy` + `[model=gemini-4-neon]`/`[model=gemini-helium]`, `owner:claude` + `[model=...]`, or `owner:local` by default when no builder `owner:*` label is present). `plan_github` in `review.py` defaults orphaned `fx:plan` issues without `owner:human` or `gate:owner` to `owner:local`, and `lane_model` honors vendor-matching `model=` tags on GitHub lanes.
-**Undo:** revert `answer_routing` in `github/ghstatus.py` and the `plan_github` / `lane_model` changes in `review.py`.
+**Why:** PR #125 removed `owner:human` on dashboard answers, leaving human-only cards (such as `dungeonring#636`, where the owner answered "have antigravity Neon resolve") in `fx:plan` with no `owner:*` builder label, so `plan_github` skipped them forever, GitHub lanes ignored `model=` tags, and `owner_held` still blocked `"Human playtest ..."` titles even after a binding `## Owner answer (` cleared `owner:human`.
+**Change:** `answer_routing` / `to_plan` in `github/ghstatus.py` assigns the requested builder (`owner:agy` + `[model=gemini-4-neon]`/`[model=gemini-helium]`, `owner:claude` + `[model=...]`, or `owner:local` by default when no builder `owner:*` label is present). `plan_github` in `review.py` defaults orphaned `fx:plan` issues without `owner:human` or `gate:owner` to `owner:local`, `lane_model` honors vendor-matching `model=` tags on GitHub lanes, and `owner_held` releases title-based `human playtest`/`decide`/`device` holds on `BACKEND == "github"` once a binding `## Owner answer (` is recorded and `owner:human` is cleared.
+**Undo:** revert `answer_routing` in `github/ghstatus.py` and the `plan_github` / `lane_model` / `owner_held` changes in `review.py`.
 
 ## 2026-12-22: use Helium for easy/medium Antigravity execution and Neon for hard execution and planning
 
