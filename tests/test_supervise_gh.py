@@ -16,6 +16,10 @@ def iss(n, labels, mins_ago, body="", title="card"):
 
 
 class FindProblems(unittest.TestCase):
+    def test_paused_plan_is_not_abandoned(self):
+        card = iss(7, ["fx:plan"], 240, title="Work (paused)")
+        self.assertEqual(s.find_problems([card], {}, set(), 0, NOW)[0], [])
+
     def test_ready_card_with_idle_lane_is_stuck(self):
         p, o = s.find_problems([iss(211, ["fx:ready", "owner:claude"], 300)], {"cl": None}, set(), 0, NOW)
         self.assertTrue(any("#211" in x and "idle" in x for x in p))
