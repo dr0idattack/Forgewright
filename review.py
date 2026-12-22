@@ -3565,6 +3565,13 @@ def idle_note(k, waiting):
     return f"heal: {k} ended with no PR, so it holds no slot"
 
 
+def no_pr_takeover(counts, k, description):
+    """Count a no-PR end of k. True on the second for a non-Claude builder: Claude takes over
+    (2026-12-13 and 2026-12-22: Codex stopped twice with no PR, the supervisor moved it by hand)."""
+    counts[k] = counts.get(k, 0) + 1
+    return counts[k] >= 2 and builder_for(description) != "claude"
+
+
 def idle_keys(issues, ends, live, pr_keys, now, starts=None):
     """Delegated, started issues whose last session ended IDLE_AFTER ago with no open PR and no live run.
     PLA-828/839 (2026-11-28): such sessions ended with an answer, not a PR, and their slots stayed taken."""
@@ -5407,7 +5414,18 @@ def run_pass(st):
                 waiting = owner_waiting_keys(prs, live)
                 idle = idle_keys(issues, session_ends(log), live,
                                  {pr_key(p) for p in prs}, time.time(), session_starts(log)) | waiting
+                by_key = {i["identifier"]: i for i in issues}
                 for k in sorted(idle - set(st.get("idle", []))):  # log each one once
+                    i = by_key.get(k)
+                    if k not in waiting and i and no_pr_takeover(st.setdefault("no_pr", {}), k, i["description"]):
+                        new = to_claude(i["description"])
+                        set_description(i["id"], new)
+                        comment(i["id"], with_spec(f"{AT} [agent=claude] The builder ended twice with no PR, so Claude "
+                                                   "takes over. Finish the fix, run the targeted tests, open the PR.", new),
+                                as_owner=True)
+                        idle.discard(k)
+                        print(f"heal: moved {k} to claude: ended twice with no PR")
+                        continue
                     print(idle_note(k, waiting))
                 st["idle"] = sorted(idle)
                 dispatch(issues, st, idle, other_vendor_counts(), cyrus_slots())
