@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: extract `--` test flags in follow-up acceptance and refresh PR body on clean 0-commit fix rounds
+
+**Why:** On `dungeonring#941` (`PR #943`), the arbiter follow-up wrote `Run --picktest and --t book.` without backticks, so `followup_acceptance()` produced no `## Acceptance` block and the factory skipped both checks. When read-only review failed for missing factory logs, both Glimmer and Claude confirmed no code change was needed and printed fresh `BEGIN/END PR REPORT` blocks with 0 commits, which `run_side()` discarded and escalated.
+**Change:** `followup_acceptance()` in `review.py` now extracts `--` test flags and project aliases (both backticked and plain) into `## Acceptance` when `"--"` is in `ACCEPTANCE_ALIASES`. In `run_side()`, when a GitHub fix round makes 0 commits but outputs a complete, unblocked `BEGIN/END PR REPORT`, `report_only_fix_ready()` refreshes the PR body + factory checks (`agy_refresh_pr`), resets `factory/review` status to `pending`, and marks the PR ready for re-review at most once per head SHA (`st["body_refreshed"]`).
+**Undo:** revert `followup_acceptance()`, `report_only_fix_ready()`, and the `run_side()` elif branch in `review.py`.
+
 ## 2026-12-22: configurable `promote_idle_lanes` and `borrow_from_claude` for GitHub lane utilization
 
 **Why:** At milestone tails (e.g. `dungeonring` M6 → M7), `OpenCode` and `Antigravity` sat idle while the remaining M6 cards queued single-file on the 1 `Claude` slot and `promote_backlog` held back unblocked M7 `owner:local` cards.
