@@ -3863,6 +3863,16 @@ class UiGuardTests(unittest.TestCase):
 
 
 class SoundGuardTests(unittest.TestCase):
+    def test_forbidding_a_new_sound_file_is_not_a_request(self):
+        # Two specs forbade a new file and still failed on "no audio file" (3 rounds on one PR).
+        from review import sound_guard
+        v = {"verdict": "pass", "findings": []}
+        for text in ("Use the lose sounds that exist. No new or changed sound file.",
+                     "reuse the existing `sfx-record-flip` sound without adding new audio files.",
+                     "Do not add a second sound on top."):
+            self.assertEqual(sound_guard({"title": "t", "description": text}, ["App/Audio.swift"], v)["verdict"], "pass", text)
+        self.assertEqual(sound_guard({"title": "t", "description": "No crash. Add a new hit sound."}, ["App/a.swift"], v)["verdict"], "fail")
+
     def test_audio_path_is_not_a_sound_request(self):
         # Demo Game #220/#222: "add scripts/core/audio.gd" asked for code, the guard read it as "add audio".
         from review import sound_guard
