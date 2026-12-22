@@ -5552,6 +5552,13 @@ class PreCheckTests(unittest.TestCase):
         self.assertNotIn("Co-authored-by", body)
         self.assertNotIn("Generated with", body)
 
+    def test_record_review_tracks_reviewer_and_builder_verdicts(self):
+        st = {"reviewer_verdicts": [[100, "codex", "claude", "fail", ["tests"]]]}
+        now = 100 + _review.REVIEW_PERIOD + 10
+        _review.record_review(st, "PLA-1", "fail", now, "abc1234", ["tests"], reviewer="codex", builder="antigravity")
+        self.assertEqual(len(st["reviewer_verdicts"]), 1)
+        self.assertEqual(st["reviewer_verdicts"][0], [int(now), "codex", "antigravity", "fail", ["tests"]])
+
     def _timed_out_check(self, out):
         def runner(tree):
             def run(c):

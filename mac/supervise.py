@@ -139,6 +139,22 @@ def touched_prs(repo, now):
         return None
 
 
+def reviewer_lines(rows, now, days=7):
+    """Per-reviewer 7-day fail rates for the daily retro prompt, or empty string when none exist."""
+    cutoff = now - days * 86400
+    by_rev = {}
+    for r in rows or ():
+        if len(r) < 4 or r[0] < cutoff:
+            continue
+        n, f = by_rev.get(r[1], (0, 0))
+        by_rev[r[1]] = (n + 1, f + (1 if r[3] == "fail" else 0))
+    if not by_rev:
+        return ""
+    return "Reviewer fail rates (7d): " + ", ".join(
+        f"{rev} {round(100 * f / n)}% fail ({f}/{n})" for rev, (n, f) in sorted(by_rev.items())
+    ) + "."
+
+
 def retro_prompt(repo, state_file, lessons, trend, scores):
     log = state_file.replace("state", "review", 1).replace(".json", ".log")
     return RETRO.format(repo=repo, owner=OWNER, lessons=lessons, log=log, trend=trend, scores=scores)
@@ -442,6 +458,9 @@ def run_retro(repo, now):
     rows = st.get("reviews") or []
     trend = ghstatus.trend_line(ghstatus.review_trend(rows, now))
     scores = ghstatus.score_lines(ghstatus.lessons_scores(rows, st.get("runs") or []), rows)
+    rev_line = reviewer_lines(st.get("reviewer_verdicts") or [], now)
+    if rev_line:
+        scores = f"{scores}\n{rev_line}" if scores else rev_line
     with open(LOG, "a") as log:
         log.write(f"{time.strftime('%m-%d %H:%M')} daily retro: {repo}\n")
     args, stdin = head.command(get("FACTORY_HEAD", "claude"), retro_prompt(repo, state_file, LESSONS, trend, scores),

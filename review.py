@@ -2761,9 +2761,9 @@ def review(pr, st=None):
     ok = v["verdict"] == "pass"
     set_status(sha, "success" if ok else "failure", f"{reviewer}: {v['verdict']}" + (f", {FAST_TRACK}" if small else ""))
     print(f"review PR #{pr['number']} ({key}): {v['verdict']} by {reviewer}")
-    if CURRENT.get("st") is not None:  # GitHub projects: the pass state, saved at the end of the pass
+    if CURRENT.get("st") is not None:  # pass state, saved at the end of the pass (or merged from review-job)
         record_review(CURRENT["st"], key, v["verdict"], time.time(), lessons_version(), fail_kinds(v, reviewer),
-                      lessons_arm(key))
+                      lessons_arm(key), reviewer=reviewer, builder=builder)
     failures = pr_fail_rounds(pr["number"])
     if ok:
         if not small and not auto_merge_ok(pr_files(pr["number"]), iss["description"]):
@@ -3382,14 +3382,20 @@ def fail_kinds(v, reviewer):
     return sorted({next((k for k, rx in rules if re.search(rx, t.lower())), "other") for t in texts} or {"other"})
 
 
-def record_review(st, key, verdict, now, version="", kinds=(), arm=""):
+def record_review(st, key, verdict, now, version="", kinds=(), arm="", reviewer="", builder=""):
     """Keep each pass/fail verdict for 4 weeks, with the lessons version that was live: the fail rate and the
     score of each lessons version (ghstatus.lessons_scores) show if the lessons work. While the A/B holdout is on,
-    the row also names the issue's arm (lessons_arm) for ghstatus.holdout_scores."""
+    the row also names the issue's arm (lessons_arm) for ghstatus.holdout_scores. When reviewer is set, also keep
+    per-reviewer/builder verdict rows in reviewer_verdicts for calibration."""
     rows = [r for r in st.get("reviews", []) if now - r[0] < REVIEW_PERIOD]
     if verdict in ("pass", "fail"):
         rows.append([int(now), key, verdict, version, list(kinds)] + ([arm] if arm and LESSONS_HOLDOUT > 0 else []))
     st["reviews"] = rows
+    if reviewer:
+        rv = [r for r in st.get("reviewer_verdicts", []) if now - r[0] < REVIEW_PERIOD]
+        if verdict in ("pass", "fail"):
+            rv.append([int(now), reviewer, builder, verdict, list(kinds)])
+        st["reviewer_verdicts"] = rv
 
 
 TOKENS_USED = re.compile(r"tokens used[:\s]*([\d,]+)", re.I)  # codex exec prints "tokens used" then the count
