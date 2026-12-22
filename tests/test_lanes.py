@@ -507,6 +507,32 @@ class BorrowFromLocal(unittest.TestCase):
         self.assertIn("You work on GitHub issue DR-2", started[0][4])
         self.assertEqual(st["cl"]["key"], "DR-2")
 
+    def test_idle_antigravity_borrows_from_busy_claude_queue_when_configured(self):
+        r = self.r
+        building = gh_issue(882, ["fx:building", "owner:claude"], desc="[agent=claude]\n\nHarder fights.")
+        pinned = gh_issue(899, ["fx:ready", "owner:claude"],
+                          desc="[agent=claude]\n\nA separate Claude session builds this card, at the owner's request.")
+        target = gh_issue(915, ["fx:ready", "owner:claude"], desc="[agent=claude]\n\nCapture complete acceptance logs.")
+        tracker, st, started = mock.Mock(), {"cl": {"key": "DR-882", "pid": 123}}, []
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.object(r, "BORROW_FROM_CLAUDE", 0):
+            self.assertIsNone(r.borrow_from_claude("antigravity", [building, pinned, target], st, today="2026-12-22"))
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.object(r, "BORROW_FROM_CLAUDE", 5), \
+             mock.patch.dict(r.GITHUB_LANES["antigravity"], {"dir": d, "model": "gemini-helium"}), \
+             mock.patch.object(r, "sh", lambda *a, **k: Done()), \
+             mock.patch.object(r.subprocess, "Popen", lambda cmd, **k: started.append(cmd) or mock.Mock(pid=99)):
+            r.start_github_work("antigravity", [building, pinned, target], st)
+        self.assertEqual(len(started), 1)
+        self.assertIn("gemini-4-neon", started[0])
+        self.assertIn("DR-915", started[0][-1])
+        tracker.swap_label.assert_called_once_with("DR-915", "owner:claude", "owner:agy")
+        self.assertEqual(st["agy"]["key"], "DR-915")
+        self.assertEqual(st["agy"]["model"], "gemini-4-neon")
+        self.assertEqual(st["borrowed_claude"], {"day": r.time.strftime("%Y-%m-%d"), "antigravity": 1})
+
 
 class AcceptanceGate(unittest.TestCase):
     """A PR whose factory-run acceptance checks fail at its head goes back to the builder before any LLM review,

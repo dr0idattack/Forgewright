@@ -40,6 +40,24 @@ class PromoteBacklog(unittest.TestCase):
         issues = [gh_issue(52, ["fx:backlog", "owner:local", "m3"]), gh_issue(40, ["fx:building", "owner:local", "m2"])]
         self.assertEqual(self.run_it(issues)[1], [])
 
+    def test_promote_idle_lanes_feeds_starved_lane_from_next_milestone_when_enabled(self):
+        # m6 still has active owner:claude work (#882, #899), while owner:local has zero active m6 work and unblocked m7 cards.
+        issues = [
+            gh_issue(882, ["fx:building", "owner:claude", "m6"]),
+            gh_issue(899, ["fx:ready", "owner:claude", "m6"]),
+            gh_issue(856, ["fx:backlog", "owner:local", "m7"]),
+            gh_issue(867, ["fx:backlog", "owner:local", "m7"]),
+            blocked(gh_issue(862, ["fx:backlog", "owner:local", "m7"])),
+            gh_issue(863, ["fx:backlog", "owner:claude", "m7"]),  # claude still busy in m6 -> waits
+            gh_issue(900, ["fx:backlog", "owner:local", "m8"]),   # only earliest ready milestone m7 promotes
+        ]
+        with mock.patch.object(self.r, "PROMOTE_IDLE_LANES", False):
+            self.assertEqual(self.run_it(issues)[1], [])
+        with mock.patch.object(self.r, "PROMOTE_IDLE_LANES", True):
+            out, moves, _ = self.run_it(issues)
+        self.assertEqual(moves, [("DR-856", "fx:plan"), ("DR-867", "fx:plan")])
+        self.assertEqual(out, ["DR-856", "DR-867"])
+
     def test_unblocked_backlog_joins_its_milestone_under_way(self):
         issues = [gh_issue(136, ["fx:backlog", "owner:local", "m2"]), blocked(gh_issue(137, ["fx:backlog", "owner:local", "m2"])),
                   gh_issue(52, ["fx:backlog", "owner:local", "m3"]), gh_issue(145, ["fx:building", "owner:local", "m2"])]
