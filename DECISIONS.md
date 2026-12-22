@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: a lock that gave up is no test failure
+
+**Why:** a targeted run waited 40 min for the simulator lock. Then `lockf` stopped with exit 75, before the factory's own
+limit. The review counted that as a failed test and the builder got a fix round with nothing to fix.
+**Change:** `run_check` in `review.py` gives `NO_TURN` for exit 75 when the output shows only the wait. The review then sets
+an error status and tries again, as it does for its own time limit.
+**Undo:** remove `LOCKF_GAVE_UP`.
+
 ## 2026-12-21: a main gate's time limit leaves out the wait for a lock
 
 **Why:** all projects share one Xcode lock. Main gates waited 24 and 36 min for it inside their own limit, and one gave up
