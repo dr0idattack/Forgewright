@@ -3620,6 +3620,25 @@ def idle_keys(issues, ends, live, pr_keys, now, starts=None):
             and i["identifier"] not in live and i["identifier"] not in pr_keys}
 
 
+PREBUILD_PLAN = str(projectcfg.get("prebuild_plan", "", local=False) or "").lower() in ("1", "true", "yes")
+HAS_FILE_HINT = re.compile(r"\b[\w-]+/[\w./-]+\.[A-Za-z0-9]{1,6}\b")
+HAS_ACCEPTANCE = re.compile(r"^##\s+Acceptance\b", re.I | re.M)
+
+
+def needs_prebuild_plan(desc, difficulty, model, enabled=None):
+    """True when dispatch should attach a step plan before starting a builder: always for local models, and
+    optionally (prebuild_plan=1) for under-specified medium/hard Linear tickets lacking file hints or Acceptance."""
+    desc = desc or ""
+    if PLAN_MARK in desc:
+        return False
+    if is_local_model(model):
+        return True
+    on = PREBUILD_PLAN if enabled is None else bool(enabled)
+    if not on or difficulty not in ("medium", "hard"):
+        return False
+    return not (HAS_FILE_HINT.search(desc) and HAS_ACCEPTANCE.search(desc))
+
+
 def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
     """Delegate every open issue of this project nobody is working on, with an agent selector.
     MAX_ACTIVE caps the open delegated issues (owner 2026-11-24: Appone gets one slot while Appfive is built).
@@ -3678,7 +3697,7 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
             active -= 1  # this builder is full: the issue waits for a later pass
             continue
         used[agent] = used.get(agent, 0) + 1
-        if is_local_model(cfg.get("model")) and PLAN_MARK not in desc:
+        if needs_prebuild_plan(desc, difficulty, cfg.get("model")):
             plan = local_plan(i["title"], desc, i["identifier"])
             if plan:
                 desc = with_local_plan(desc, cfg["model"], plan)
