@@ -4658,7 +4658,7 @@ def acceptance_commands(desc):
     of a fenced code block, and a whole line that is plainly a command. Cards that fenced their checks had none of
     them run, so the reviewer saw "author-reported only" (demogame PRs #282, #283, #284)."""
     spec = (desc or "").split("## Local model plan")[0]
-    m = re.search(r"^## Acceptance[^\n]*\n(.*?)(?=^## |\Z)", spec, re.S | re.M)
+    m = re.search(r"^## (?:Also in )?Acceptance[^\n]*\n(.*?)(?=^## |\Z)", spec, re.S | re.M)
     if not m:
         m = re.search(r"^\*\*Acceptance\*\*[ \t]*\r?\n(.*?)(?=^## |^\*\*[^*\n]+\*\*[ \t]*\r?$|\Z)",
                       spec, re.S | re.M)
@@ -4679,6 +4679,8 @@ def acceptance_commands(desc):
             spans = [text] if ACCEPTANCE_BARE.match(text) else []
         for span in spans:
             span = span.strip()
+            if re.search(r"<[\w-]+>", span):  # unresolved argument, unsafe as shell redirection
+                continue
             if span in ACCEPTANCE_ALIASES:
                 cmd = ACCEPTANCE_ALIASES[span]
             elif span.startswith("--") and "--" in ACCEPTANCE_ALIASES:
