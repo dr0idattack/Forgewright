@@ -1042,3 +1042,9 @@ the session; the test run died and the work stayed uncommitted. DR-420 banned th
 **Change:** `review.py` counts no-PR ends per issue (`no_pr_takeover`); on the second, a non-Claude issue is retagged
 to Claude and woken.
 **Undo:** remove the `no_pr_takeover` branch in the idle loop.
+
+## Pending mark is no verdict for a fix round (2026-12-22)
+**Why:** a merge from main was pushed while a review ran; the FAIL landed on the old head and the new head held only
+the factory pending mark, so a draft PR sat with no fix round.
+**Change:** `fix_status` skips a head status whose description is `PENDING_MARK` and uses the last review verdict.
+**Undo:** remove the `PENDING_MARK` check in `fix_status`.
