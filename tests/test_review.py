@@ -445,6 +445,17 @@ class AgyFixTests(unittest.TestCase):
 
 
 class WatchdogTests(unittest.TestCase):
+    def test_watchdog_stops_a_swiftpm_test_whose_run_ended(self):
+        # Dec 21: `timeout` stopped `swift test`, but its xctest has a process group of its own and kept 5 cores busy.
+        import review
+        x = "/Applications/Xcode.app/Contents/Developer/usr/bin/xctest -XCTest JukeCoreTests.LevelDecodeTests/testA"
+        ps = f"70794     1 {x}\n 5044  4854 {x}\n  881     1 /usr/sbin/cron\n  882     1 vim xctest -XCTest notes\n"
+        ran = []
+        with mock.patch.object(review, "sh", lambda *a, **k: ran.append(a) or mock.Mock(
+                stdout=ps if a == ("ps", "-axo", "pid=,ppid=,command=") else "")):
+            review.watchdog()
+        self.assertEqual([a for a in ran if a[0] == "kill"], [("kill", "70794")])
+
     def test_hung_xcodebuild_found(self):
         ps = ("  101  31:05 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test -project Appone.xcodeproj\n"
               "  102  05:00 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test -project Appone.xcodeproj\n"
