@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: prioritize main gates on the Xcode lock and coalesce early main-gate runs
+
+**Why:** Main gates set `SIM_LOCK_PRIORITY=1`, but `mac/xcodebuild` ignored it, so builders queued ahead of main gates and caused repeated load waits. Also, rapid consecutive merges ran two full gates back-to-back.
+**Change:** `mac/xcodebuild` uses `${lock}.prio` so callers with `SIM_LOCK_PRIORITY=1` hold priority while waiting and running, and normal builders yield until `.prio` is free. `main_gate` in `review.py` (`gate_superseded`) stops a gate that started under `GATE_COALESCE_WINDOW` (300 s) when a newer `origin/main` lands so both merges gate together.
+**Undo:** remove the `.prio` logic from `mac/xcodebuild` and set `GATE_COALESCE_WINDOW` to 0.
+
 ## 2026-12-22: track per-reviewer verdicts and show 7-day review health on Mac status
 
 **Why:** Mac lanes recorded review fail kinds in `state*.json`, but neither the status page nor the daily retro showed per-reviewer fail rates or top fail kinds across lanes.

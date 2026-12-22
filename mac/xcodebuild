@@ -40,7 +40,19 @@ if ! lockf -s -t 0 "$lock" true 2>/dev/null; then
   echo "xcodebuild: waiting for the Mac Xcode lock ($lock); another build or test is running..." >&2
 fi
 export XCODE_LOCK_HELD=1
+wait="${XCODE_LOCK_WAIT:-2400}"
+prio="${lock}.prio"
+# Main gates set SIM_LOCK_PRIORITY=1: they hold <lock>.prio while waiting/running so new normal builders
+# yield instead of queueing ahead of the main gate on <lock>.
+if [ "$SIM_LOCK_PRIORITY" = "1" ]; then
+  exec lockf -t "$wait" "$prio" lockf -t "$wait" "$lock" \
+    /usr/bin/timeout -k 30 "${XCODE_MAX_SECONDS:-2700}" "$real" "$@"
+fi
+if ! lockf -s -t 0 "$prio" true 2>/dev/null; then
+  echo "xcodebuild: waiting for priority main gate ($prio)..." >&2
+  lockf -t "$wait" "$prio" true
+fi
 # A hard time limit per run (default 45 min; the full UI suite takes about 13), so a hung build
 # always frees the lock. TERM first, KILL 30 s later.
-exec lockf -t "${XCODE_LOCK_WAIT:-2400}" "$lock" \
+exec lockf -t "$wait" "$lock" \
   /usr/bin/timeout -k 30 "${XCODE_MAX_SECONDS:-2700}" "$real" "$@"
