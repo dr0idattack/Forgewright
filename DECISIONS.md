@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-21: a wait for the test lock is not idle, and not a failed test
+
+**Why:** on a busy Mac a test can wait 30 min or more for the simulator or Xcode lock. The idle check stopped one
+OpenCode builder three times during such a wait. The factory's own targeted test run hit its time limit in the same
+line, and the builder got a fix round for it.
+**Change:** `stop_idle_opencode` in `review.py`: a `lockf` process in the worktree starts the idle clock again.
+`self_check`: a run that only waited for a lock, with no test started, gives the review an error status, which retries.
+A run that started its tests and then hung is still a failure, and its text now shows the real time limit.
+**Undo:** remove the `busy` set and `NO_TURN`.
+
 ## 2026-12-21: the PR list of a pass does not ask for commits
 
 **Why:** all lanes of one GitHub account share 5000 GraphQL points per hour, and passes failed with "API rate limit

@@ -1044,9 +1044,11 @@ def stop_hung(st, issues, live, now):
 
 
 def stop_idle_opencode(issues, live, now, lsof_text):
-    """Kill OpenCode sessions with no worktree change for OPENCODE_IDLE, so their Cyrus slot frees."""
+    """Kill OpenCode sessions with no worktree change for OPENCODE_IDLE, so their Cyrus slot frees.
+    A `lockf` in the worktree is a build or test that runs or waits in line, with its own time limit: the session is
+    busy, and its idle clock starts again (PLA-1637, Dec 21: stopped 3 times while its tests waited)."""
     by_key = {i["identifier"]: i for i in issues}
-    procs, pid, command = [], None, ""
+    procs, pid, command, busy = [], None, "", set()
     for line in lsof_text.splitlines():
         if line.startswith("p"):
             pid = int(line[1:])
@@ -1054,6 +1056,11 @@ def stop_idle_opencode(issues, live, now, lsof_text):
             command = line[1:]
         elif line.startswith("n") and command == "opencode" and (m := WORKTREE_CWD.search(line)):
             procs.append((pid, command, m.group(1)))
+        elif line.startswith("n") and command == "lockf" and (m := WORKTREE_CWD.search(line)):
+            busy.add(m.group(1))
+    for key in busy & {k for _, _, k in procs} & set(by_key):
+        with contextlib.suppress(OSError):
+            os.utime(os.path.join(WORKTREES, key, ".git"), (now, now))  # worktree_newest reads this time
     newest = {key: worktree_newest(os.path.join(WORKTREES, key)) for _, _, key in procs
               if os.path.isdir(os.path.join(WORKTREES, key))}
     killed = {}
@@ -2304,6 +2311,8 @@ def self_check(pr, tree, body, findings, spec=""):
     for c in cmds:
         code, lines = run_check(c, run, tree)
         parts += lines
+        if code == NO_TURN:  # a busy Mac is not the builder's fault (PR #296, Dec 21): the error status retries it
+            raise RuntimeError(f"the targeted tests only waited for the test lock at {head[:7]}, will retry")
         if code != 0:
             failed.append(f"Targeted test `{c}` fails at {head[:7]} (exit {code}), run by the factory:\n\n" + "\n".join(lines[2:-1]))
     section = "\n".join(parts).strip()
@@ -4673,13 +4682,20 @@ def run_acceptance(tree, desc, runner=None):
     return "\n".join(parts).strip()
 
 
+NO_TURN = "no turn"  # run_check's exit code for a run that only waited in line for the test lock
+LOCK_WAIT = re.compile(r"waiting for .*\block\b", re.I)  # printed by sim-lock.sh, gate.sh and mac/xcodebuild
+TESTS_BEGAN = re.compile(r"^Test (?:Suite|Case) ", re.M)
+
+
 def run_check(c, runner, tree):
     """(exit code, PR-body lines with the PASS/FAIL mark and the output tail) for one check."""
     try:
         r = runner(c)
         code, out = r.returncode, (r.stderr or "") + (r.stdout or "")  # result lines last
-    except subprocess.TimeoutExpired:
-        code, out = "timeout", f"(no result after {command_timeout(c)} s)"
+    except subprocess.TimeoutExpired as e:
+        said = "\n".join(t.decode(errors="replace") if isinstance(t, bytes) else t or "" for t in (e.stderr, e.output))
+        code, out = NO_TURN if LOCK_WAIT.search(said) and not TESTS_BEGAN.search(said) else "timeout", \
+            f"(no result after {e.timeout:.0f} s)"
     lines = [ln for ln in clean_output(out, tree).splitlines() if ln.strip()][-15:]
     mark = "PASS" if code == 0 else "FAIL"
     return code, [f"**{mark}** `{c}` (exit {code})", "", "```", "\n".join(lines)[-1500:] or "(no output)", "```", ""]

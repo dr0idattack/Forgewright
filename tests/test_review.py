@@ -4415,6 +4415,31 @@ class CodexOutRerouteTests(unittest.TestCase):
         self.assertEqual(sorted(killed), [1, 2])
         self.assertEqual(len(posted), 1)
 
+    def test_opencode_that_waits_for_a_test_run_is_not_idle(self):
+        # PLA-1637, Dec 21: stopped 3 times while its tests waited in line for the simulator lock. The clock starts
+        # again after the run, so the session has time to use the result.
+        import review
+        with tempfile.TemporaryDirectory() as d:
+            tree = os.path.join(d, ".cyrus", "worktrees", "PLA-5")
+            os.makedirs(tree)
+            open(os.path.join(tree, ".git"), "w").close()
+            os.utime(os.path.join(tree, ".git"), (1000, 1000))
+            session = f"p1\ncopencode\nn{tree}\n"
+            issue = {"identifier": "PLA-5", "id": "i5", "description": "[agent=opencode] x"}
+            killed, now = [], 1000 + review.OPENCODE_IDLE + 60
+            with mock.patch.object(review, "WORKTREES", os.path.dirname(tree)), \
+                    mock.patch.object(review, "changed_paths", lambda s: []), \
+                    mock.patch.object(review, "sh", lambda *a, **k: mock.Mock(stdout="0")), \
+                    mock.patch.object(review, "process_starts", lambda pids: {}), \
+                    mock.patch.object(review.os, "kill", lambda pid, sig: killed.append(pid)), \
+                    mock.patch.object(review, "comment"):
+                review.stop_idle_opencode([issue], {"PLA-5"}, now, session + f"p2\nclockf\nn{tree}\n")
+                self.assertEqual(killed, [])
+                review.stop_idle_opencode([issue], {"PLA-5"}, now + 120, session)  # the run just ended
+                self.assertEqual(killed, [])
+                review.stop_idle_opencode([issue], {"PLA-5"}, now + review.OPENCODE_IDLE + 60, session)
+                self.assertEqual(killed, [1])
+
     def test_idle_opencode_sessions_are_stopped_by_worktree_age(self):
         # Nov 25: two linuxbox OpenCode sessions held 2 of 3 Cyrus slots for 3 h (PLA-692 idle, 0% CPU) while 14 starts
         # queued. OpenCode logs nothing to Cyrus, so judge it by its worktree: no file change for an hour = hung.
@@ -5422,6 +5447,28 @@ class PreCheckTests(unittest.TestCase):
         self.assertIn("FAIL", posted[0])
         self.assertIn("FooTests.testX failed", posted[0])
         self.assertIn("pre-check", posted[0])
+
+    def _timed_out_check(self, out):
+        def runner(tree):
+            def run(c):
+                raise subprocess.TimeoutExpired(c, 1860, output=out[0], stderr=out[1])
+            return run
+        with mock.patch.object(_review, "targeted_commands", return_value=["scripts/sim-test.sh -only-testing:T/A"]), \
+             mock.patch.object(_review, "targeted_runner", side_effect=runner), mock.patch.object(_review, "doing"), \
+             mock.patch.object(_review, "sh"):
+            return _review.self_check({"number": 7, "headRefOid": "abc1234def"}, "/t", "b", [])
+
+    def test_tests_that_got_no_turn_are_not_the_builders_failure(self):
+        # PR #296, Dec 21: the run waited 31 min for the simulator lock; the builder got a fix round for it.
+        for out in ((None, b"Waiting for the simulator test lock (/tmp/boxcart-sim-test.lock)...\n"),
+                    (b"gate: waiting for simulator lock /tmp/pegforge-sim-test.lock\n", b""),
+                    (b"", b"xcodebuild: waiting for the Mac Xcode lock (/tmp/mac-xcode.lock); another build or test is running...\n")):
+            with self.assertRaisesRegex(RuntimeError, "waited for the test lock"):
+                self._timed_out_check(out)
+
+    def test_tests_that_started_and_hung_still_fail(self):
+        findings, _ = self._timed_out_check((b"Test Suite 'A' started at 1\n", b"Waiting for the simulator test lock (x)...\n"))
+        self.assertIn("no result after 1860 s", findings[0])  # the real limit, not the 600 s of an acceptance check
 
     def test_non_paperwork_finding_fails_as_before(self):
         prompts, posted, ran, bodies = self._review_self_check([[self.NO_SHA, "Scratch file in diff: run.log. Remove it."]])
