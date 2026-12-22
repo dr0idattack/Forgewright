@@ -84,6 +84,21 @@ class XcodebuildLockTests(unittest.TestCase):
         self.assertGreater(time.time() - t0, 2, "it must still wait for the Xcode lock")
         holder.wait()
 
+    def test_priority_gate_runs_before_waiting_normal_builders(self):
+        # While a priority main gate holds <lock>.prio, a normal builder holds back even when <lock> is free.
+        fast = os.path.join(self.tmp, "fast")
+        with open(fast, "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(fast, 0o755)
+        env = dict(self.env, REAL_XCODEBUILD=fast)
+        prio_lock = env["XCODE_LOCK_FILE"] + ".prio"
+        gate = subprocess.Popen(["lockf", prio_lock, "sleep", "1.2"])
+        time.sleep(0.2)
+        t0 = time.time()
+        self.assertEqual(self.run_wrapper("0", env=env).wait(), 0)
+        self.assertGreater(time.time() - t0, 0.8, "normal builder must wait while a priority gate holds .prio")
+        gate.wait()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6446,6 +6446,14 @@ GATE_COMMAND = projectcfg.get("gate_command", "SIM_LOCK_PRIORITY=1 timeout 2400 
 
 
 GATE_MAX_LOAD = 40  # 5-minute load; the same line where adjust_slots takes a slot away
+GATE_COALESCE_WINDOW = 300  # seconds: if a newer merge lands within 5 min of gate start, restart on the newer main
+
+
+def gate_superseded(gate, head_sha, now, main_red=False):
+    """True when a running main gate should stop so a newer origin/main can gate instead."""
+    if not gate or not head_sha or head_sha == gate.get("sha"):
+        return False
+    return bool(main_red) or (now - gate.get("started", 0) < GATE_COALESCE_WINDOW)
 
 
 def main_gate_command(tree, log, done):
@@ -6473,10 +6481,12 @@ def main_gate(st, issues, now=None):
                 f.write(cloud_gate_log(next(r for r in runs if r.get("name") == CLOUD_GATE)))
     else:
         state = gate_state(gate, read_text(MAIN_GATE_DONE), now)
-        if state == "running" and st.get("main_red"):  # red main: a gate on an old commit only delays the fix's gate
+        if state == "running" and (st.get("main_red") or now - gate.get("started", 0) < GATE_COALESCE_WINDOW):
             sh("git", "fetch", "-q", "origin", cwd=SOURCE)
-            if sh("git", "rev-parse", "origin/main", cwd=SOURCE).stdout.strip() not in ("", gate["sha"]):
-                print(f"main gate on {gate['sha'][:9]} stopped: main is red and moved on; the new main gates now")
+            head = sh("git", "rev-parse", "origin/main", cwd=SOURCE).stdout.strip()
+            if gate_superseded(gate, head, now, st.get("main_red")):
+                why = "main is red and moved on" if st.get("main_red") else "a newer merge landed early"
+                print(f"main gate on {gate['sha'][:9]} stopped: {why}; the new main gates now")
                 st["main_gate"], state = None, "idle"  # neither pass nor fail; the stop below ends its session
     if state == "running":
         return

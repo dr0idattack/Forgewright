@@ -5559,6 +5559,12 @@ class PreCheckTests(unittest.TestCase):
         self.assertEqual(len(st["reviewer_verdicts"]), 1)
         self.assertEqual(st["reviewer_verdicts"][0], [int(now), "codex", "antigravity", "fail", ["tests"]])
 
+    def test_main_gate_coalesces_early_when_newer_main_lands(self):
+        self.assertTrue(_review.gate_superseded({"sha": "aaa111111", "started": 900}, "bbb222222", 1000, main_red=False))
+        self.assertFalse(_review.gate_superseded({"sha": "aaa111111", "started": 500}, "bbb222222", 1000, main_red=False))
+        self.assertTrue(_review.gate_superseded({"sha": "aaa111111", "started": 500}, "bbb222222", 1000, main_red=True))
+        self.assertFalse(_review.gate_superseded({"sha": "aaa111111", "started": 900}, "aaa111111", 1000, main_red=False))
+
     def _timed_out_check(self, out):
         def runner(tree):
             def run(c):
