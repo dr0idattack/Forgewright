@@ -13,7 +13,7 @@ class MacLinearUnchanged(unittest.TestCase):
         self.assertEqual((review.HOST, review.BACKEND), ("mac", "linear"))
         self.assertEqual(review.REVIEWER_POOL, review.REVIEWERS)
         self.assertEqual(review.main_gate_command("/t", "/l", "/d"),
-                         "cd /t && SIM_LOCK_PRIORITY=1 timeout 2400 scripts/gate.sh > /l 2>&1; echo $? > /d")
+                         "cd /t && SIM_LOCK_PRIORITY=1 timeout 4800 scripts/gate.sh > /l 2>&1; echo $? > /d")
 
     def test_fallback_reviewer_unchanged(self):
         out = "You hit your usage limit"

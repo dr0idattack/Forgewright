@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-21: a main gate's time limit leaves out the wait for a lock
+
+**Why:** all projects share one Xcode lock. Main gates waited 24 and 36 min for it inside their own limit, and one gave up
+after 60 min with green tests so far. Then the full gate starts again and loads the Mac once more.
+**Change:** `main_gate_command` in `review.py` adds `GATE_LOCK_WAIT` (2400 s, the longest lock wait) to the project's
+`timeout N`. `GATE_GIVE_UP` is 6300 s, not 3600.
+**Note:** a priority mark for the Jukedrops simulator lock was tried and dropped: `lockf` already serves in order.
+**Undo:** set `GATE_LOCK_WAIT` to 0.
+
 ## 2026-12-21: a filtered `swift test` stops after 20 minutes
 
 **Why:** a builder ran `--filter LevelDecodeTests`, in which one test played 200 games on every level in a debug build. It
