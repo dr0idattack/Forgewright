@@ -2220,7 +2220,7 @@ def pre_check(pr, tree, body, spec=""):
 PAPERWORK = re.compile(r"^(No head SHA in PR body|Stale PR body:|PR body says '|No test result in PR body"
                        r"|A `swift test` run in the PR body has no `-Xswiftc -warnings-as-errors`"
                        r"|New test in class \w+, but the PR body names no run)")
-SELF_CHECK_TIMEOUT = 1800  # seconds for one targeted test command (a simulator run builds the app first)
+SELF_CHECK_TIMEOUT = 2400 + 1800  # one targeted test command: the longest lock wait, then build and run
 JS_TEST = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
 XCTEST_CLASS = re.compile(r"^\s*(?:@\w+\s+)*(?:final\s+)?class\s+(\w+)\s*:\s*XCTestCase", re.M)
 
