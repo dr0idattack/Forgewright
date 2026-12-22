@@ -8,7 +8,8 @@ Install: ln -s ~/.cyrus/factory/mac/swift ~/.local/bin/swift (before /usr/bin in
 - A quick filtered run waits SWIFT_QUICK_WAIT, then runs at low priority beside the long one.
 - A run whose wait ends still runs: a wait must never look like a failed test.
 - The factory's own runs (SIM_LOCK_PRIORITY, SWIFT_LOCK_HELD) and all other swift commands run at once.
-- Each run stops after SWIFT_MAX_SECONDS, so a hung run frees the lock; exit 124 means it timed out.
+- Each run stops after SWIFT_MAX_SECONDS (a quick one after SWIFT_QUICK_SECONDS), so a hung run frees the lock; exit
+  124 means it timed out.
 """
 import fcntl
 import os
@@ -48,9 +49,14 @@ def main(args):
                       "Do not start it again.", file=sys.stderr, flush=True)
                 told = True
             time.sleep(0.2)
+    limit = e.get("SWIFT_MAX_SECONDS", "3600")
+    if not is_long(args):
+        limit = e.get("SWIFT_QUICK_SECONDS", "1200")
+        print(f"swift: this filtered run stops after {limit} s. A test that plays many levels needs a class name with "
+              "Solver in it and `-c release -Xswiftc -enable-testing`.", file=sys.stderr, flush=True)
     os.nice(20)
     e["SWIFT_LOCK_HELD"] = "1"
-    os.execv("/usr/bin/timeout", ["timeout", "-k", "30", e.get("SWIFT_MAX_SECONDS", "3600"), REAL, *args])
+    os.execv("/usr/bin/timeout", ["timeout", "-k", "30", limit, REAL, *args])
 
 
 if __name__ == "__main__":
