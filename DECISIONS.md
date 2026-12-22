@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-21: a filtered `swift test` stops after 20 minutes
+
+**Why:** a builder ran `--filter LevelDecodeTests`, in which one test played 200 games on every level in a debug build. It
+used 5 cores for 60 min. The load stayed above 40, so the main gates of three projects waited for 45 min and more.
+**Change:** `mac/swift`: a filtered run whose filter names no solver or probe test stops after `SWIFT_QUICK_SECONDS`
+(1200), not 3600, and says at its start what a long test needs. Runs of the factory gate are not affected.
+**Undo:** set `SWIFT_QUICK_SECONDS` to 3600.
+
 ## 2026-12-21: an older OpenCode session in the same worktree is a duplicate too
 
 **Why:** each heal of one issue queued a new session. Three OpenCode sessions and one Claude session then worked in one

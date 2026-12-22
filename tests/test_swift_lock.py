@@ -98,6 +98,16 @@ class SwiftLockTests(unittest.TestCase):
         self.assertNotEqual(codes, [0])
         self.assertLess(time.time() - t0, 10)
 
+    def test_a_quick_run_that_is_not_quick_is_stopped_sooner(self):
+        """Dec 21: `--filter LevelDecodeTests` played every level for 60 min; three main gates waited for the load."""
+        t0 = time.time()
+        codes, err = self.finish(self.start("test", "--filter", "LevelDecodeTests", FAKE_SECONDS="30", SWIFT_QUICK_SECONDS="1"))
+        self.assertEqual(codes, [124])
+        self.assertLess(time.time() - t0, 10)
+        self.assertIn("Solver", err)  # the builder reads why, and what to do
+        codes, _ = self.finish(self.start("test", "--filter", "SolverTests", FAKE_SECONDS="2", SWIFT_QUICK_SECONDS="1"))
+        self.assertEqual(codes, [0])
+
 
 if __name__ == "__main__":
     unittest.main()
