@@ -5581,6 +5581,14 @@ class PreCheckTests(unittest.TestCase):
         self.assertNotIn("gpt-6.1-terra", updated)
         self.assertIsNone(_review.sync_agent_tags(updated, "@bot [agent=claude] [model=opus] Same tags."))
 
+    def test_testflight_due_checks_command_cooldown_and_app_changes(self):
+        st = {"testflight_sha": "old111", "testflight_at": 1000}
+        self.assertFalse(_review.testflight_due(st, "new222", ["App/Game.swift"], 20000, cmd=""))
+        self.assertFalse(_review.testflight_due(st, "old111", ["App/Game.swift"], 20000, cmd="scripts/testflight.sh"))
+        self.assertFalse(_review.testflight_due(st, "new222", ["docs/lessons.md"], 20000, cmd="scripts/testflight.sh"))
+        self.assertFalse(_review.testflight_due(st, "new222", ["App/Game.swift"], 2000, cmd="scripts/testflight.sh"))
+        self.assertTrue(_review.testflight_due(st, "new222", ["App/Game.swift"], 20000, cmd="scripts/testflight.sh"))
+
     def _timed_out_check(self, out):
         def runner(tree):
             def run(c):

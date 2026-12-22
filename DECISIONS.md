@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: add Owner Inbox approve-and-merge to Mac status and optional post-gate TestFlight stage
+
+**Why:** `needs-owner` PRs were tied for the #1 supervisor wake cause on Mac, and TestFlight uploads depended on a manual chat watch instead of running natively after a green main gate.
+**Change:** Added a token-protected `Needs you` Owner Inbox (`owner_inbox_prs`, `run_inbox_action`, `POST /action`) to `mac/status.py` for 1-click squash-merge of `needs-owner` PRs. Added optional `post_gate_testflight` (`testflight_due`, `trigger_testflight`, off by default, 4 h cooldown, skips doc-only commits) to `review.py` `main_gate`.
+**Undo:** remove `owner_inbox_prs`/`run_inbox_action`/`do_POST` from `mac/status.py`, and remove `trigger_testflight` from `review.py`.
+
 ## 2026-12-22: add atomic per-issue session leases and sync agent/model tags on fix rounds
 
 **Why:** Overlapping passes or heals could wake duplicate sessions for the same issue, and comment-only `[agent=]`/`[model=]` overrides were ignored by Cyrus because Cyrus reads tags from the issue description.
