@@ -719,6 +719,15 @@ class FixStatusTest(unittest.TestCase):
         from review import fix_status
         self.assertEqual(fix_status([], "**Adversarial review (x): FAIL**\n- a"), "failure")
 
+    def test_pending_mark_keeps_last_failed_review(self):
+        """A merge from main pushed while the review ran: the FAIL landed on the old head and the new head holds
+        only the factory pending mark, so no fix round started (PR #308, 2026-12-22)."""
+        from review import fix_status, PENDING_MARK
+        self.assertEqual(fix_status([{"state": "pending", "description": PENDING_MARK}],
+                                    "**Adversarial review (x): FAIL**\n- a"), "failure")
+        self.assertEqual(fix_status([{"state": "pending", "description": "claude reviewing"}],
+                                    "**Adversarial review (x): FAIL**\n- a"), "pending")
+
     def test_no_status_and_no_review(self):
         from review import fix_status
         self.assertIsNone(fix_status([], ""))

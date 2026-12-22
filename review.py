@@ -3865,8 +3865,9 @@ def set_state(issue_id, state):
 
 
 def fix_status(statuses, last_review):
-    """Head status, or the last review verdict when a merge from main moved the head."""
-    if statuses:
+    """Head status, or the last review verdict when a merge from main moved the head. The factory pending mark is
+    no verdict: a merge pushed during a review left the FAIL on the old head (PR #308, 2026-12-22)."""
+    if statuses and statuses[0].get("description") != PENDING_MARK:
         return statuses[0]["state"]
     return "failure" if ": FAIL" in last_review.split("\n", 1)[0] else None
 
