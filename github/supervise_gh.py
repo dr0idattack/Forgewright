@@ -152,6 +152,8 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
             else:
                 problems.append(f"{name} is fx:needs-owner: decide it if it is not truly the owner's")
             continue
+        if "(paused)" in i["title"].lower() and ("fx:plan" in lb or "fx:plan-review" in lb):
+            continue
         job = next((LANE_JOB[x] for x in lb if x in LANE_JOB), None)
         ready_age = min([age, now - resumed] + [now - (closed or {})[d] for d in deps_open(i, open_numbers) if d in (closed or {})])
         if "fx:ready" in lb and not blocked and job and not st.get(job) and job not in working and ready_age >= READY_STUCK:
