@@ -8,7 +8,9 @@ Newest first. Each entry says what changed, why, and how to undo it.
 used 5 cores for 60 min. The load stayed above 40, so the main gates of three projects waited for 45 min and more.
 **Change:** `mac/swift`: a filtered run whose filter names no solver or probe test stops after `SWIFT_QUICK_SECONDS`
 (1200), not 3600, and says at its start what a long test needs. Runs of the factory gate are not affected.
-**Undo:** set `SWIFT_QUICK_SECONDS` to 3600.
+The limit did not reach the test itself: SwiftPM starts `xctest` in its own process group, so it ran on after `timeout`
+stopped `swift test`. `watchdog` in `review.py` now stops an `xctest` whose parent is gone (`orphan_tests`).
+**Undo:** set `SWIFT_QUICK_SECONDS` to 3600; remove `orphan_tests`.
 
 ## 2026-12-21: an older OpenCode session in the same worktree is a duplicate too
 

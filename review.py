@@ -1541,6 +1541,17 @@ def xcode_lock_deadlocks(ps_text):
     return found
 
 
+def orphan_tests(ps_text):
+    """PIDs of SwiftPM test processes whose `swift test` is gone (ps -axo pid=,ppid=,command=). SwiftPM starts xctest in
+    a process group of its own, so the time limit in mac/swift does not reach it; nobody reads its result (Dec 21)."""
+    found = []
+    for line in ps_text.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) == 5 and parts[1] == "1" and parts[2].endswith("/usr/bin/xctest") and parts[3] == "-XCTest":
+            found.append(int(parts[0]))
+    return found
+
+
 def watchdog():
     """Kill hung simulator test runs so the shared lock moves on; log the lock queue."""
     ps = sh("ps", "-eo", "pid,etime,command").stdout
@@ -1551,6 +1562,9 @@ def watchdog():
         sh("pkill", "-P", str(pid))
         sh("kill", str(pid))
         print(f"watchdog: killed gate wrapped in mac-xcode.lock {pid} (lock deadlock)")
+    for pid in orphan_tests(sh("ps", "-axo", "pid=,ppid=,command=").stdout):
+        sh("kill", str(pid))
+        print(f"watchdog: killed xctest {pid}: its swift test has ended")
 
 
 CLEAN_SECONDS = 3600
