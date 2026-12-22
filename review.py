@@ -4705,6 +4705,7 @@ def run_acceptance(tree, desc, runner=None):
 NO_TURN = "no turn"  # run_check's exit code for a run that only waited in line for the test lock
 LOCK_WAIT = re.compile(r"waiting for .*\block\b", re.I)  # printed by sim-lock.sh, gate.sh and mac/xcodebuild
 TESTS_BEGAN = re.compile(r"^Test (?:Suite|Case) ", re.M)
+LOCKF_GAVE_UP = 75  # lockf's exit code when its own wait (`-t 2400`) ends without the lock
 
 
 def run_check(c, runner, tree):
@@ -4712,6 +4713,8 @@ def run_check(c, runner, tree):
     try:
         r = runner(c)
         code, out = r.returncode, (r.stderr or "") + (r.stdout or "")  # result lines last
+        if code == LOCKF_GAVE_UP and LOCK_WAIT.search(out) and not TESTS_BEGAN.search(out):
+            code = NO_TURN
     except subprocess.TimeoutExpired as e:
         said = "\n".join(t.decode(errors="replace") if isinstance(t, bytes) else t or "" for t in (e.stderr, e.output))
         code, out = NO_TURN if LOCK_WAIT.search(said) and not TESTS_BEGAN.search(said) else "timeout", \

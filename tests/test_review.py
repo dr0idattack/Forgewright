@@ -456,6 +456,18 @@ class WatchdogTests(unittest.TestCase):
             review.watchdog()
         self.assertEqual([a for a in ran if a[0] == "kill"], [("kill", "70794")])
 
+    def test_lock_that_gave_up_is_no_turn(self):
+        # PR #298, Dec 22: lockf stopped after its own 40 min with exit 75; the builder got a fix round for it.
+        import review
+        def code(out, exit_code):
+            r = subprocess.CompletedProcess("c", exit_code, "", out)
+            return review.run_check("c", lambda c: r, "/t")[0]
+        wait = "Waiting for the simulator test lock (/tmp/x.lock)...\nlockf: /tmp/x.lock: already locked\n"
+        self.assertEqual(code(wait, 75), review.NO_TURN)
+        self.assertEqual(code("Test Suite 'A' started at 1\n" + wait, 75), 75)  # tests ran: a real result
+        self.assertEqual(code("error: no such module\n", 75), 75)
+        self.assertEqual(code(wait, 1), 1)
+
     def test_main_gate_limit_leaves_the_lock_wait_out(self):
         # Dec 21: two gates used 36 and 24 min of their limit in line for the Xcode lock; one gave up after 60 min.
         import review
