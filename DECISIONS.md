@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: add atomic per-issue session leases and sync agent/model tags on fix rounds
+
+**Why:** Overlapping passes or heals could wake duplicate sessions for the same issue, and comment-only `[agent=]`/`[model=]` overrides were ignored by Cyrus because Cyrus reads tags from the issue description.
+**Change:** Added atomic per-issue leases (`claim_lease`, `lease_active`, `LEASE_DIR`) and `sync_agent_tags` in `review.py`, and synced fix-round agent/model tags into the issue description before posting the wake comment.
+**Undo:** remove `claim_lease`/`lease_active`/`sync_agent_tags` and the `sync_agent_tags` call in `review()`.
+
 ## 2026-12-22: prioritize main gates on the Xcode lock and coalesce early main-gate runs
 
 **Why:** Main gates set `SIM_LOCK_PRIORITY=1`, but `mac/xcodebuild` ignored it, so builders queued ahead of main gates and caused repeated load waits. Also, rapid consecutive merges ran two full gates back-to-back.
