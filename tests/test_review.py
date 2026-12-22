@@ -509,7 +509,7 @@ class ModelTierTests(unittest.TestCase):
         self.assertEqual(TIERS["claude"], {"plan": "opus", "exec": "sonnet", "easy": "haiku", "art": "opus"})  # owner 2026-11-19
         self.assertEqual(TIERS["antigravity"], {
             "plan": ("gemini-4-neon", "medium"),
-            "exec": ("gemini-4-neon", "medium"),  # owner 2026-12-22: favor expanded Neon capacity
+            "exec": ("gemini-helium", "medium"),  # owner 2026-12-22: Helium for easy/medium exec, Neon for hard/plan
             "art": ("gemini-4-neon", "medium"),
             "easy": ("gemini-helium", "medium"),
         })
@@ -523,7 +523,7 @@ class ModelTierTests(unittest.TestCase):
 
     def test_argon_override_is_replaced_with_the_exec_model(self):  # owner 2026-11-27: never Argon
         cfg = agent_config("antigravity", "Fix audio", "model=gemini-4-argon-high effort=high")
-        self.assertEqual(cfg["model"], "gemini-4-neon")
+        self.assertEqual(cfg["model"], "gemini-helium")
 
     def test_is_planning_detection(self):
         self.assertTrue(is_planning_task("Architecture RFC for perk engine", ""))
@@ -549,8 +549,12 @@ class ModelTierTests(unittest.TestCase):
         })
         agy_exec = agent_config("antigravity", "Wire up bumper sound effect", "")
         self.assertEqual(agy_exec, {
-            "agent": "antigravity", "tier": "exec", "model": "gemini-4-neon", "effort": "medium"
+            "agent": "antigravity", "tier": "exec", "model": "gemini-helium", "effort": "medium"
         })
+        self.assertEqual(agent_config("antigravity", "Wire up bumper sound effect", "", difficulty="easy")["model"], "gemini-helium")
+        self.assertEqual(agent_config("antigravity", "Wire up bumper sound effect", "", difficulty="medium")["model"], "gemini-helium")
+        self.assertEqual(agent_config("antigravity", "Wire up bumper sound effect", "", difficulty="hard")["model"], "gemini-4-neon")
+        self.assertEqual(agent_config("antigravity", "Architecture RFC for audio", "", difficulty="medium")["model"], "gemini-4-neon")
 
         codex_plan = agent_config("codex", "RFC for save file schema migration", "")
         self.assertEqual(codex_plan, {"agent": "codex", "tier": "plan", "model": "gpt-6.1-terra"})
@@ -2840,12 +2844,12 @@ class AgyDownUntilTest(unittest.TestCase):
         """2026-11-27: Hydrogen hit a 132 h quota while Neon still worked; the factory marked all of Antigravity
         down and moved art to Opus."""
         import review
-        self.stub_probe_by_model({"gemini-4-neon": QUOTA_TEXT, "gemini-helium": "ok"})
+        self.stub_probe_by_model({"gemini-helium": QUOTA_TEXT, "gemini-4-neon": "ok"})
         st = {}
         self.assertTrue(review.agy_ok(st, now=1000))
         self.assertNotIn("agy_down_until", st)
-        self.assertEqual(review.agy_live_model(st, "gemini-4-neon", now=1000), "gemini-helium")
-        self.assertEqual(review.agy_live_model(st, "gemini-helium", now=1000), "gemini-helium")
+        self.assertEqual(review.agy_live_model(st, "gemini-helium", now=1000), "gemini-4-neon")
+        self.assertEqual(review.agy_live_model(st, "gemini-4-neon", now=1000), "gemini-4-neon")
 
     def test_both_models_out_of_quota_is_down(self):
         import review
@@ -4730,7 +4734,7 @@ class AgyNeonArtTests(unittest.TestCase):
     def test_antigravity_art_runs_on_neon(self):
         from review import agent_config
         self.assertEqual(agent_config("antigravity", "New creature: Lamplighter", "Paint the poses.", art=True)["model"], "gemini-4-neon")
-        self.assertEqual(agent_config("antigravity", "Fix a test", "Change the assertion.")["model"], "gemini-4-neon")
+        self.assertEqual(agent_config("antigravity", "Fix a test", "Change the assertion.")["model"], "gemini-helium")
 
 
 class ClaudeArtBackTests(unittest.TestCase):

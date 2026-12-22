@@ -116,10 +116,10 @@ TIERS = {
         "art": "opus",  # only Opus drives `paint` (owner 2026-11-19). Never Fable unless the owner asks.
     },
     "antigravity": {
-        "plan": ("gemini-4-neon", "medium"),  # owner 2026-11-27: Neon plans; never Argon
-        "exec": ("gemini-4-neon", "medium"),  # owner 2026-12-22: favor expanded Neon capacity
-        "art": ("gemini-4-neon", "medium"),  # owner 2026-11-19: try Neon; Hydrogen's poses drifted
-        "easy": ("gemini-helium", "medium"),  # Helium stays the fallback and easy tier
+        "plan": ("gemini-4-neon", "medium"),  # hard execution, medium/hard planning; never Argon
+        "exec": ("gemini-helium", "medium"),  # owner 2026-12-22: Helium for easy/medium execution
+        "art": ("gemini-4-neon", "medium"),  # owner 2026-11-19: Neon for art
+        "easy": ("gemini-helium", "medium"),  # Helium for easy execution
     },
     "grok": {  # owner 2026-11-30: Grok CLI, its own agent and side slot (Cyrus has no Grok runner)
         "plan": ("grok-4.7", "high"),
@@ -289,7 +289,8 @@ def agent_config(agent, title, description, art=False, difficulty=None):
     desc = (description or "").replace("\\", "")
     tier = task_tier(title, desc)
     if difficulty in DIFFICULTY_TIER and not re.search(r"\btier=", desc):
-        tier = DIFFICULTY_TIER[difficulty]
+        if not (agent == "antigravity" and tier == "plan" and difficulty in ("medium", "hard")):
+            tier = DIFFICULTY_TIER[difficulty]
     if tier not in TIERS.get(agent, {}):
         tier = "exec"
 
@@ -1215,10 +1216,9 @@ def agy_reset_seconds(output):
 
 
 def agy_other(model):
-    """The other Antigravity model: Neon executes/plans, Helium is the fallback/easy tier. One stands in while the other is out of quota."""
-    ex = TIERS["antigravity"]["exec"][0]
-    alt = TIERS["antigravity"].get("easy", TIERS["antigravity"]["plan"])[0]
-    return alt if model == ex else ex
+    """The other Antigravity model: Helium executes easy/medium, Neon plans and runs hard. One stands in while the other is out of quota."""
+    ex, plan = TIERS["antigravity"]["exec"][0], TIERS["antigravity"]["plan"][0]
+    return plan if model == ex else ex
 
 
 def agy_live_model(st, model, now=None):
