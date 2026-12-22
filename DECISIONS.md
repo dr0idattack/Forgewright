@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: extract leases.py and gate_logic.py from review.py
+
+**Why:** `review.py` grew past 6,700 lines, making changes slower and riskier to test. Starting an incremental split with pure, zero-global-state modules keeps existing entrypoints and tests intact.
+**Change:** Extracted `leases.py` (atomic per-issue leases and `sync_agent_tags`) and `gate_logic.py` (`gate_superseded`, `testflight_due`, `needs_prebuild_plan`) with unit tests in `tests/test_modules.py`; `review.py` imports and delegates to both modules.
+**Undo:** inline `leases.py` and `gate_logic.py` back into `review.py` and delete those two files plus `tests/test_modules.py`.
+
 ## 2026-12-22: add optional pre-build plan gate for under-specified medium/hard Linear tickets
 
 **Why:** Under-specified Linear tickets went straight to builders without file paths or Acceptance criteria, causing dead sessions and extra fix rounds.

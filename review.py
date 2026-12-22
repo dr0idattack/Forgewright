@@ -32,7 +32,9 @@ import zlib
 import zoneinfo
 
 from localcfg import get
+import gate_logic
 import head as headmod
+import leases
 import phone_push
 import localcfg
 import pr_lint
@@ -1088,72 +1090,18 @@ def session_running(live, key):
 
 
 LEASE_DIR = os.path.join(HOME, "leases")
-LEASE_TTL = 120  # seconds: covers a 2-min pass gap while a newly woken Cyrus/side session starts
-
-
-def _lease_path(key):
-    return os.path.join(LEASE_DIR, f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', str(key))}.json")
+LEASE_TTL = leases.LEASE_TTL
 
 
 def lease_active(key, now=None):
-    """True when another pass or job claimed a live wake/spawn lease for key within its TTL."""
-    if not LEASE_DIR or not key:
-        return False
-    now = time.time() if now is None else now
-    try:
-        data = json.load(open(_lease_path(key)))
-        return now - float(data.get("ts", 0)) < float(data.get("ttl", LEASE_TTL))
-    except (OSError, ValueError, TypeError):
-        return False
+    return leases.lease_active(LEASE_DIR, key, now=now)
 
 
 def claim_lease(key, owner, ttl=LEASE_TTL, now=None):
-    """Atomically claim a short-lived wake/spawn lease for key. Returns False if an active lease already exists."""
-    if not LEASE_DIR or not key:
-        return True
-    now = time.time() if now is None else now
-    os.makedirs(LEASE_DIR, exist_ok=True)
-    path = _lease_path(key)
-    lock_path = path + ".lock"
-    with open(lock_path, "w") as lf:
-        fcntl.lockf(lf, fcntl.LOCK_EX)
-        try:
-            data = json.load(open(path))
-            if now - float(data.get("ts", 0)) < float(data.get("ttl", LEASE_TTL)):
-                return False
-        except (OSError, ValueError, TypeError):
-            pass
-        tmp = f"{path}.{os.getpid()}.tmp"
-        with open(tmp, "w") as f:
-            json.dump({"owner": owner, "pid": os.getpid(), "ts": now, "ttl": ttl}, f)
-        os.replace(tmp, path)
-        return True
+    return leases.claim_lease(LEASE_DIR, key, owner, ttl=ttl, now=now)
 
 
-def sync_agent_tags(desc, text):
-    """If text names [agent=X] or [model=Y] that differs from desc, return desc updated with those tags, else None.
-    Cyrus reads agent/model from the issue description, so a comment-only override silently re-runs the old builder."""
-    clean_desc = (desc or "").replace("\\", "")
-    clean_text = (text or "").replace("\\", "")
-    m_agent = re.search(r"\[agent=([A-Za-z0-9._:/-]+)\]", clean_text)
-    m_model = re.search(r"\[model=([A-Za-z0-9._:/-]+)\]", clean_text)
-    if not m_agent and not m_model:
-        return None
-    cur_agent = re.search(r"\[agent=([A-Za-z0-9._:/-]+)\]", clean_desc)
-    cur_model = re.search(r"\[model=([A-Za-z0-9._:/-]+)\]", clean_desc)
-    want_agent = m_agent.group(1) if m_agent else None
-    want_model = m_model.group(1) if m_model else None
-    changed = False
-    out = desc or ""
-    if want_agent and (not cur_agent or cur_agent.group(1) != want_agent):
-        out, n = re.subn(r"\\?\[agent=[^\]\\]*\\?\]", lambda _: f"[agent={want_agent}]", out, count=1)
-        if not n:
-            out = f"[agent={want_agent}]\n\n{out}" if out else f"[agent={want_agent}]"
-        changed = True
-    if want_model and (not cur_model or cur_model.group(1) != want_model):
-        out = retag_model(out, want_model)
-        changed = True
-    return out if changed else None
+sync_agent_tags = leases.sync_agent_tags
 
 
 def session_ends(log_text):
@@ -3621,22 +3569,12 @@ def idle_keys(issues, ends, live, pr_keys, now, starts=None):
 
 
 PREBUILD_PLAN = str(projectcfg.get("prebuild_plan", "", local=False) or "").lower() in ("1", "true", "yes")
-HAS_FILE_HINT = re.compile(r"\b[\w-]+/[\w./-]+\.[A-Za-z0-9]{1,6}\b")
-HAS_ACCEPTANCE = re.compile(r"^##\s+Acceptance\b", re.I | re.M)
 
 
 def needs_prebuild_plan(desc, difficulty, model, enabled=None):
-    """True when dispatch should attach a step plan before starting a builder: always for local models, and
-    optionally (prebuild_plan=1) for under-specified medium/hard Linear tickets lacking file hints or Acceptance."""
-    desc = desc or ""
-    if PLAN_MARK in desc:
-        return False
-    if is_local_model(model):
-        return True
-    on = PREBUILD_PLAN if enabled is None else bool(enabled)
-    if not on or difficulty not in ("medium", "hard"):
-        return False
-    return not (HAS_FILE_HINT.search(desc) and HAS_ACCEPTANCE.search(desc))
+    return gate_logic.needs_prebuild_plan(desc, difficulty, model,
+                                          enabled=PREBUILD_PLAN if enabled is None else bool(enabled),
+                                          is_local=is_local_model(model), plan_mark=PLAN_MARK)
 
 
 def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
@@ -6539,19 +6477,14 @@ GATE_COMMAND = projectcfg.get("gate_command", "SIM_LOCK_PRIORITY=1 timeout 2400 
 
 
 GATE_MAX_LOAD = 40  # 5-minute load; the same line where adjust_slots takes a slot away
-GATE_COALESCE_WINDOW = 300  # seconds: if a newer merge lands within 5 min of gate start, restart on the newer main
+GATE_COALESCE_WINDOW = gate_logic.GATE_COALESCE_WINDOW
 POST_GATE_TESTFLIGHT = projectcfg.get("post_gate_testflight", "", local=False)
-TESTFLIGHT_COOLDOWN = 4 * 3600
+TESTFLIGHT_COOLDOWN = gate_logic.TESTFLIGHT_COOLDOWN
 
 
 def testflight_due(st, sha, changed_paths, now, cmd=None, cooldown=TESTFLIGHT_COOLDOWN):
-    """True when a lane is configured for post-gate TestFlight uploads, sha is new, cooldown elapsed, and app files changed."""
-    cmd = POST_GATE_TESTFLIGHT if cmd is None else cmd
-    if not cmd or not sha or sha == st.get("testflight_sha"):
-        return False
-    if now - float(st.get("testflight_at", 0)) < cooldown:
-        return False
-    return any(not (p.startswith(("docs/", ".factory/")) or p.endswith(".md")) for p in (changed_paths or ()))
+    return gate_logic.testflight_due(st, sha, changed_paths, now,
+                                     cmd=POST_GATE_TESTFLIGHT if cmd is None else cmd, cooldown=cooldown)
 
 
 def trigger_testflight(st, sha, now):
@@ -6572,10 +6505,7 @@ def trigger_testflight(st, sha, now):
 
 
 def gate_superseded(gate, head_sha, now, main_red=False):
-    """True when a running main gate should stop so a newer origin/main can gate instead."""
-    if not gate or not head_sha or head_sha == gate.get("sha"):
-        return False
-    return bool(main_red) or (now - gate.get("started", 0) < GATE_COALESCE_WINDOW)
+    return gate_logic.gate_superseded(gate, head_sha, now, main_red=main_red, window=GATE_COALESCE_WINDOW)
 
 
 def main_gate_command(tree, log, done):
