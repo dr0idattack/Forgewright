@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: one builder per branch, and "Real-device" waits for the owner
+
+**Why:** a Claude session merged main into a PR branch, and Antigravity started the same merge 45 s later. Also, a follow-up
+"Real-device check ..." went to an agent, who has no phone and could only write a document.
+**Change:** `run_side` in `review.py` skips a PR whose issue has a live session (Linear backend); the round stays due.
+`owner_held` also reads "real-device" with a hyphen.
+**Undo:** remove `session_running` from `run_side`, and the hyphen from the pattern.
+
 ## 2026-12-22: a failed check shows the lines that failed
 
 **Why:** a report showed only the last 15 lines. When the failing tests ran first, those lines were all passed tests, and the

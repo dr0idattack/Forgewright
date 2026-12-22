@@ -1689,7 +1689,36 @@ class HealTest(unittest.TestCase):
         self.assertTrue(review.owner_held({"title": "Verify Encore on a real device"}))
         self.assertTrue(review.owner_held({"title": "Device check: level song continuity across levels and relaunch"}))
         self.assertTrue(review.owner_held({"title": "Check haptics on device"}))
+        self.assertTrue(review.owner_held({"title": "Real-device check for the audio paths"}))  # PLA-1668, 2026-12-22
         self.assertFalse(review.owner_held({"title": "Fix device rotation layout on iPad"}))
+
+    def side_round_started(self, live):
+        """Whether run_side starts a fix round on a conflicting PR while `live` issues have a session."""
+        import review
+        pr = {"number": 287, "headRefOid": "a" * 40, "headRefName": "antigravity/pla-1640", "title": "PLA-1640: T",
+              "mergeable": "CONFLICTING", "isDraft": False, "labels": []}
+        issue = {"id": "u", "identifier": "PLA-1640", "title": "T", "description": "[builder=antigravity]", "delegate": None,
+                 "state": {"type": "started", "name": "In Progress"}}
+        out = mock.Mock(stdout="[]", stderr="", returncode=0)
+        with mock.patch.object(review, "BACKEND", "linear"), mock.patch.object(review, "agy_elsewhere", return_value=False), \
+             mock.patch.object(review, "lane_ok", return_value=True), mock.patch.object(review, "sh", return_value=out), \
+             mock.patch.object(review.subprocess, "run", return_value=out), \
+             mock.patch.object(review, "statuses", return_value=[]), mock.patch.object(review, "pr_fail_rounds", return_value=0), \
+             mock.patch.object(review, "agy_round_due", return_value="conflict"), \
+             mock.patch.object(review, "read_cyrus_log", return_value=""), \
+             mock.patch.object(review, "live_sessions", return_value=set(live)), \
+             mock.patch.object(review, "agy_queue", return_value=[]), mock.patch.object(review, "comment"), \
+             mock.patch.object(review, "set_state"), mock.patch.object(review, "start_agy") as start:
+            st = {}
+            review.run_side("antigravity", [issue], st, [pr])
+        return start.called, st
+
+    def test_side_fix_round_waits_for_a_live_session_on_the_same_issue(self):
+        """PLA-1640, 2026-12-22: a Claude session merged main into PR #287 and Antigravity started the same merge."""
+        started, st = self.side_round_started({"PLA-1640"})
+        self.assertFalse(started)
+        self.assertFalse(any(st.get(k) for k in st if k.endswith("_fixed")))  # the round stays due for a later pass
+        self.assertTrue(self.side_round_started({"PLA-9"})[0])
 
     def test_pr_linked_in_another_repo_counts_as_a_pr(self):
         """PLA-1140 (2026-12-05): its PR was forgewright #8, not a appone PR, so the factory woke it twice."""

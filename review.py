@@ -4095,10 +4095,11 @@ def run_side(lane, issues, st, prs):
             agy_out_to_claude(issues, st)
         return  # out of quota: wait, and do not mark work as done
     by_key = {i["identifier"]: i for i in issues}
+    live = live_sessions(read_cyrus_log(), time.time()) if BACKEND != "github" else set()
     for pr in fix_round_order(prs):  # fix rounds first
         key = pr_key(pr)
         i = by_key.get(key)
-        if not i:
+        if not i or session_running(live, key):  # one builder per branch: the round stays due (PLA-1640, 2026-12-22)
             continue
         reviews = json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments", "--jq",
                                 '[.comments[].body | select(startswith("**Adversarial review"))] | .[-2:]').stdout or "[]")
@@ -5371,7 +5372,7 @@ def owner_held(i):
     # A "Human play-test" needs a person on a real phone; a builder can only stop with no PR (2026-12-12).
     human = re.search(r"\bhuman play-?test", t) is not None
     # A check "on a real device" / "Device check: ..." needs the owner's phone: an agent has none (PLA-1459, PLA-1466).
-    device = re.search(r"\b(on|real) (a )?(real )?device\b|^(?:[a-z]+-\d+\s*[—-]\s*)?device check\b", t) is not None
+    device = re.search(r"\b(on|real)[ -](a )?(real )?device\b|^(?:[a-z]+-\d+\s*[—-]\s*)?device check\b", t) is not None
     return t.endswith("(owner)") or "do not build" in t or "(paused)" in t or decide or human or device
 
 
