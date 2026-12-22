@@ -21,6 +21,14 @@ class Command(unittest.TestCase):
         self.assertEqual(head.command("opencode:go/kimi", "P", "opus", CL, opencode="/oc"),
                          (["/oc", "run", "-m", "go/kimi", "--format", "default", "P"], None))
 
+    def test_antigravity_defaults_to_neon_and_allows_model_override(self):
+        self.assertEqual(head.command("antigravity", "P", "opus", CL, agy="/agy"),
+                         (["/agy", "--dangerously-skip-permissions", "--model", "gemini-4-neon",
+                           "--effort", "medium", "--output-format", "text", "-p", "P"], None))
+        self.assertEqual(head.command("antigravity:gemini-helium", "P", "opus", CL, agy="/agy"),
+                         (["/agy", "--dangerously-skip-permissions", "--model", "gemini-helium",
+                           "--effort", "medium", "--output-format", "text", "-p", "P"], None))
+
     def test_unknown_head_fails_loud(self):
         with self.assertRaises(ValueError):
             head.command("gemini", "P", "opus", CL)

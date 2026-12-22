@@ -166,8 +166,8 @@ class FactoryRulesTests(unittest.TestCase):
         self.assertEqual(route_agent("Teleport toy looks jenky", "make the sprite steampunk"), "codex")
 
     def test_route_design_questions_to_claude(self):
-        self.assertEqual(route_agent("needs to be a benefit or bonus to fighting an elite", ""), "claude")
-        self.assertEqual(route_agent("not sure the point of the Hall of Schematics", ""), "claude")
+        self.assertEqual(route_agent("needs to be a benefit or bonus to fighting an elite", ""), "antigravity")
+        self.assertEqual(route_agent("not sure the point of the Hall of Schematics", ""), "antigravity")
 
     def test_route_claude_model_tag_to_claude(self):
         # PLA-1052: "[model=opus]" with no builder tag was balanced to Antigravity, which cannot run Opus.
@@ -214,7 +214,7 @@ class AntigravityTests(unittest.TestCase):
         # Design words in a build issue do not send it to Claude.
         self.assertEqual(route_agent("Fix reward screen layout", "make the cards fit"), "codex")
         self.assertEqual(route_agent("Twice as many creatures", "write the plan, then paint and add 5"), "codex")
-        self.assertEqual(route_agent("Design new reward options for elites", ""), "claude")
+        self.assertEqual(route_agent("Design new reward options for elites", ""), "antigravity")
         # UI words like names, text and lines are not writing work.
         self.assertEqual(route_agent("Hero names overlap in the Collection", ""), "codex")
         self.assertEqual(route_agent("Settings text is too small", ""), "codex")
@@ -287,14 +287,15 @@ class QuotaTests(unittest.TestCase):
 
 class BalanceTests(unittest.TestCase):
     def test_least_busy_agent_gets_codex_work(self):
-        # Owner 2026-12-07: use the OpenCode Go quota (Kimi) first; ties go to opencode.
-        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={}), "opencode")
-        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"opencode": 1}), "codex")
+        # Owner 2026-12-22: favor expanded Antigravity Neon capacity first; ties go to antigravity.
+        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={}), "antigravity")
+        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"antigravity": 1}), "opencode")
         self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 2, "antigravity": 1}), "opencode")
         self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 1, "opencode": 1}), "antigravity")
 
     def test_codex_out_of_quota_spreads_over_antigravity_and_opencode(self):
-        self.assertEqual(balance("codex", art=False, codex_ok=False, loads={}), "opencode")
+        self.assertEqual(balance("codex", art=False, codex_ok=False, loads={}), "antigravity")
+        self.assertEqual(balance("codex", art=False, codex_ok=False, loads={"antigravity": 1}), "opencode")
         self.assertEqual(balance("codex", art=False, codex_ok=False, loads={"opencode": 1}), "antigravity")
         # Antigravity out of quota: never pick it.
         self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 1, "opencode": 1}, agy_ok=False), "opencode")
@@ -507,9 +508,10 @@ class ModelTierTests(unittest.TestCase):
     def test_configured_tiers(self):
         self.assertEqual(TIERS["claude"], {"plan": "opus", "exec": "sonnet", "easy": "haiku", "art": "opus"})  # owner 2026-11-19
         self.assertEqual(TIERS["antigravity"], {
-            "plan": ("gemini-4-neon", "medium"),  # owner 2026-11-27: Neon plans; never Argon
-            "exec": ("gemini-helium", "medium"),  # owner 2026-12-18: Helium is more efficient than Hydrogen
+            "plan": ("gemini-4-neon", "medium"),
+            "exec": ("gemini-4-neon", "medium"),  # owner 2026-12-22: favor expanded Neon capacity
             "art": ("gemini-4-neon", "medium"),
+            "easy": ("gemini-helium", "medium"),
         })
         self.assertEqual(TIERS["codex"], {"plan": "gpt-6.1-terra", "exec": "gpt-6.1-terra", "easy": "gpt-6-luna"})
         self.assertEqual(TIERS["opencode"], {
@@ -521,7 +523,7 @@ class ModelTierTests(unittest.TestCase):
 
     def test_argon_override_is_replaced_with_the_exec_model(self):  # owner 2026-11-27: never Argon
         cfg = agent_config("antigravity", "Fix audio", "model=gemini-4-argon-high effort=high")
-        self.assertEqual(cfg["model"], "gemini-helium")
+        self.assertEqual(cfg["model"], "gemini-4-neon")
 
     def test_is_planning_detection(self):
         self.assertTrue(is_planning_task("Architecture RFC for perk engine", ""))
@@ -547,7 +549,7 @@ class ModelTierTests(unittest.TestCase):
         })
         agy_exec = agent_config("antigravity", "Wire up bumper sound effect", "")
         self.assertEqual(agy_exec, {
-            "agent": "antigravity", "tier": "exec", "model": "gemini-helium", "effort": "medium"
+            "agent": "antigravity", "tier": "exec", "model": "gemini-4-neon", "effort": "medium"
         })
 
         codex_plan = agent_config("codex", "RFC for save file schema migration", "")
@@ -2838,12 +2840,12 @@ class AgyDownUntilTest(unittest.TestCase):
         """2026-11-27: Hydrogen hit a 132 h quota while Neon still worked; the factory marked all of Antigravity
         down and moved art to Opus."""
         import review
-        self.stub_probe_by_model({"gemini-helium": QUOTA_TEXT, "gemini-4-neon": "ok"})
+        self.stub_probe_by_model({"gemini-4-neon": QUOTA_TEXT, "gemini-helium": "ok"})
         st = {}
         self.assertTrue(review.agy_ok(st, now=1000))
         self.assertNotIn("agy_down_until", st)
-        self.assertEqual(review.agy_live_model(st, "gemini-helium", now=1000), "gemini-4-neon")
-        self.assertEqual(review.agy_live_model(st, "gemini-4-neon", now=1000), "gemini-4-neon")
+        self.assertEqual(review.agy_live_model(st, "gemini-4-neon", now=1000), "gemini-helium")
+        self.assertEqual(review.agy_live_model(st, "gemini-helium", now=1000), "gemini-helium")
 
     def test_both_models_out_of_quota_is_down(self):
         import review
@@ -4092,7 +4094,7 @@ class RouterTests(unittest.TestCase):
 
     def test_label_routing_rules(self):
         r = lambda kind, diff="medium": route_agent("t", "d", {"kind": kind, "difficulty": diff, "reason": ""})
-        self.assertEqual(r("design"), "claude")
+        self.assertEqual(r("design"), "antigravity")
         self.assertEqual(r("sound"), "antigravity")
         self.assertEqual(r("writing"), "opencode")
         self.assertEqual(r("writing", "hard"), "codex")
@@ -4728,7 +4730,7 @@ class AgyNeonArtTests(unittest.TestCase):
     def test_antigravity_art_runs_on_neon(self):
         from review import agent_config
         self.assertEqual(agent_config("antigravity", "New creature: Lamplighter", "Paint the poses.", art=True)["model"], "gemini-4-neon")
-        self.assertEqual(agent_config("antigravity", "Fix a test", "Change the assertion.")["model"], "gemini-helium")
+        self.assertEqual(agent_config("antigravity", "Fix a test", "Change the assertion.")["model"], "gemini-4-neon")
 
 
 class ClaudeArtBackTests(unittest.TestCase):
@@ -5607,6 +5609,14 @@ class PreCheckTests(unittest.TestCase):
         with mock.patch.object(_review, "pre_check", return_value=[self.NO_SHA, "Scratch file in diff: tmp/a.log"]):
             blockers = _review.side_pre_lint({"headRefOid": "abc1234"}, "/t", "body", "spec")
         self.assertEqual(blockers, ["Scratch file in diff: tmp/a.log"])
+
+    def test_agy_concurrency_scales_to_two_under_low_load_and_one_under_high_load(self):
+        self.assertEqual(_review.agy_concurrency(load=10), 2)
+        self.assertEqual(_review.agy_concurrency(load=30), 1)
+        self.assertFalse(_review.agy_elsewhere("123\n", own=None, limit=2))
+        self.assertTrue(_review.agy_elsewhere("123\n456\n", own=None, limit=2))
+        self.assertEqual(_review.agy_other("gemini-4-neon"), "gemini-helium")
+        self.assertEqual(_review.agy_other("gemini-helium"), "gemini-4-neon")
 
     def _timed_out_check(self, out):
         def runner(tree):
