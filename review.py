@@ -1663,6 +1663,31 @@ def adjust_slots(st, now=None):
         print(f"slots: {current} -> {target} (load {load:.0f}, free memory {free:.0%})")
 
 
+BACKGROUND_WAIT_TOOLS = ("Monitor", "ScheduleWakeup")
+
+
+def ban_background_waits(cfg):
+    """Cyrus ends a session when its turn ends, so a builder that waits on a background job loses it (DR-420,
+    PLA-1652 2026-12-22). Ban the wait tools in every repo; True when cfg changed."""
+    changed = False
+    for repo in cfg.get("repositories") or []:
+        tools = repo.setdefault("disallowedTools", [])
+        for tool in BACKGROUND_WAIT_TOOLS:
+            if tool not in tools:
+                tools.append(tool)
+                changed = True
+    return changed
+
+
+def ban_background_waits_in_config():
+    with open(CYRUS_CONFIG) as f:
+        cfg = json.load(f)
+    if ban_background_waits(cfg):
+        with open(CYRUS_CONFIG, "w") as f:
+            json.dump(cfg, f, indent=2)
+        print("cyrus: builders may not wait on background jobs (Monitor, ScheduleWakeup banned)")
+
+
 def agent_sims(devices, live):
     """UDIDs of simulators an agent made for its issue ("PLA-551 tmp Duo") once that session has ended."""
     out = []
@@ -5255,6 +5280,7 @@ def run_pass(st):
             try:
                 if BACKEND != "github":  # Cyrus session slots
                     adjust_slots(st)
+                    ban_background_waits_in_config()
             except Exception as e:  # keep the loop running
                 print(f"slots: check crashed: {e}", file=sys.stderr)
     except Exception as e:  # never block the run on cleanup

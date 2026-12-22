@@ -6610,3 +6610,20 @@ def test_gate_pid_start_checks_and_storage():
          mock.patch.object(review, "sh", side_effect=fake_sh):
         review.main_gate(st, [], now=100)
     assert st["main_gate"]["pid_start"] == "start"
+
+
+class BackgroundWaitBanTests(unittest.TestCase):
+    """2026-12-22: a Cyrus builder started its test run in the background, armed ScheduleWakeup and ended its
+    turn. Cyrus ended the session and the test run died with the work uncommitted (DR-420, now on the Mac too)."""
+
+    def test_each_cyrus_repo_bans_monitor_and_schedule_wakeup(self):
+        cfg = {"repositories": [{"name": "a", "disallowedTools": ["AskUserQuestion"]}, {"name": "b"}]}
+        self.assertTrue(_review.ban_background_waits(cfg))
+        for repo in cfg["repositories"]:
+            self.assertIn("Monitor", repo["disallowedTools"])
+            self.assertIn("ScheduleWakeup", repo["disallowedTools"])
+        self.assertIn("AskUserQuestion", cfg["repositories"][0]["disallowedTools"])
+
+    def test_no_change_when_already_banned(self):
+        cfg = {"repositories": [{"name": "a", "disallowedTools": ["Monitor", "ScheduleWakeup"]}]}
+        self.assertFalse(_review.ban_background_waits(cfg))
