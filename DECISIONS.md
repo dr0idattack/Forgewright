@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: inject builder lessons into Linear dispatch and pre-lint side-lane PRs
+
+**Why:** Linear builders only saw `docs/lessons.md` if they remembered to read it, and side-lane PRs (Antigravity/OpenCode) opened ready without a `pr_lint` gate, wasting review rounds on mechanical findings.
+**Change:** `dispatch_rules` in `review.py` appends role-filtered builder lessons (`lessons_text(("builder",), ...)`) when `lessons_file` is set. `side_pre_lint` checks new side-lane PRs before creation and opens them as `--draft` with findings when non-paperwork blockers exist.
+**Undo:** restore `DISPATCH_RULES` in `dispatch()` and remove `side_pre_lint` from `run_side()`.
+
 ## 2026-12-22: extract leases.py and gate_logic.py from review.py
 
 **Why:** `review.py` grew past 6,700 lines, making changes slower and riskier to test. Starting an incremental split with pure, zero-global-state modules keeps existing entrypoints and tests intact.

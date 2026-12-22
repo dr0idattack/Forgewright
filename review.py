@@ -3577,6 +3577,17 @@ def needs_prebuild_plan(desc, difficulty, model, enabled=None):
                                           is_local=is_local_model(model), plan_mark=PLAN_MARK)
 
 
+def dispatch_rules(key=""):
+    """Factory rules plus role-filtered builder lessons from origin/main (when lessons_file is set)."""
+    lessons = lessons_text(("builder",), "Builder lessons from earlier failed reviews. Follow every one that fits:", key=key)
+    return DISPATCH_RULES + lessons
+
+
+def side_pre_lint(pr, tree, body, spec=""):
+    """Non-paperwork pr_lint blockers for a side-lane PR before it goes ready (paperwork is handled by self_check)."""
+    return [f for f in pre_check(pr, tree, body, spec) if not PAPERWORK.match(f)]
+
+
 def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
     """Delegate every open issue of this project nobody is working on, with an agent selector.
     MAX_ACTIVE caps the open delegated issues (owner 2026-11-24: Appone gets one slot while Appfive is built).
@@ -3648,7 +3659,7 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
             active -= 1  # Antigravity runs one job at a time on its own; its queue takes no Cyrus slot
             continue
         if DISPATCH_MARK not in desc:
-            desc += DISPATCH_RULES
+            desc += dispatch_rules(i["identifier"])
         delegate_to_factory(i["id"], desc)
         i["description"] = desc  # agent_loads() counts this pick for the next issue in this pass
         print(f"dispatched {i['identifier']} to {agent} ({cfg['model']})")
@@ -4120,9 +4131,13 @@ def run_side(lane, issues, st, prs):
                 i = issue(key)
                 title, body = agy_pr_text(key, i["title"], commits, read_text(job["log"]) or "",
                                           job.get("model", AGY_MODEL), checks=pr_checks(tree, key, i.get("description") or ""))
-                r = sh("gh", "pr", "create", "--repo", REPO, "--base", "main", "--head", job["branch"],
-                       "--title", title, "--body", body, cwd=tree)
-                comment(iid, f"{NAME} finished. PR: {r.stdout.strip() or r.stderr[-300:]}\n\n```\n{log}\n```")
+                head_sha = sh("git", "rev-parse", "HEAD", cwd=tree).stdout.strip()
+                lint_blockers = side_pre_lint({"headRefOid": head_sha}, tree, body, i.get("description") or "") if head_sha else []
+                create_cmd = ["gh", "pr", "create", "--repo", REPO, "--base", "main", "--head", job["branch"],
+                              "--title", title, "--body", body] + (["--draft"] if lint_blockers else [])
+                r = sh(*create_cmd, cwd=tree)
+                lint_note = ("\n\nPre-PR lint kept this PR as draft:\n" + "\n".join(f"- {f}" for f in lint_blockers)) if lint_blockers else ""
+                comment(iid, f"{NAME} finished. PR: {r.stdout.strip() or r.stderr[-300:]}{lint_note}\n\n```\n{log}\n```")
                 set_state(iid, "fx:review" if r.returncode == 0 else "fx:needs-owner")
         elif side_auth_hit(lane, st, key, log):
             comment(iid, f"{NAME} stopped at its sign-in prompt, so another builder takes this issue.\n\n```\n{log}\n```")
