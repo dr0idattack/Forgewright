@@ -83,11 +83,13 @@ class GitHubReview(unittest.TestCase):
     def test_merge_of_a_refs_pr_keeps_the_issue_open(self):
         t = self.merge_with_body("Refs #14\n\nIssue: DR-14")
         t.close_issue.assert_not_called()
+        t.set_state.assert_called_once_with("DR-14", "fx:needs-owner")
         t.comment.assert_called_once_with("DR-14", "merged it")
 
     def test_merge_of_a_blocked_pr_keeps_the_issue_open(self):
         t = self.merge_with_body("BLOCKED: no key\n\nIssue: DR-14")
         t.close_issue.assert_not_called()
+        t.set_state.assert_called_once_with("DR-14", "fx:needs-owner")
 
     def test_merge_of_a_fixes_pr_closes_the_issue(self):
         self.merge_with_body("Fixes #14").close_issue.assert_called_once_with("DR-14", "merged it")
@@ -100,6 +102,7 @@ class GitHubReview(unittest.TestCase):
         with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", sh):
             self.assertFalse(r.merge(9, "DR-14", "merged it"))
         tracker.close_issue.assert_not_called()
+        tracker.set_state.assert_not_called()
         self.assertIn("Merge of PR #9 failed", tracker.comment.call_args.args[1])
 
 
