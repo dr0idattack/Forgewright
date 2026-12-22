@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: a failed check shows the lines that failed
+
+**Why:** a report showed only the last 15 lines. When the failing tests ran first, those lines were all passed tests, and the
+builder and the arbiter had to guess the cause.
+**Change:** `run_check` in `review.py` puts up to 4 earlier failing lines (`FAILED_LINE`) before the tail.
+**Undo:** remove `FAILED_LINE`.
+
 ## 2026-12-22: a lock that gave up is no test failure
 
 **Why:** a targeted run waited 40 min for the simulator lock. Then `lockf` stopped with exit 75, before the factory's own

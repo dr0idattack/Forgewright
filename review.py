@@ -4705,6 +4705,7 @@ def run_acceptance(tree, desc, runner=None):
 NO_TURN = "no turn"  # run_check's exit code for a run that only waited in line for the test lock
 LOCK_WAIT = re.compile(r"waiting for .*\block\b", re.I)  # printed by sim-lock.sh, gate.sh and mac/xcodebuild
 TESTS_BEGAN = re.compile(r"^Test (?:Suite|Case) ", re.M)
+FAILED_LINE = re.compile(r"error: |' failed \(|encountered an error|Failed to install or launch|failed preflight checks")
 LOCKF_GAVE_UP = 75  # lockf's exit code when its own wait (`-t 2400`) ends without the lock
 
 
@@ -4719,9 +4720,11 @@ def run_check(c, runner, tree):
         said = "\n".join(t.decode(errors="replace") if isinstance(t, bytes) else t or "" for t in (e.stderr, e.output))
         code, out = NO_TURN if LOCK_WAIT.search(said) and not TESTS_BEGAN.search(said) else "timeout", \
             f"(no result after {e.timeout:.0f} s)"
-    lines = [ln for ln in clean_output(out, tree).splitlines() if ln.strip()][-15:]
+    lines = [ln for ln in clean_output(out, tree).splitlines() if ln.strip()]
+    failed = [ln[:250] for ln in lines[:-15] if code != 0 and FAILED_LINE.search(ln)][:4]  # else only passed tests show
+    text = "\n".join(failed + ["\n".join(lines[-15:])[-1500:]])
     mark = "PASS" if code == 0 else "FAIL"
-    return code, [f"**{mark}** `{c}` (exit {code})", "", "```", "\n".join(lines)[-1500:] or "(no output)", "```", ""]
+    return code, [f"**{mark}** `{c}` (exit {code})", "", "```", text or "(no output)", "```", ""]
 
 
 def playtest_video(tree, key, runner=None, upload=None):
