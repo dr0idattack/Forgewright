@@ -585,3 +585,25 @@ class CardLineTests(unittest.TestCase):
         log = ["### 15:57:00 - Tool: Bash", "- **command**: ls", "", "## 15:57:46 - Claude Response", "",
                "Updating the AI test to report what the AI did."]
         self.assertEqual(card_line(log), "Updating the AI test to report what the AI did.")
+
+
+class ReviewHealthTests(unittest.TestCase):
+    def test_review_health_aggregates_fail_rate_top_kinds_and_reviewers(self):
+        from status import review_health
+        now = 1_800_000_000
+        lanes = [
+            {"reviews": [[now - 100, "PLA-1", "fail", "v1", ["pre-check", "tests"]],
+                         [now - 200, "PLA-2", "pass", "v1", []],
+                         [now - 10 * 86400, "PLA-0", "fail", "v0", ["old"]]],
+             "reviewer_verdicts": [[now - 100, "codex", "claude", "fail", ["tests"]],
+                                   [now - 200, "antigravity", "claude", "pass", []]]},
+            {"reviews": [[now - 300, "PLA-3", "fail", "v1", ["tests"]]],
+             "reviewer_verdicts": [[now - 300, "codex", "antigravity", "fail", ["tests"]]]},
+        ]
+        parts = review_health(lanes, now)
+        joined = " | ".join(parts)
+        self.assertIn("67% fail (2/3)", joined)
+        self.assertIn("tests 2", joined)
+        self.assertIn("codex 100% (2/2)", joined)
+        self.assertIn("antigravity 0% (0/1)", joined)
+        self.assertNotIn("old", joined)

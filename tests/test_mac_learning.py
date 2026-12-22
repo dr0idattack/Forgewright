@@ -177,3 +177,18 @@ class RepoListTests(unittest.TestCase):
         self.assertIn("own/grain", problems[0])
         self.assertIn("FACTORY_SUPERVISE_REPOS", problems[0])
         self.assertEqual(supervise.setting_problems([]), [])
+
+
+class ReviewerSummaryTests(unittest.TestCase):
+    def test_reviewer_lines_summarizes_recent_fail_rates(self):
+        now = 1_800_000_000
+        rows = [
+            [now - 100, "codex", "claude", "fail", ["tests"]],
+            [now - 200, "codex", "claude", "fail", ["ui"]],
+            [now - 300, "antigravity", "claude", "pass", []],
+            [now - 10 * 86400, "codex", "claude", "pass", []],
+        ]
+        line = supervise.reviewer_lines(rows, now)
+        self.assertIn("codex 100% fail (2/2)", line)
+        self.assertIn("antigravity 0% fail (0/1)", line)
+        self.assertEqual(supervise.reviewer_lines([], now), "")

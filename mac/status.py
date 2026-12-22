@@ -385,6 +385,38 @@ def review_counts(st, day):
     return (sum(counts.values()), " · ".join(f"{k} {v}" for k, v in sorted(counts.items())))
 
 
+def review_health(lanes, now, days=7):
+    """Aggregate 7-day review fail rate, top fail kinds, and per-reviewer fail rates across all lane state files."""
+    cutoff = now - days * 86400
+    total = fails = 0
+    kinds = {}
+    by_rev = {}
+    for st in lanes:
+        for r in st.get("reviews") or ():
+            if len(r) < 3 or r[0] < cutoff:
+                continue
+            total += 1
+            if r[2] == "fail":
+                fails += 1
+                for k in (r[4] if len(r) > 4 and r[4] else ()):
+                    kinds[k] = kinds.get(k, 0) + 1
+        for r in st.get("reviewer_verdicts") or ():
+            if len(r) < 4 or r[0] < cutoff:
+                continue
+            p, f = by_rev.get(r[1], (0, 0))
+            by_rev[r[1]] = (p + 1, f + (1 if r[3] == "fail" else 0))
+    if not total:
+        return []
+    parts = [f"{round(100 * fails / total)}% fail ({fails}/{total})"]
+    if kinds:
+        top = sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        parts.append("top: " + " · ".join(f"{k} {n}" for k, n in top))
+    if by_rev:
+        revs = [f"{rev} {round(100 * f / n)}% ({f}/{n})" for rev, (n, f) in sorted(by_rev.items())]
+        parts.append("by reviewer: " + " · ".join(revs))
+    return parts
+
+
 def test_kind(cmd):
     """Kind of test run from the program (and, for a shell, its script); None when the command only mentions one."""
     argv = cmd.split()
@@ -767,10 +799,12 @@ def page():
                     f'<div class="ms">{w} in 7 days{tail}</div></div>')
 
         up = period_counts(pd["uploads"], today)
+        rh = review_health(lanes, now)
         project = ('<div class="minis">' + pair("Reviews", rv["pass"], rv["fail"], "passed", "failed")
                    + pair("Builds", pr["merged"], pr["closed"], "merged", "closed")
                    + (one("Issues done", ls["done_today"], ls["done_7d"], tone="good") if ls else "")
                    + one("TestFlights", *up) + "</div>"
+                   + (f'<div class="nums"><span class="nl">Health 7d</span>{"".join(f"<span>{e(x)}</span>" for x in rh)}</div>' if rh else "")
                    + (f'<div class="nums"><span class="nl">Linear</span>{"".join(f"<span>{e(x)}</span>" for x in linear_line(ls))}</div>' if ls else "")
                    + f'<div class="nums"><span class="nl">Builds</span><span>next <b>{e(pd["local"])}</b></span><span>TestFlight <b>{e(pd["testflight"])}</b></span>'
                    f'<span>App Store <b>{e(pd["store"])}</b></span></div>')

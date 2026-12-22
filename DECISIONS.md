@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: track per-reviewer verdicts and show 7-day review health on Mac status
+
+**Why:** Mac lanes recorded review fail kinds in `state*.json`, but neither the status page nor the daily retro showed per-reviewer fail rates or top fail kinds across lanes.
+**Change:** `record_review` in `review.py` also records `[ts, reviewer, builder, verdict, kinds]` in `reviewer_verdicts` (4-week window). `mac/status.py` adds a 7-day `Health 7d` line (`review_health`) to the Project card, and `mac/supervise.py` appends `reviewer_lines` to the daily retro prompt.
+**Undo:** remove `reviewer_verdicts` from `record_review`, `review_health` from `mac/status.py`, and `reviewer_lines` from `mac/supervise.py`.
+
 ## 2026-12-22: run targeted tests alongside checklist pre-check findings and strip side-lane attribution
 
 **Why:** PRs missing an Acceptance checklist skipped `self_check`, so the builder got a fix round for paperwork first and learned about failing tests only on a second round. Also, side-lane summaries with attribution lines tripped the pre-check.
