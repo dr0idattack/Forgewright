@@ -5565,6 +5565,22 @@ class PreCheckTests(unittest.TestCase):
         self.assertTrue(_review.gate_superseded({"sha": "aaa111111", "started": 500}, "bbb222222", 1000, main_red=True))
         self.assertFalse(_review.gate_superseded({"sha": "aaa111111", "started": 900}, "aaa111111", 1000, main_red=False))
 
+    def test_claim_lease_blocks_duplicate_wake_within_ttl_and_allows_after_expiry(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(_review, "LEASE_DIR", tmp):
+            self.assertTrue(_review.claim_lease("PLA-99", "review", ttl=120, now=1000))
+            self.assertTrue(_review.lease_active("PLA-99", now=1050))
+            self.assertFalse(_review.claim_lease("PLA-99", "heal", ttl=120, now=1050))
+            self.assertTrue(_review.claim_lease("PLA-99", "heal", ttl=120, now=1121))
+
+    def test_sync_agent_tags_updates_description_when_comment_changes_agent_or_model(self):
+        desc = "[agent=codex] [model=gpt-6.1-terra]\n\nFix balance."
+        updated = _review.sync_agent_tags(desc, "@bot [agent=claude] [model=opus] Try again.")
+        self.assertIn("[agent=claude]", updated)
+        self.assertIn("[model=opus]", updated)
+        self.assertNotIn("codex", updated)
+        self.assertNotIn("gpt-6.1-terra", updated)
+        self.assertIsNone(_review.sync_agent_tags(updated, "@bot [agent=claude] [model=opus] Same tags."))
+
     def _timed_out_check(self, out):
         def runner(tree):
             def run(c):
