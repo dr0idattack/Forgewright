@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Example Factory status page: http://127.0.0.1:3457 (local only, refreshes every 5 s)."""
 import datetime
-import calendar, html, json, os, re, subprocess, sys, time
+import calendar, html, json, os, re, secrets, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
+
+ACTION_TOKEN = secrets.token_hex(16)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
 import localcfg  # noqa: E402
@@ -376,6 +379,26 @@ def gate_state(review_lines, gate_lines):
     if "FAIL" in result:
         return ("FAIL", detail, "bad")
     return ("running", detail, "warn")
+
+
+def owner_inbox_prs(pr_list):
+    """Open PRs labeled needs-owner, preserving (pr, status) pairs."""
+    return [(pr, status) for pr, status in pr_list if any(l.get("name") == "needs-owner" for l in pr.get("labels") or ())]
+
+
+def run_inbox_action(action, repo, number, token, expected_token, runner=None):
+    """Execute a verified Owner Inbox action (approve = squash merge PR) and return (ok, message)."""
+    if not token or not secrets.compare_digest(str(token), str(expected_token)):
+        return False, "invalid token"
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", str(repo or "")) or not re.fullmatch(r"\d+", str(number or "")):
+        return False, "invalid repo or PR number"
+    call = runner or (lambda *a: subprocess.run(a, capture_output=True, text=True, timeout=60))
+    if action == "approve":
+        res = call("gh", "pr", "merge", str(number), "--repo", str(repo), "--squash", "--delete-branch")
+        if hasattr(res, "returncode") and res.returncode != 0:
+            return False, (res.stderr or res.stdout or "merge failed")[-200:]
+        return True, f"merged {repo}#{number}"
+    return False, f"unknown action: {action}"
 
 
 def review_counts(st, day):
@@ -819,11 +842,24 @@ def page():
     pr_html = (f'<div class="empty">Cannot read open PRs: {e(_prs["err"][:200])}</div>' if _prs["err"]
                else f"<table>{pr_rows}</table>" if pr_rows else '<div class="empty">No open PRs</div>')
 
+    inbox_prs = owner_inbox_prs(pr_list)
+    inbox_rows = "".join(
+        f'<tr><td class=m><a href="https://github.com/{e(pr.get("repo", REPO))}/pull/{pr["number"]}">#{pr["number"]}</a></td>'
+        f'<td>{e(pr.get("repo", REPO).split("/")[-1])}: {e(pr["title"])}</td>'
+        f'<td class=sec>{e(status or "not reviewed")}</td>'
+        f'<td><form method=post action="/action" style="margin:0"><input type=hidden name=token value="{ACTION_TOKEN}">'
+        f'<input type=hidden name=action value="approve"><input type=hidden name=repo value="{e(pr.get("repo", REPO))}">'
+        f'<input type=hidden name=number value="{pr["number"]}"><button type=submit>Approve &amp; merge</button></form></td></tr>'
+        for pr, status in inbox_prs)
+    inbox_html = (f'<section class="card"><h3>Needs you <span>{len(inbox_prs)} waiting</span></h3><table>{inbox_rows}</table></section>'
+                  if inbox_prs else "")
+
     return f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <meta http-equiv=refresh content=5><title>{html.escape(localcfg.TITLE)}</title>{STYLE}
 <header><h1>{html.escape(localcfg.TITLE)}</h1>{pills}<a class="pill" href="/tests">model tests</a><span class="clock">{time.strftime('%H:%M:%S')}</span></header>
 <main>
 <section class="tiles">{tiles}</section>
+{inbox_html}
 {tests_heading(runs)}{tests_html}
 <h2>Agents working</h2>{agents_html}
 <h2>Project</h2><section class="card">{project}</section>
@@ -937,6 +973,25 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        if self.path != "/action":
+            self.send_error(404)
+            return
+        n = int(self.headers.get("Content-Length") or 0)
+        form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+        first = lambda k: (form.get(k) or [""])[0]
+        ok, msg = run_inbox_action(first("action"), first("repo"), first("number"), first("token"), ACTION_TOKEN)
+        if ok:
+            _prs["at"] = 0  # refresh PR list on redirect
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
+        self.send_response(400)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(msg.encode())
 
     def log_message(self, *a):
         pass

@@ -607,3 +607,20 @@ class ReviewHealthTests(unittest.TestCase):
         self.assertIn("codex 100% (2/2)", joined)
         self.assertIn("antigravity 0% (0/1)", joined)
         self.assertNotIn("old", joined)
+
+
+class OwnerInboxTests(unittest.TestCase):
+    def test_owner_inbox_filters_needs_owner_and_validates_token(self):
+        from status import owner_inbox_prs, run_inbox_action
+        pr_list = [
+            ({"number": 10, "repo": "o/r", "title": "Sound PR", "labels": [{"name": "needs-owner"}]}, "pass"),
+            ({"number": 11, "repo": "o/r", "title": "Normal PR", "labels": []}, "pass"),
+        ]
+        self.assertEqual([p["number"] for p, _ in owner_inbox_prs(pr_list)], [10])
+        ran = []
+        ok, msg = run_inbox_action("approve", "o/r", "10", "bad", "good", runner=lambda *a: ran.append(a))
+        self.assertFalse(ok)
+        self.assertEqual(ran, [])
+        ok, msg = run_inbox_action("approve", "o/r", "10", "good", "good", runner=lambda *a: ran.append(a) or "")
+        self.assertTrue(ok)
+        self.assertEqual(ran[0][:4], ("gh", "pr", "merge", "10"))

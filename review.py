@@ -6521,6 +6521,35 @@ GATE_COMMAND = projectcfg.get("gate_command", "SIM_LOCK_PRIORITY=1 timeout 2400 
 
 GATE_MAX_LOAD = 40  # 5-minute load; the same line where adjust_slots takes a slot away
 GATE_COALESCE_WINDOW = 300  # seconds: if a newer merge lands within 5 min of gate start, restart on the newer main
+POST_GATE_TESTFLIGHT = projectcfg.get("post_gate_testflight", "", local=False)
+TESTFLIGHT_COOLDOWN = 4 * 3600
+
+
+def testflight_due(st, sha, changed_paths, now, cmd=None, cooldown=TESTFLIGHT_COOLDOWN):
+    """True when a lane is configured for post-gate TestFlight uploads, sha is new, cooldown elapsed, and app files changed."""
+    cmd = POST_GATE_TESTFLIGHT if cmd is None else cmd
+    if not cmd or not sha or sha == st.get("testflight_sha"):
+        return False
+    if now - float(st.get("testflight_at", 0)) < cooldown:
+        return False
+    return any(not (p.startswith(("docs/", ".factory/")) or p.endswith(".md")) for p in (changed_paths or ()))
+
+
+def trigger_testflight(st, sha, now):
+    """Run the configured post_gate_testflight command in a detached worktree at sha when player-facing files changed."""
+    if not POST_GATE_TESTFLIGHT:
+        return False
+    prev = st.get("testflight_sha")
+    paths = (sh("git", "diff", "--name-only", f"{prev}..{sha}", cwd=SOURCE).stdout.splitlines()
+             if prev else ["app"])
+    if not testflight_due(st, sha, paths, now):
+        return False
+    st["testflight_sha"], st["testflight_at"] = sha, now
+    log = os.path.join(HOME, f"testflight{_SUFFIX}.log")
+    subprocess.Popen(["bash", "-lc", f"cd {shlex.quote(MAIN_GATE_DIR)} && {POST_GATE_TESTFLIGHT} > {shlex.quote(log)} 2>&1"],
+                     start_new_session=True)
+    print(f"started post-gate TestFlight upload on {sha[:9]}")
+    return True
 
 
 def gate_superseded(gate, head_sha, now, main_red=False):
@@ -6639,6 +6668,7 @@ def main_gate(st, issues, now=None):
                         sh("gh", "pr", "close", str(number), "--repo", REPO, "--delete-branch", "--comment",
                            f"<!-- factory -->\nMain is green again at {gate['sha'][:9]}, so this red-main fix is no longer needed.")
             st["main_red"] = None
+            trigger_testflight(st, gate["sha"], now)
         st["main_gate"] = None
         if os.path.exists(MAIN_GATE_DONE):
             os.remove(MAIN_GATE_DONE)
