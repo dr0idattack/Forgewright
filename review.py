@@ -3726,10 +3726,18 @@ def opencode_lane_model(st):
     return None
 
 
-def lane_model(lane, st):
+def lane_model(lane, st, desc=""):
     """The model a GitHub lane builds or fixes with now."""
     if lane == "opencode":
         return opencode_lane_model(st) or GITHUB_LANES["opencode"]["model"]
+    overrides = [m for m in re.findall(r"\bmodel=([\w./:-]+)", (desc or "").replace("\\", ""))
+                 if not NEVER_MODELS.search(m)]
+    if lane == "antigravity":
+        picked = next((m for m in reversed(overrides) if m.startswith("gemini-")), GITHUB_LANES[lane]["model"])
+        return agy_live_model(st, picked)
+    if lane == "claude":
+        return next((m for m in reversed(overrides) if m in ("opus", "sonnet", "haiku") or m.startswith("claude-")),
+                    GITHUB_LANES[lane]["model"])
     return GITHUB_LANES[lane]["model"]
 
 
@@ -4205,7 +4213,7 @@ def run_side(lane, issues, st, prs):
             continue
         st[f"{J}_fixed"].append(pr["headRefOid"] + (":conflict" if kind == "conflict" else ""))
         if lane in GITHUB_LANES and BACKEND == "github":
-            fix_model, fix_effort = lane_model(lane, st), ""
+            fix_model, fix_effort = lane_model(lane, st, i.get("description") or ""), ""
         else:
             fix_model, fix_effort = TIERS[lane]["art" if is_art_issue(i) else "exec"]
         task = (f"The arbiter looked at this PR after {fails} failed reviews. Do exactly this, then commit:\n\n{plan}\n\n"
@@ -4390,9 +4398,19 @@ def plan_github(issues, st):
     """GitHub plan stage, one fx:plan issue per pass. owner:local gets a Claude step plan checked by a second
     Claude session; owner:claude builds without one. Then fx:ready, or fx:needs-owner when the issue misses a decision."""
     for i in github_queue(issues, "fx:plan"):
-        lane = github_lane(i)
-        if lane is None or is_blocked(i):
+        if is_blocked(i):
             continue
+        lane = github_lane(i)
+        if lane is None:
+            lbs = list(i.get("labels", []))
+            if "owner:human" in lbs or "gate:owner" in lbs:
+                continue
+            swap_owner(i["id"], "", "owner:local")
+            lbs.append("owner:local")
+            i["labels"] = lbs
+            lane = github_lane(i)
+            if lane is None:
+                continue
         desc = tag_agent(i["description"] or "", lane)
         model = GITHUB_LANES[lane]["model"]
         if is_local_model(model) and PLAN_MARK not in desc:
@@ -4599,7 +4617,7 @@ def start_github_work(lane, issues, st):
             # runs again. #211 sat ready for hours because a stopped run left it in cl_done (2026-12-06).
             st[f"{J}_done"].remove(key)
             print(f"heal: {key} is fx:ready again, so {NAME} runs it again", file=sys.stderr)
-        model = lane_model(lane, st)
+        model = lane_model(lane, st, i.get("description") or "")
         desc = github_work_text(i, lane, model)
         if desc is None:
             return

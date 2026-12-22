@@ -107,8 +107,33 @@ class OwnerActions(unittest.TestCase):
         with mock.patch.object(ghstatus.subprocess, "run", fake):
             self.assertTrue(ghstatus.act("demogame", "answer", 14, "Measured 12 minutes.")["ok"])
         edit = next(a for a, _ in calls if "--add-label" in a)
-        self.assertIn("fx:plan", edit)
-        self.assertIn(("--remove-label", "owner:human"), list(zip(edit, edit[1:])))
+        pairs = list(zip(edit, edit[1:]))
+        self.assertIn(("--add-label", "fx:plan"), pairs)
+        self.assertIn(("--add-label", "owner:local"), pairs)
+        self.assertIn(("--remove-label", "owner:human"), pairs)
+
+    def test_answer_routes_to_requested_builder_and_model(self):
+        calls = []
+        fake = self.fake_gh(calls, labels=("fx:needs-owner", "owner:human"))
+        with mock.patch.object(ghstatus.subprocess, "run", fake):
+            self.assertTrue(ghstatus.act("demogame", "answer", 14, "have antigravity Neon resolve")["ok"])
+        body = next(i for a, i in calls if a[:2] == ["issue", "edit"] and i)
+        self.assertIn("[model=gemini-4-neon]", body)
+        edit = next(a for a, _ in calls if "--add-label" in a)
+        pairs = list(zip(edit, edit[1:]))
+        self.assertIn(("--add-label", "owner:agy"), pairs)
+        self.assertIn(("--remove-label", "owner:human"), pairs)
+
+        calls.clear()
+        fake2 = self.fake_gh(calls, labels=("fx:needs-owner", "owner:local"))
+        with mock.patch.object(ghstatus.subprocess, "run", fake2):
+            self.assertTrue(ghstatus.act("demogame", "answer", 14, "have claude opus fix this")["ok"])
+        body2 = next(i for a, i in calls if a[:2] == ["issue", "edit"] and i)
+        self.assertIn("[model=opus]", body2)
+        edit2 = next(a for a, _ in calls if "--add-label" in a)
+        pairs2 = list(zip(edit2, edit2[1:]))
+        self.assertIn(("--add-label", "owner:claude"), pairs2)
+        self.assertIn(("--remove-label", "owner:local"), pairs2)
 
     def test_empty_answer_is_refused(self):
         self.assertFalse(ghstatus.act("demogame", "answer", 14, "  ")["ok"])
