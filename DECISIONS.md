@@ -1023,3 +1023,10 @@ The `lockf` parent check in `mac/xcodebuild` missed a `lockf` call with no optio
 the session; the test run died and the work stayed uncommitted. DR-420 banned these tools only in the GitHub lane.
 **Change:** `review.py` adds Monitor and ScheduleWakeup to `disallowedTools` of every repo in Cyrus `config.json`.
 **Undo:** remove `ban_background_waits_in_config()` from the cleanup step.
+
+## 2026-12-22: a second no-PR end moves the issue to Claude
+**Why:** a Codex builder found the cause twice, then stopped with no PR each time; the supervisor moved it by hand
+(also 2026-12-13).
+**Change:** `review.py` counts no-PR ends per issue (`no_pr_takeover`); on the second, a non-Claude issue is retagged
+to Claude and woken.
+**Undo:** remove the `no_pr_takeover` branch in the idle loop.

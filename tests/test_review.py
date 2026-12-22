@@ -5905,6 +5905,17 @@ class OwnerWaitSlotTests(unittest.TestCase):
         self.assertEqual(idle_note("PLA-1129", {"PLA-1129"}), "heal: PLA-1129 PR waits for the owner, so it holds no slot")
         self.assertEqual(idle_note("PLA-7", {"PLA-1129"}), "heal: PLA-7 ended with no PR, so it holds no slot")
 
+    def test_a_second_no_pr_end_moves_a_non_claude_builder_to_claude(self):
+        """2026-12-22: Codex ended twice with no PR (it found the cause each time, then stopped); the
+        supervisor had to move the issue to Claude by hand. Same on 2026-12-13."""
+        from review import no_pr_takeover
+        counts = {}
+        codex = "[agent=codex]\n[model=gpt-6.1-terra]\n\nFix it."
+        self.assertFalse(no_pr_takeover(counts, "PLA-1", codex))
+        self.assertTrue(no_pr_takeover(counts, "PLA-1", codex))
+        self.assertFalse(no_pr_takeover(counts, "PLA-2", "Fix it."))  # Claude already
+        self.assertFalse(no_pr_takeover(counts, "PLA-2", "Fix it."))
+
 
 class ArtIssueTests(unittest.TestCase):
     def test_a_terra_code_issue_is_not_art(self):
