@@ -4553,6 +4553,9 @@ def acceptance_commands(desc):
     spec = (desc or "").split("## Local model plan")[0]
     m = re.search(r"^## Acceptance[^\n]*\n(.*?)(?=^## |\Z)", spec, re.S | re.M)
     if not m:
+        m = re.search(r"^\*\*Acceptance\*\*[ \t]*\r?\n(.*?)(?=^## |^\*\*[^*\n]+\*\*[ \t]*\r?$|\Z)",
+                      spec, re.S | re.M)
+    if not m:
         return []
     out, fenced = [], False
     for line in m.group(1).splitlines():

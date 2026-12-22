@@ -22,6 +22,11 @@ class Commands(unittest.TestCase):
     def setUpClass(cls):
         cls.r = load_review("demogame")
 
+    def test_bold_acceptance_stops_at_next_section(self):
+        card = ("**Acceptance**\n```bash\ntimeout 120 uv run pytest tests\n```\n"
+                "**Notes**\n`uv run other.py`\n")
+        self.assertEqual(self.r.acceptance_commands(card), ["timeout 120 uv run pytest tests"])
+
     def test_aliases_modes_and_plain_commands(self):
         self.assertEqual(self.r.acceptance_commands(CARD), [
             "uv run pytest tools/tests", "uv run tools/check_assets.py",
