@@ -939,3 +939,9 @@ A builder that ran out mid-issue wrote "This is a partial implementation ... Kee
 ## 2026-12-21: simctl app commands wait for a running Xcode test
 A builder took screenshots with `simctl install`, `launch` and `terminate` on the test simulator while a main gate ran its UI tests there. The app under test stopped, four launch tests failed and main turned red with no fault in the code. `mac/xcrun` now makes these commands wait while the Xcode lock is held, and refuses them if the wait ends. Reads and screenshots do not wait. Not covered: a test that starts in the middle of a builder's recording can spoil the recording. That builder records again.
 The `lockf` parent check in `mac/xcodebuild` missed a `lockf` call with no options. Both wrappers now see it.
+
+## 2026-12-22: Mac builders may not wait on background jobs either
+**Why:** a Cyrus builder started its tests in the background, armed ScheduleWakeup and ended its turn. Cyrus ended
+the session; the test run died and the work stayed uncommitted. DR-420 banned these tools only in the GitHub lane.
+**Change:** `review.py` adds Monitor and ScheduleWakeup to `disallowedTools` of every repo in Cyrus `config.json`.
+**Undo:** remove `ban_background_waits_in_config()` from the cleanup step.
