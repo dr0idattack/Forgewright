@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: run targeted tests alongside checklist pre-check findings and strip side-lane attribution
+
+**Why:** PRs missing an Acceptance checklist skipped `self_check`, so the builder got a fix round for paperwork first and learned about failing tests only on a second round. Also, side-lane summaries with attribution lines tripped the pre-check.
+**Change:** `self_check` in `review.py` also runs targeted tests when the only non-paperwork findings match `CHECKLIST_FINDING` and returns both test failures and the checklist finding in one round. `agy_pr_text` strips lines that match `pr_lint.ATTRIBUTION`.
+**Undo:** remove `CHECKLIST_FINDING` from `self_check` and remove the `pr_lint.ATTRIBUTION` filter from `agy_pr_text`.
+
 ## 2026-12-22: one builder per branch, and "Real-device" waits for the owner
 
 **Why:** a Claude session merged main into a PR branch, and Antigravity started the same merge 45 s later. Also, a follow-up

@@ -5537,6 +5537,21 @@ class PreCheckTests(unittest.TestCase):
         self.assertIn("FooTests.testX failed", posted[0])
         self.assertIn("pre-check", posted[0])
 
+    def test_checklist_finding_still_runs_targeted_tests_and_keeps_checklist_finding(self):
+        no_list = "No Acceptance checklist in PR body. Add `## Acceptance checklist` to the PR body."
+        prompts, posted, ran, bodies = self._review_self_check([[self.NO_SHA, no_list], [no_list]], run_code=1)
+        self.assertEqual(ran, ["swift test --filter FooTests"])
+        self.assertEqual(prompts, [])
+        self.assertIn("FooTests.testX failed", posted[0])
+        self.assertIn("No Acceptance checklist in PR body", posted[0])
+
+    def test_agy_pr_text_strips_attribution_lines(self):
+        _, body = _review.agy_pr_text("PLA-9", "Title", ["PLA-9: fix bug"],
+                                      "Done.\nCo-authored-by: Bot <b@x>\nGenerated with Foo\nKeep this.", "m")
+        self.assertIn("Keep this.", body)
+        self.assertNotIn("Co-authored-by", body)
+        self.assertNotIn("Generated with", body)
+
     def _timed_out_check(self, out):
         def runner(tree):
             def run(c):

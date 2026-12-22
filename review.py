@@ -2262,6 +2262,7 @@ def pre_check(pr, tree, body, spec=""):
 PAPERWORK = re.compile(r"^(No head SHA in PR body|Stale PR body:|PR body says '|No test result in PR body"
                        r"|A `swift test` run in the PR body has no `-Xswiftc -warnings-as-errors`"
                        r"|New test in class \w+, but the PR body names no run)")
+CHECKLIST_FINDING = re.compile(r"^(No Acceptance checklist in PR body|Acceptance checklist has )")
 SELF_CHECK_TIMEOUT = 2400 + 1800  # one targeted test command: the longest lock wait, then build and run
 JS_TEST = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
 XCTEST_CLASS = re.compile(r"^\s*(?:@\w+\s+)*(?:final\s+)?class\s+(\w+)\s*:\s*XCTestCase", re.M)
@@ -2340,8 +2341,9 @@ def self_check(pr, tree, body, findings, spec=""):
     """(findings, body) after the factory answers report-only findings itself (owner 2026-12-15: 7 of 10 first fails
     were PR-body paperwork, each a 10-35 min builder session). It runs the targeted tests at the head, writes them
     into the PR body's factory Acceptance section and lints again. A failing test is a real fail with its output.
-    It also runs on a clean pre-check: no LLM review until the static checks and unit tests pass (owner 2026-12-18)."""
-    if not all(PAPERWORK.match(f) for f in findings):
+    It also runs on a clean pre-check or alongside checklist-only findings so builders get test and checklist feedback
+    in one round instead of two."""
+    if not all(PAPERWORK.match(f) or CHECKLIST_FINDING.match(f) for f in findings):
         return findings, body
     cmds = targeted_commands(tree)
     if not cmds:
@@ -2360,8 +2362,9 @@ def self_check(pr, tree, body, findings, spec=""):
     section = "\n".join(parts).strip()
     body = ACCEPTANCE_HEAD.sub("", body or "").rstrip() + "\n\n" + section + "\n"
     sh("gh", "pr", "edit", str(pr["number"]), "--repo", REPO, "--body-file", "-", input=body)
+    non_paperwork = [f for f in findings if not PAPERWORK.match(f)]
     if failed:
-        return failed, body
+        return failed + non_paperwork, body
     return [f for f in pre_check(pr, tree, body, spec) if not PAPERWORK.match(f)], body
 
 
@@ -4864,7 +4867,8 @@ def agy_pr_text(key, issue_title, commits, summary, model, checks=""):
     title = first if len(first.split()) >= 3 else issue_title.strip()
     summary = re.sub(r"file://\S*?/(?:agy|grok)-worktrees/[^/\s]+/", "", summary)  # worktree links become repo paths
     summary = re.sub(r"file://(\S+)", r"\1", summary)  # other local links: plain paths, not links
-    summary = "\n".join(l for l in summary.split("\n") if not AGY_NOISE.search(l))  # PR #852
+    summary = "\n".join(l for l in summary.split("\n")
+                        if not AGY_NOISE.search(l) and not pr_lint.ATTRIBUTION.search(l))  # PR #852, strip attribution
     num = key.split("-")[-1]
     # a build that ended in BLOCKED:, or that asks for `Refs #n`, must not close its card on merge (demogame PRs #284, #256)
     unfinished = re.search(r"^[\s*>-]*BLOCKED:", summary, re.M) or re.search(rf"\bRefs #{num}\b", summary)
