@@ -6182,6 +6182,18 @@ class RescueAgentTests(unittest.TestCase):
         self.assertEqual(rescue_agent("[agent=codex]", crashed=False, rescued_before=True), "claude")
         self.assertEqual(rescue_agent("[agent=opencode]", crashed=False, rescued_before=True), "claude")
 
+    def test_rescue_to_claude_rewrites_the_description(self):
+        """2026-12-22: the second rescue's comment said [agent=claude], but the issue description kept
+        [agent=codex], so Cyrus ran Codex again and it stopped with no PR. The description must move too."""
+        from review import rescue_desc
+        d = "[agent=codex] [model=gpt-x]\n\nBuild it."
+        new = rescue_desc(d, "claude")
+        self.assertIsNotNone(new)
+        self.assertNotIn("agent=codex", new)
+        self.assertIn("Build it.", new)
+        self.assertIsNone(rescue_desc(d, "codex"))
+        self.assertIsNone(rescue_desc("Build it.", "claude"))  # already Claude's
+
 
 class ClaudeLimitProbeTests(unittest.TestCase):
     """2026-11-30: "You've hit your 5-hour limit · resets 1:20am" emailed the owner "claude CLI is broken"."""

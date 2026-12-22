@@ -6106,6 +6106,12 @@ def rescue_agent(desc, crashed, rescued_before=False):
     return "claude" if rescued_before or (crashed and builder == "opencode") else builder
 
 
+def rescue_desc(desc, agent):
+    """The new description when a rescue moves the issue to Claude, else None. Cyrus picks the runner from the
+    description, so a comment tag alone sent the second rescue back to Codex (2026-12-22)."""
+    return to_claude(desc) if agent == "claude" and builder_for(desc) != "claude" else None
+
+
 def work_left(tree):
     """Git status text and the count of local commits not on the remote; nothing when there is no worktree."""
     if not os.path.isdir(tree):
@@ -6142,9 +6148,13 @@ def rescue_stuck(st, issues, live, now):
         if crashed is None:
             crashed = {k for _, k in opencode_crashes(read_cyrus_log(), now, window=6 * 3600)}
         files = ", ".join(unsaved_files(status)) or "local commits not pushed"
-        comment(i["id"], with_spec(f"{AT} [agent={rescue_agent(i['description'], key in crashed, rescued_before)}] Your last session ended with unsaved work "
+        agent, desc = rescue_agent(i["description"], key in crashed, rescued_before), i["description"]
+        if new := rescue_desc(desc, agent):
+            set_description(i["id"], new)
+            desc = new
+        comment(i["id"], with_spec(f"{AT} [agent={agent}] Your last session ended with unsaved work "
                                    f"in the worktree ({files}). Check it, finish it, run tests in the foreground, commit, push and "
-                                   "update the PR.", i["description"]), as_owner=True)
+                                   "update the PR.", desc), as_owner=True)
         print(f"heal: rescued {key}")
 
 
