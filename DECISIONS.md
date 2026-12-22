@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: use Helium for easy/medium Antigravity execution and Neon for hard execution and planning
+
+**Why:** Owner wants Helium to handle easy and medium execution while reserving Neon for hard execution and medium/hard planning.
+**Change:** Set `TIERS["antigravity"]["exec"]` and `"easy"` to `("gemini-helium", "medium")` and `"plan"` to `("gemini-4-neon", "medium")`. In `agent_config()`, keep `tier = "plan"` for Antigravity planning tasks even when `difficulty == "medium"`, and toggle `agy_other()` between `exec` (Helium) and `plan` (Neon).
+**Undo:** set `TIERS["antigravity"]["exec"]` back to `("gemini-4-neon", "medium")` and remove the `agent == "antigravity"` planning guard in `agent_config()`.
+
 ## 2026-12-22: favor expanded Antigravity Neon capacity across routing, tiers, concurrency, and head.py
 
 **Why:** Antigravity Neon has expanded capacity compared to Claude's tighter weekly limit.
