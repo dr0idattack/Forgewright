@@ -1048,3 +1048,9 @@ to Claude and woken.
 the factory pending mark, so a draft PR sat with no fix round.
 **Change:** `fix_status` skips a head status whose description is `PENDING_MARK` and uses the last review verdict.
 **Undo:** remove the `PENDING_MARK` check in `fix_status`.
+
+## 2026-12-22: a rescue that moves work to Claude rewrites the description
+**Why:** the second rescue's comment said `[agent=claude]`, but the description kept `[agent=codex]`, and Cyrus picks the
+runner from the description. Codex ran again, waited on the simulator lock and stopped with no PR.
+**Change:** `rescue_stuck` sets `to_claude(description)` when `rescue_agent` picks Claude for a non-Claude issue.
+**Undo:** remove the `rescue_desc` call in `rescue_stuck`.
