@@ -296,6 +296,31 @@ def pr_file(project, branch, path):
     return r.stdout, {"wav": "audio/wav", "ogg": "audio/ogg", "mp3": "audio/mpeg", "png": "image/png"}[path.rsplit(".", 1)[1]]
 
 
+BUILDER_OWNERS = ("owner:local", "owner:claude", "owner:agy")
+
+
+def answer_routing(labels, text, agy_lane=False):
+    """(owner_label_or_None, model_tag_or_empty) when an owner reply sends a card back to fx:plan."""
+    t = text or ""
+    owner, mtag = None, ""
+    if agy_lane and re.search(r"\b(?:antigravity|agy|neon|helium)\b", t, re.I):
+        owner = "owner:agy"
+        if "model=" not in t:
+            if re.search(r"\bneon\b", t, re.I):
+                mtag = "[model=gemini-4-neon]"
+            elif re.search(r"\bhelium\b", t, re.I):
+                mtag = "[model=gemini-helium]"
+    elif re.search(r"\b(?:claude|opus|sonnet|haiku)\b", t, re.I):
+        owner = "owner:claude"
+        if "model=" not in t and (m := re.search(r"\b(opus|sonnet|haiku)\b", t, re.I)):
+            mtag = f"[model={m.group(1).lower()}]"
+    elif re.search(r"\b(?:local|opencode)\b", t, re.I):
+        owner = "owner:local"
+    elif not (set(labels) & set(BUILDER_OWNERS)):
+        owner = "owner:local"
+    return owner, mtag
+
+
 def act(project, action, number, text=""):
     """Owner actions from the dashboard (local machine only). Returns {"ok": bool, "message": str}.
     approve <issue>: comment `approved` on the issue; the factory merges its PR once the review passed.
@@ -312,14 +337,21 @@ def act(project, action, number, text=""):
             raise RuntimeError(r.stderr.strip()[-300:])
         return r.stdout
 
-    def to_plan(issue_no, section):
+    def to_plan(issue_no, section, note=""):
+        labels = [l["name"] for l in json.loads(gh("issue", "view", issue_no, "--repo", repo, "--json", "labels"))["labels"]]
+        owner, mtag = answer_routing(labels, note, agy_lane=bool(cfg.get("agy_build_lane")))
+        if mtag:
+            section = f"{section}\n\n{mtag}"
         body = json.loads(gh("issue", "view", issue_no, "--repo", repo, "--json", "body"))["body"] or ""
         gh("issue", "edit", issue_no, "--repo", repo, "--body-file", "-", input=f"{body.rstrip()}\n\n{section}\n")
-        labels = [l["name"] for l in json.loads(gh("issue", "view", issue_no, "--repo", repo, "--json", "labels"))["labels"]]
-        old = [l for l in labels if l.startswith("fx:") or l == "owner:human"]
-        args = ["issue", "edit", issue_no, "--repo", repo, "--add-label", "fx:plan"]
+        old = [l for l in labels if l.startswith("fx:") or l == "owner:human"
+               or (owner and l in BUILDER_OWNERS and l != owner)]
+        add = ["fx:plan"] + ([owner] if owner and owner not in labels else [])
+        args = ["issue", "edit", issue_no, "--repo", repo]
+        for l in add:
+            args += ["--add-label", l]
         for l in old:
-            if l != "fx:plan":
+            if l not in add:
                 args += ["--remove-label", l]
         gh(*args)
 
@@ -338,7 +370,7 @@ def act(project, action, number, text=""):
             gh("pr", "close", n, "--repo", repo, "--comment", "Rejected by the owner" + (f": {text}" if text else "."))
             if m:
                 to_plan(m.group(1), f"## Owner rejected PR #{n} ({stamp})\n\n{text or 'No reason given.'}\n\n"
-                                    "Planner: plan again and address this.")
+                                    "Planner: plan again and address this.", note=text)
             msg = f"Closed PR #{n}" + (f"; issue #{m.group(1)} goes back to planning with your reason." if m else ".")
         elif action == "answer":
             if not text:
@@ -365,7 +397,7 @@ def act(project, action, number, text=""):
                    "This gate comes back to the owner when that is merged.")
                 _cache.clear()
                 return {"ok": True, "message": f"Filed #{fix} with your notes; #{n} comes back to you when it is merged."}
-            to_plan(n, f"## Owner answer ({stamp}), binding for this issue\n\n{text}")
+            to_plan(n, f"## Owner answer ({stamp}), binding for this issue\n\n{text}", note=text)
             gh("issue", "comment", n, "--repo", repo, "--body",
                "<!-- factory -->\nOwner answered on the dashboard; the answer is in the issue body. Back to planning.")
             msg = f"Answer saved on #{n}; it goes back to planning on the next pass."

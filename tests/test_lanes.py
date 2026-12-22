@@ -569,3 +569,46 @@ class AcceptanceGate(unittest.TestCase):
         body = self.BODY.replace("**FAIL**", "**PASS**")
         found, ran = self.gate(body, "abc1234ff", {})
         self.assertEqual((found, ran), ([], []))
+
+
+class HumanToBuilderRouting(unittest.TestCase):
+    """Issues leaving owner:human or entering fx:plan without a builder owner:* label must not sit stranded,
+    and GitHub lanes honor explicit model= tags from owner answers."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = load_review("demogame")
+
+    def test_plan_github_assigns_default_owner_when_missing(self):
+        r = self.r
+        tracker = mock.Mock()
+        orphan = {"id": "DR-636", "identifier": "DR-636", "title": "Playtest timing",
+                  "description": "Measure boss clear.", "labels": ["fx:plan"],
+                  "priority": 0, "state": {"type": "unstarted"}, "delegate": {"id": "factory"},
+                  "inverseRelations": {"nodes": []}, "comments": {"nodes": []}}
+        human = dict(orphan, id="DR-637", identifier="DR-637", labels=["fx:plan", "owner:human"])
+        with mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.object(r, "plan_for_local", return_value=("Measure boss clear.\n\n## Step plan\n1. Run",
+                                                                  {"verdict": "approve", "reason": "ok", "question": ""})):
+            r.plan_github([human, orphan], {})
+        tracker.swap_label.assert_called_once_with("DR-636", "", "owner:local")
+        tracker.set_state.assert_any_call("DR-636", "fx:ready")
+        self.assertNotIn(mock.call("DR-637", "fx:ready"), tracker.set_state.call_args_list)
+
+    def test_github_lane_honors_model_override_in_description(self):
+        r = self.r
+        tracker, st, started = mock.Mock(), {}, []
+        card = {"id": "DR-636", "identifier": "DR-636", "title": "Playtest timing",
+                "description": "[agent=antigravity]\n\nCard\n\n## Owner answer\n[model=gemini-4-neon]\nhave antigravity Neon resolve",
+                "labels": ["fx:ready", "owner:agy"], "priority": 0, "state": {"type": "unstarted"},
+                "delegate": {"id": "factory"}, "inverseRelations": {"nodes": []}, "comments": {"nodes": []}}
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.dict(r.GITHUB_LANES["antigravity"], {"dir": d, "model": "gemini-helium"}), \
+             mock.patch.object(r, "sh", lambda *a, **k: Done()), \
+             mock.patch.object(r.subprocess, "Popen", lambda cmd, **k: started.append(cmd) or mock.Mock(pid=88)):
+            r.start_github_work("antigravity", [card], st)
+        self.assertEqual(len(started), 1)
+        self.assertIn("gemini-4-neon", started[0])
+        self.assertEqual(st["agy"]["model"], "gemini-4-neon")
+
