@@ -4348,6 +4348,9 @@ GATE_QUESTION = ("**Question:** everything this owner gate waits for is merged, 
                  "the factory files them as a fix for the local model and brings the gate back when the fix is merged.")
 
 
+PROMOTE_IDLE_LANES = projectcfg.flag("promote_idle_lanes")
+
+
 def milestone_of(i):
     return next((int(m.group(1)) for lb in i.get("labels", []) if (m := MILESTONE_LABEL.match(lb))), None)
 
@@ -4386,6 +4389,22 @@ def promote_backlog(issues):
                 set_state(i["id"], "fx:plan")
                 moved.append(i["identifier"])
                 joined = True
+    if PROMOTE_IDLE_LANES:
+        busy_lanes = {github_lane(i) for i in issues
+                      if set(i.get("labels", [])) & ACTIVE_STAGES and not is_blocked(i) and not owner_held(i)}
+        for lane in GITHUB_LANES:
+            if lane in busy_lanes:
+                continue
+            ready_for_lane = [i for i in issues if buildable(i) and github_lane(i) == lane
+                              and not is_blocked(i) and i["identifier"] not in moved]
+            if not ready_for_lane:
+                continue
+            lm = min(milestone_of(i) for i in ready_for_lane)
+            for i in ready_for_lane:
+                if milestone_of(i) == lm:
+                    set_state(i["id"], "fx:plan")
+                    moved.append(i["identifier"])
+                    joined = True
     if joined or any(set(i.get("labels", [])) & ACTIVE_STAGES and not is_blocked(i) for i in issues):
         return moved
     waiting = {}
@@ -4577,7 +4596,44 @@ def github_work_text(i, lane, model):
 # catch up over the speed of the local model"). Per lane: at most N issues a day; off when the table is empty.
 BORROW_PER_DAY = dict(projectcfg.get("borrow_per_day", {}, local=False) or {})
 BORROW_MIN_BACKLOG = int(projectcfg.get("borrow_min_backlog", 6, local=False))  # local fx:ready issues before lanes borrow
+BORROW_FROM_CLAUDE = int(projectcfg.get("borrow_from_claude", 0, local=False) or 0)  # idle Antigravity borrows queued owner:claude cards
 OWNER_FOR_LANE = {v: k for k, v in LANE_FOR_OWNER.items()}
+CLAUDE_PINNED = re.compile(r"\bseparate claude session\b|\bclaude only\b", re.I)
+
+
+def borrow_from_claude(lane, issues, st, today=None):
+    """When configured (`borrow_from_claude > 0`), an idle Antigravity lane borrows one queued `owner:claude` fx:ready
+    issue onto `gemini-4-neon` while Claude is busy (or holds >= 2 ready issues), skipping Claude-pinned cards."""
+    cap = int(BORROW_FROM_CLAUDE)
+    if lane != "antigravity" or cap <= 0 or lane not in OWNER_FOR_LANE:
+        return None
+    today = today or time.strftime("%Y-%m-%d")
+    used = st.get("borrowed_claude") or {}
+    if used.get("day") != today:
+        used = {"day": today}
+    if used.get(lane, 0) >= cap:
+        return None
+    claude_busy = bool(st.get("cl")) or any("fx:building" in i.get("labels", []) and github_lane(i) == "claude" for i in issues)
+    ready = [i for i in github_queue(issues) if github_lane(i) == "claude" and not is_blocked(i)
+             and not CLAUDE_PINNED.search(i.get("description") or "")]
+    if not ready or (not claude_busy and len(ready) < 2):
+        return None
+    i = ready[0] if claude_busy else ready[1]
+    neon = TIERS["antigravity"]["plan"][0]
+    raw_desc = i.get("description") or ""
+    desc = re.sub(r"\[agent=claude\]", "[agent=antigravity]", raw_desc)
+    if "model=gemini-" not in desc:
+        desc = f"[model={neon}]\n{desc}" if desc.startswith("[agent=") else f"[agent=antigravity] [model={neon}]\n\n{desc}"
+    set_description(i["id"], desc)
+    i["description"] = desc
+    swap_owner(i["id"], "owner:claude", OWNER_FOR_LANE[lane])
+    i["labels"] = [OWNER_FOR_LANE[lane] if lb == "owner:claude" else lb for lb in i.get("labels", [])]
+    used[lane] = used.get(lane, 0) + 1
+    st["borrowed_claude"] = used
+    name = SIDE_LANES[lane]["name"]
+    comment(i["id"], f"{name} ({neon}) was idle while Claude was busy, so {name} builds this one ({used[lane]} of {cap} today).")
+    print(f"{i['identifier']}: borrowed from the Claude queue by {name} ({used[lane]}/{cap} today)")
+    return i
 
 
 def borrow_from_local(lane, issues, st, today=None):
@@ -4617,7 +4673,7 @@ def start_github_work(lane, issues, st):
     J, NAME = SIDE_LANES[lane]["job"], SIDE_LANES[lane]["name"]
     mine = [i for i in github_queue(issues) if github_lane(i) == lane and not is_blocked(i)]
     if not mine:
-        borrowed = borrow_from_local(lane, issues, st)
+        borrowed = borrow_from_local(lane, issues, st) or borrow_from_claude(lane, issues, st)
         mine = [borrowed] if borrowed else []
     for i in mine:
         key = i["identifier"]

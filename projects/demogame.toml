@@ -25,6 +25,8 @@ escalate_to = "antigravity"
 # only while the local queue holds borrow_min_backlog ready issues. The local model's next build is never taken.
 # borrow_per_day = { claude = 3, antigravity = 5 }
 # borrow_min_backlog = 6
+# borrow_from_claude = 10   # idle Antigravity (gemini-4-neon) borrows queued owner:claude cards while Claude is busy
+# promote_idle_lanes = true # promote unblocked next-milestone cards for any lane with zero active work in the current milestone
 # Host (plan step 4)
 reviewers = ["claude", "antigravity"]   # cross-vendor: Antigravity reviews Claude builds, the least-used reviewer takes the rest
 gate_command = ""                      # no main gate until the Godot project exists (M0-03); then the Godot checks

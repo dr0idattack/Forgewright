@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: configurable `promote_idle_lanes` and `borrow_from_claude` for GitHub lane utilization
+
+**Why:** At milestone tails (e.g. `dungeonring` M6 → M7), `OpenCode` and `Antigravity` sat idle while the remaining M6 cards queued single-file on the 1 `Claude` slot and `promote_backlog` held back unblocked M7 `owner:local` cards.
+**Change:** Added two opt-in `projects/<project>.toml` settings (registered in `projectcfg.KNOWN`, default off so Mac/Linear and existing defaults stay unchanged): `promote_idle_lanes` (boolean; promotes unblocked next-milestone cards for any GitHub lane with zero active unblocked work) and `borrow_from_claude` (daily cap; lets an idle `Antigravity` lane borrow queued non-pinned `owner:claude` `fx:ready` cards onto `gemini-4-neon` while Claude is busy).
+**Undo:** remove `promote_idle_lanes` and `borrow_from_claude` from `projectcfg.py`, `projects/demogame.toml`, and `review.py`.
+
 ## 2026-12-22: clear `supervise_gh` problem throttle once a problem resolves
 
 **Why:** `dungeonring#877` woke the supervisor at `10:53`, returned to `fx:ready` → `fx:building`, merged PR #944 at `12:26`, and re-entered `fx:needs-owner` (`Refs #877`). Because `new_problems()` kept `#877`'s `10:53` timestamp in `seen` for `REWAKE` (3 hours) even after `#877` had left `fx:needs-owner`, the `12:41` supervisor tick skipped `#877` and would have pushed the owner's phone at `13:27` without the supervisor ever reviewing the new transition.
