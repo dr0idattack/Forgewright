@@ -5589,6 +5589,14 @@ class PreCheckTests(unittest.TestCase):
         self.assertFalse(_review.testflight_due(st, "new222", ["App/Game.swift"], 2000, cmd="scripts/testflight.sh"))
         self.assertTrue(_review.testflight_due(st, "new222", ["App/Game.swift"], 20000, cmd="scripts/testflight.sh"))
 
+    def test_needs_prebuild_plan_for_underspecified_medium_hard_tickets_when_enabled(self):
+        self.assertFalse(_review.needs_prebuild_plan("Fix crash", "medium", "sonnet", enabled=False))
+        self.assertTrue(_review.needs_prebuild_plan("Fix crash", "medium", "sonnet", enabled=True))
+        self.assertTrue(_review.needs_prebuild_plan("Fix crash", "hard", "opus", enabled=True))
+        self.assertFalse(_review.needs_prebuild_plan("Fix crash", "easy", "haiku", enabled=True))
+        self.assertFalse(_review.needs_prebuild_plan("Fix `App/Game.swift`\n\n## Acceptance\n- pass", "hard", "opus", enabled=True))
+        self.assertFalse(_review.needs_prebuild_plan(f"Fix crash\n\n## {_review.PLAN_MARK}\n1. do it", "hard", "opus", enabled=True))
+
     def _timed_out_check(self, out):
         def runner(tree):
             def run(c):

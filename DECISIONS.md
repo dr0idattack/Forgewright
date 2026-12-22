@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: add optional pre-build plan gate for under-specified medium/hard Linear tickets
+
+**Why:** Under-specified Linear tickets went straight to builders without file paths or Acceptance criteria, causing dead sessions and extra fix rounds.
+**Change:** Added `needs_prebuild_plan` and optional `prebuild_plan` (`FACTORY_PREBUILD_PLAN=1`, off by default) in `review.py` `dispatch()`. When enabled, medium and hard tickets missing both file hints and an `## Acceptance` section get a `local_plan` step plan before dispatch. Local-model planning is unchanged.
+**Undo:** remove `needs_prebuild_plan` and restore `is_local_model(cfg.get("model")) and PLAN_MARK not in desc` in `dispatch()`.
+
 ## 2026-12-22: add Owner Inbox approve-and-merge to Mac status and optional post-gate TestFlight stage
 
 **Why:** `needs-owner` PRs were tied for the #1 supervisor wake cause on Mac, and TestFlight uploads depended on a manual chat watch instead of running natively after a green main gate.
