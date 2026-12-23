@@ -2936,9 +2936,15 @@ def mark_arbiter_fix(st, sha, now=None):
 
 def arbiter_fix_pending(st, sha, now=None, running=False):
     """The arbiter sent this head back with a fix plan less than ARBITER_FIX_WAIT ago (PR #622, Nov 27).
-    A fix session that still runs gets twice as long (PR #885, Dec 9: a queued start and a slow Android gate)."""
+    A fix session that still runs gets twice as long (PR #885, Dec 9: a queued start and a slow Android gate).
+    On GitHub, a queued arbiter fix waiting behind another active job in the Claude lane does not expire early."""
     at = (st or {}).get("arbiter_fix_at", {}).get(sha)
-    return at is not None and (now or time.time()) - at < ARBITER_FIX_WAIT * (2 if running else 1)
+    if at is None:
+        return False
+    if (BACKEND == "github" and arbiter_fix_text(st, sha)
+            and sha not in ((st or {}).get("claude_fixed") or []) and lane_jobs(st, "claude")):
+        return True
+    return (now or time.time()) - at < ARBITER_FIX_WAIT * (2 if running else 1)
 
 
 def queue_arbiter_fix(st, sha, text):
@@ -4297,6 +4303,8 @@ def run_side(lane, issues, st, prs):
             if not kind:
                 continue
             st[f"{J}_fixed"].append(pr["headRefOid"] + (":conflict" if kind == "conflict" else ""))
+            if plan:
+                mark_arbiter_fix(st, pr["headRefOid"])
             if lane in GITHUB_LANES and BACKEND == "github":
                 fix_model, fix_effort = lane_model(lane, st, i.get("description") or "", title=i.get("title") or "", issue=i), ""
             else:
