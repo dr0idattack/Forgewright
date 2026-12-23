@@ -1,6 +1,6 @@
 # Example app template: generic GitHub Issues project on Linux (or Mac).
 # Copy this file to projects/<project>.toml and adjust for your repo and models.
-# Every setting can also be overridden by FACTORY_<KEY> in the environment or factory.local.env.
+# Every setting can also be overridden by FACTORY_<KEY> in the environment.
 repo = "example-owner/demoapp"
 source = "~/.forgewright/demoapp/repo"    # the factory's own clone (main() clones it); never your working copy
 home = "~/.forgewright/demoapp"           # lock, state, logs and worktrees
@@ -30,7 +30,7 @@ reviewers = ["claude"]                    # add "codex", "antigravity", etc. for
 # auto_route = true                       # route untagged fx:plan issues with the shared classifier + balancer
 # lane_concurrency = { antigravity = 2, opencode = 2, claude = 1 }
 # tiers = { claude = { exec = "sonnet", plan = "opus" }, codex = { exec = "gpt-5" } }
-# vendor_caps = { claude = 2, codex = 2, opencode = 2 }
+# vendor_caps = { claude = 2, codex = 2, opencode = 2 }   # Linear/Cyrus per-vendor caps (GitHub uses lane_concurrency)
 # route_pool = ["codex", "opencode", "claude"]
 # route_specialists = { design = "claude", sound = "codex" }
 

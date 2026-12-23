@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-23: fixes from Claude Sonnet adversarial review of PRs #142–#147
+
+**Why:** Cross-vendor adversarial review caught real edge cases: `projects/demoapp.toml` hijacked `ghdash` default project discovery, `route_github_issue` ignored `route_specialists`/`route_pool` and kept stale `[agent=]` tags, string `tiers` overrides for tuple-typed vendors (`antigravity`/`grok`) corrupted `AGY_MODEL`, env-var strings crashed `.items()` / split into characters, and `head.py` replaced `{mode}` inside `{prompt}`.
+**Change:** Renamed template to `projects/demoapp.toml.example` so `ghstatus.projects()` does not pick it up; wired `specialists`/`pool` and stale `[agent=]` replacement into `plan_github`/`route_github_issue`; preserved default effort on string `tiers` overrides for tuple-typed vendors; added `parse_dict_setting`/`parse_list_setting` + `canonical_vendor` alias mapping for env/TOML parity; replaced `{mode}` before `{prompt}` in `head.py`.
+**Undo:** revert the PR.
+
 ## 2026-12-23: config-driven `head` (`cmd:<command>`), `tiers`, `vendor_caps`, `route_pool` and `route_specialists`
 
 **Why:** External users and future model switches (Codex-only, Claude-only, OpenCode-only, or a new CLI) should not require editing Python in `head.py`, `routing.py`, or `review.py`.

@@ -13,17 +13,61 @@ NEVER_MODELS = re.compile(r"astra|sol\b|argon", re.I)  # owner: never Astra or S
 TAG_RE = re.compile(r"(?:agent|builder)=[a-z]+")
 DEFAULT_POOL = ("antigravity", "opencode", "codex", "grok")
 DEFAULT_SPECIALISTS = {"design": "antigravity", "sound": "antigravity"}
+VENDOR_ALIASES = {
+    "agy": "antigravity", "antigravity": "antigravity",
+    "local": "opencode", "oc": "opencode", "opencode": "opencode",
+    "cl": "claude", "claude": "claude",
+}
+
+
+def canonical_vendor(name):
+    s = str(name or "").strip().lower()
+    return VENDOR_ALIASES.get(s, s)
+
+
+def parse_dict_setting(val):
+    """Parse a dict setting from TOML (dict) or env var (JSON object string); invalid strings return {}."""
+    if isinstance(val, dict):
+        return val
+    if isinstance(val, str) and val.strip():
+        try:
+            parsed = json.loads(val)
+            return parsed if isinstance(parsed, dict) else {}
+        except ValueError:
+            return {}
+    return {}
+
+
+def parse_list_setting(val):
+    """Parse a vendor list setting from TOML (list/tuple) or env var (JSON list or comma-separated string)."""
+    if isinstance(val, (list, tuple)):
+        items = val
+    elif isinstance(val, str) and val.strip():
+        try:
+            parsed = json.loads(val)
+            items = parsed if isinstance(parsed, list) else [x.strip() for x in val.split(",") if x.strip()]
+        except ValueError:
+            items = [x.strip() for x in val.split(",") if x.strip()]
+    else:
+        return ()
+    return tuple(canonical_vendor(x) for x in items if str(x).strip())
 
 
 def merge_tiers(base, overrides):
-    """Deep-merge projectcfg `tiers` overrides over default TIERS (lists become (model, effort) tuples)."""
+    """Deep-merge projectcfg `tiers` overrides over default TIERS (lists become (model, effort) tuples;
+    string overrides for tuple-typed vendors like antigravity/grok preserve the default effort)."""
     merged = {v: dict(t) for v, t in (base or {}).items()}
-    for vendor, tbl in (overrides or {}).items():
+    for vendor, tbl in parse_dict_setting(overrides).items():
         if not isinstance(tbl, dict):
             continue
-        dst = merged.setdefault(vendor, {})
+        dst = merged.setdefault(canonical_vendor(vendor), {})
         for tier, val in tbl.items():
-            dst[tier] = tuple(val) if isinstance(val, list) else val
+            if isinstance(val, list):
+                dst[tier] = tuple(val)
+            elif isinstance(val, str) and isinstance(dst.get(tier), tuple):
+                dst[tier] = (val, dst[tier][1])
+            else:
+                dst[tier] = val
     return merged
 
 PLANNING_WORDS = re.compile(
@@ -159,13 +203,14 @@ def balance(agent, art, codex_ok, loads, opencode_ok=True, agy_ok=True, grok_ok=
     return min(candidates, key=lambda a: (loads.get(a, 0), candidates.index(a)))
 
 
-def route_github_issue(issue, label, available_lanes, loads, lane_ok_map, builder_fn=None, keyword_fn=None):
+def route_github_issue(issue, label, available_lanes, loads, lane_ok_map,
+                       builder_fn=None, keyword_fn=None, specialists=None, pool=None):
     """Route an untagged GitHub issue using the same route_agent -> balance logic as Linear,
     restricted to the project's enabled and healthy GitHub lanes."""
     title = issue.get("title") or ""
     desc = issue.get("description") or ""
     available = tuple(available_lanes)
-    agent = route_agent(title, desc, label, builder_fn=builder_fn, keyword_fn=keyword_fn)
+    agent = route_agent(title, desc, label, builder_fn=builder_fn, keyword_fn=keyword_fn, specialists=specialists)
     if agent != "codex":
         if agent in available and lane_ok_map.get(agent, True):
             return agent
@@ -173,8 +218,9 @@ def route_github_issue(issue, label, available_lanes, loads, lane_ok_map, builde
             return "claude"
         # Fall through to balance over whatever lanes are enabled and up
         agent = "codex"
-    order = ("antigravity", "opencode", "claude", "codex", "grok")
-    pool = tuple(l for l in order if l in available and lane_ok_map.get(l, True))
+    default_order = ("antigravity", "opencode", "claude", "codex", "grok")
+    order = tuple(pool) + tuple(l for l in default_order if l not in pool) if pool else default_order
+    enabled_pool = tuple(l for l in order if l in available and lane_ok_map.get(l, True))
     picked = balance(
         agent,
         no_opencode(label),
@@ -183,7 +229,7 @@ def route_github_issue(issue, label, available_lanes, loads, lane_ok_map, builde
         opencode_ok=lane_ok_map.get("opencode", True),
         agy_ok=lane_ok_map.get("antigravity", True),
         grok_ok=lane_ok_map.get("grok", False),
-        pool=pool,
+        pool=enabled_pool,
     )
     if picked in available:
         return picked
