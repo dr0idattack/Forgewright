@@ -138,6 +138,8 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
     # on the next pass (demogame Dec 8: ten ready cards woke Claude minutes after #398 went to review).
     working = {LANE_JOB[x] for i in issues for x in labels(i) if x in LANE_JOB
                and LANE_MOVED & set(labels(i)) and now - epoch(i["updatedAt"]) < READY_STUCK}
+    pass_started = st.get("pass_started") or 0
+    pass_ended = (st.get("now") or {}).get("at") or 0
     for i in issues:
         lb, n, age = labels(i), i["number"], now - epoch(i["updatedAt"])
         name = f"#{n} {i['title'][:60]}"
@@ -157,8 +159,16 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
             continue
         job = next((LANE_JOB[x] for x in lb if x in LANE_JOB), None)
         ready_age = min([age, now - resumed] + [now - (closed or {})[d] for d in deps_open(i, open_numbers) if d in (closed or {})])
-        if "fx:ready" in lb and not blocked and job and not st.get(job) and job not in working and ready_age >= READY_STUCK:
-            problems.append(f"{name} is fx:ready, its lane ({job}) is idle, untouched {int(ready_age // 60)} min")
+        if "fx:ready" in lb and not blocked and job and not st.get(job) and job not in working:
+            ready_at = now - ready_age
+            if pass_running:
+                ready_wait = max(0, pass_started - ready_at) if pass_started else 0
+            elif pass_started and ready_at >= pass_started and pass_ended > ready_at:
+                ready_wait = now - pass_ended
+            else:
+                ready_wait = ready_age
+            if ready_wait >= READY_STUCK:
+                problems.append(f"{name} is fx:ready, its lane ({job}) is idle, untouched {int(ready_wait // 60)} min")
         elif any(s in lb for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live:
             stage = next(s for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review") if s in lb)
             if stage == "fx:plan" and blocked:
@@ -166,8 +176,6 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
             stage_age = ready_age if stage == "fx:plan" else min(age, now - resumed)
             if stage_age >= STAGE_STUCK:
                 problems.append(f"{name} sits in {stage} untouched {int(stage_age // 3600)} h with no live builder")
-    pass_started = st.get("pass_started") or 0
-    pass_ended = (st.get("now") or {}).get("at") or 0
     for key, job in (("oc", st.get("oc")), ("cl", st.get("cl")), ("agy", st.get("agy"))):
         if job and job.get("pid") and not pass_running and not pid_alive(job['pid']):
             try:  # its log's last write is about when it ended; no log: no grace
