@@ -162,10 +162,17 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
         elif any(s in lb for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live and min(age, now - resumed) >= STAGE_STUCK:
             stage = next(s for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review") if s in lb)
             problems.append(f"{name} sits in {stage} untouched {int(age // 3600)} h with no live builder")
+    pass_started = st.get("pass_started") or 0
+    pass_ended = (st.get("now") or {}).get("at") or 0
     for key, job in (("oc", st.get("oc")), ("cl", st.get("cl")), ("agy", st.get("agy"))):
         if job and job.get("pid") and not pass_running and not pid_alive(job['pid']):
             try:  # its log's last write is about when it ended; no log: no grace
-                if now - os.path.getmtime(job.get("log") or "") < DEAD_GRACE:
+                ended = os.path.getmtime(job.get("log") or "")
+                # A builder that finished after the last pass started could not have been collected by that pass yet;
+                # give the next pass DEAD_GRACE from when that pass ended.
+                if pass_started and ended >= pass_started:
+                    ended = max(ended, pass_ended)
+                if now - ended < DEAD_GRACE:
                     continue
             except OSError:
                 pass

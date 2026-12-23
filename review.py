@@ -5540,6 +5540,7 @@ def main():
 
 
 def run_pass(st):
+    st["pass_started"] = time.time()
     doing("pass started: reading issues and PRs", st)
     warn_unknown_settings(st)
     try:
