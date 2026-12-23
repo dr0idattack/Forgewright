@@ -2696,7 +2696,7 @@ def arbiter_due(st, number, sha):
 
 def touches_rules(files):
     """Game rules or balance: GameCore code and data, except story text."""
-    return any(f["path"].startswith("Sources/GameCore/") and not f["path"].endswith("/lore.json") for f in files)
+    return any(f["path"].startswith("Sources/GameCore/") and not f["path"].endswith("/lore.json") for f in (files or []))
 
 
 ARBITER_FIXES = 3  # arbiter fix rounds for a PR whose checks stay red
@@ -2970,7 +2970,7 @@ def escalate(pr, iss, st, body, failures, blocked=""):
                                '[.comments[].body | select(startswith("**Adversarial review"))] | .[-2:]').stdout or "[]")
         with pr_tree(key, sha) as tree:
             out = run_arbiter(tree, arbiter_prompt(key, iss["description"], number, bodies, blocked=blocked))
-        files = json.loads(sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "files").stdout or "{}").get("files", [])
+        files = json.loads(sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "files").stdout or "{}").get("files") or []
         v = conflict_first(final_decision(parse_arbiter(out), st.get("arbiter_fixed", []).count(number), touches_rules(files)), pr)
     except Exception as e:  # an arbiter crash: try again next pass before the owner hears of it
         v = dict(ARBITER_OWNER, reason=f"The arbiter crashed: {e}")

@@ -6250,6 +6250,36 @@ class ArbiterRestartTests(unittest.TestCase):
         self.assertTrue(touches_rules([{"path": "Sources/GameCore/Resources/acts.json"}]))
         self.assertFalse(touches_rules([{"path": "Sources/GameCore/Resources/lore.json"}]))
         self.assertFalse(touches_rules([{"path": "Appone/Assets.xcassets/x.imageset/x.heic"}]))
+        self.assertFalse(touches_rules(None))
+
+    def test_escalate_handles_null_files_from_gh(self):
+        import contextlib, review
+        from unittest import mock
+
+        pr = {"number": 42, "headRefOid": "abc123", "headRefName": "claude/pla-42", "title": "PLA-42: x"}
+        iss = {"id": "iss-1", "identifier": "PLA-42", "description": "spec"}
+        st = {}
+        arbiter_out = '{"decision": "fix", "reason": "r", "fix": "do x", "followups": [], "breaks_main": false}'
+
+        def fake_sh(*args, **kw):
+            if "files" in args:
+                return mock.Mock(stdout='{"files":null}\n', returncode=0)
+            if "comments" in args:
+                return mock.Mock(stdout='["**Adversarial review: FAIL**"]', returncode=0)
+            return mock.Mock(stdout="", returncode=0)
+
+        @contextlib.contextmanager
+        def fake_tree(key, sha):
+            yield "/tmp"
+
+        with mock.patch.object(review, "sh", side_effect=fake_sh), \
+             mock.patch.object(review, "pr_tree", side_effect=fake_tree), \
+             mock.patch.object(review, "run_arbiter", return_value=arbiter_out), \
+             mock.patch.object(review, "comment") as m_comment, \
+             mock.patch.object(review, "arbiter_fix_to_lane"):
+            review.escalate(pr, iss, st, "review body", 3)
+        self.assertIn(42, st.get("arbiter_fixed", []))
+        self.assertTrue(m_comment.called)
 
 
 class GrokQuotaTests(unittest.TestCase):
