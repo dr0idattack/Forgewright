@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: shared `prompts.py` and backend capability helpers (Stage 3)
+
+**Why:** Builder/fix prompts, PR report extraction, leftover commit messages, and `BLOCKED:` parsing duplicated backend branching inside `review.py`.
+**Change:** Extracted pure, zero-global-state `prompts.py` (`capabilities`, `builder_prompt`, `agy_fix_text`, `leftover_message`, `whole_report`, `report_only_fix_ready`, `blocked_reason`) and delegated `review.py` to it. Keeps `gh_issues.py` label/comment/owner-answer semantics and Mac/Linear defaults unchanged.
+**Undo:** inline `prompts.py` back into `review.py`.
+
 ## 2026-12-22: shared `lanes.py` work-channel registry and lifecycle (Stage 2)
 
 **Why:** Linear (`LINEAR_LANES`) and GitHub (`GITHUB_LANES`) duplicated lane registry construction, multi-slot job state helpers, round/finish decisions, and no-commit escalation branches inside `review.py`.
