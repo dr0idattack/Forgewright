@@ -694,4 +694,69 @@ class HumanToBuilderRouting(unittest.TestCase):
         self.assertTrue(r.owner_held(paused))
         self.assertEqual([x["identifier"] for x in r.github_queue([answered], "fx:plan")], ["DR-636"])
 
+    def test_lane_concurrency_runs_two_github_jobs_in_parallel_and_reaps_independently(self):
+        r = self.r
+        tracker, st, started, pids = mock.Mock(), {}, [], [101, 102]
+        c1 = {"id": "DR-1", "identifier": "DR-1", "title": "First", "description": "[agent=antigravity]\n\nOne",
+              "labels": ["fx:ready", "owner:agy"], "priority": 0, "state": {"type": "unstarted"},
+              "delegate": {"id": "factory"}, "inverseRelations": {"nodes": []}, "comments": {"nodes": []}}
+        c2 = {"id": "DR-2", "identifier": "DR-2", "title": "Second", "description": "[agent=antigravity]\n\nTwo",
+              "labels": ["fx:ready", "owner:agy"], "priority": 0, "state": {"type": "unstarted"},
+              "delegate": {"id": "factory"}, "inverseRelations": {"nodes": []}, "comments": {"nodes": []}}
+
+        def fake_popen(cmd, **k):
+            started.append(cmd)
+            return mock.Mock(pid=pids.pop(0))
+
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.object(r, "LANE_CONCURRENCY", {"antigravity": 2}), \
+             mock.patch.dict(r.GITHUB_LANES["antigravity"], {"dir": d, "model": "gemini-helium"}), \
+             mock.patch.object(r, "lane_ok", return_value=True), \
+             mock.patch.object(r, "sh", lambda *a, **k: Done()), \
+             mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(stdout="")), \
+             mock.patch.object(r.subprocess, "Popen", fake_popen):
+            r.run_side("antigravity", [c1, c2], st, [])
+        self.assertEqual(len(started), 2)
+        self.assertEqual(st["agy"]["key"], "DR-1")
+        self.assertEqual(len(st.get("agy_extra") or []), 1)
+        self.assertEqual(st["agy_extra"][0]["key"], "DR-2")
+        self.assertEqual(r.active_lane_keys(st), {"DR-1", "DR-2"})
+
+    def test_agy_auto_model_routes_hard_to_neon_and_medium_to_helium(self):
+        r = self.r
+        st = {}
+        hard = {"id": "DR-10", "identifier": "DR-10", "title": "Refactor 3D renderer", "description": "Deep multi-system fix"}
+        med = {"id": "DR-11", "identifier": "DR-11", "title": "Add HUD tooltip", "description": "Small UI widget"}
+        pinned = {"id": "DR-12", "identifier": "DR-12", "title": "Add HUD tooltip", "description": "[model=gemini-4-neon]\nSmall UI widget"}
+        with mock.patch.object(r, "AGY_AUTO_MODEL", True), \
+             mock.patch.dict(r.GITHUB_LANES["antigravity"], {"model": "gemini-helium"}), \
+             mock.patch.object(r, "label_for", side_effect=[
+                 {"kind": "code", "difficulty": "hard", "reason": "multi-system", "source": "test"},
+                 {"kind": "code", "difficulty": "medium", "reason": "single widget", "source": "test"},
+                 None,
+                 {"kind": "code", "difficulty": "hard", "reason": "multi-system", "source": "test"},
+             ]):
+            self.assertEqual(r.lane_model("antigravity", st, hard["description"], title=hard["title"], issue=hard), "gemini-4-neon")
+            self.assertEqual(r.lane_model("antigravity", st, med["description"], title=med["title"], issue=med), "gemini-helium")
+            self.assertEqual(r.lane_model("antigravity", st, pinned["description"], title=pinned["title"], issue=pinned), "gemini-4-neon")
+            st["agy_model_down"] = {"gemini-4-neon": r.time.time() + 3600}
+            self.assertEqual(r.lane_model("antigravity", st, hard["description"], title=hard["title"], issue=hard), "gemini-helium")
+
+    def test_promote_idle_lanes_fills_second_slot_when_concurrency_gt_1(self):
+        r = self.r
+        tracker = mock.Mock()
+        m6_busy = {"id": "DR-1", "identifier": "DR-1", "title": "M6-01: Active", "description": "",
+                   "labels": ["fx:building", "owner:agy", "m6"], "priority": 0, "state": {"type": "started"},
+                   "delegate": {"id": "factory"}, "inverseRelations": {"nodes": []}, "comments": {"nodes": []}}
+        m7_agy = {"id": "DR-2", "identifier": "DR-2", "title": "M7-01: Next", "description": "",
+                  "labels": ["fx:backlog", "owner:agy", "m7"], "priority": 0, "state": {"type": "unstarted"},
+                  "delegate": {"id": "factory"}, "inverseRelations": {"nodes": []}, "comments": {"nodes": []}}
+        with mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.object(r, "PROMOTE_IDLE_LANES", True), \
+             mock.patch.object(r, "LANE_CONCURRENCY", {"antigravity": 2}):
+            moved = r.promote_backlog([m6_busy, m7_agy])
+        self.assertEqual(moved, ["DR-2"])
+
+
 

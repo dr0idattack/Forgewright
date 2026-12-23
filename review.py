@@ -3744,6 +3744,46 @@ LANE_FOR_OWNER = {"owner:local": "opencode", "owner:claude": "claude"} | ({"owne
 # An optional cloud OpenCode model for the local lane while the local model is down. Empty: off. It never replaces
 # a local model that is up, and the local step plans stay as they are.
 OPENCODE_BACKUP = projectcfg.get("opencode_backup_model", "", local=False) or ""
+LANE_CONCURRENCY = dict(projectcfg.get("lane_concurrency", {}, local=False) or {})
+AGY_AUTO_MODEL = projectcfg.flag("agy_auto_model")
+LANE_CONCURRENCY_ALIASES = {
+    "agy": "antigravity", "antigravity": "antigravity",
+    "local": "opencode", "oc": "opencode", "opencode": "opencode",
+    "cl": "claude", "claude": "claude",
+}
+
+
+def lane_concurrency(lane):
+    """Max concurrent build jobs for a GitHub lane (default 1; Mac/Linear stays unchanged)."""
+    if BACKEND != "github":
+        return 1
+    for k, v in (LANE_CONCURRENCY or {}).items():
+        if LANE_CONCURRENCY_ALIASES.get(str(k).lower()) == lane:
+            try:
+                return max(1, int(v))
+            except (TypeError, ValueError):
+                return 1
+    return 1
+
+
+def lane_jobs(st, job_key):
+    """Active job dicts for a side lane: slot 0 in st[job_key], overflow slots in st[f'{job_key}_extra']."""
+    return [j for j in ([st.get(job_key)] + list(st.get(f"{job_key}_extra") or [])) if isinstance(j, dict)]
+
+
+def set_lane_jobs(st, job_key, jobs):
+    """Write active jobs preserving the single-slot st[job_key] invariant for external readers."""
+    jobs = [j for j in jobs if isinstance(j, dict)]
+    st[job_key] = jobs[0] if jobs else None
+    if len(jobs) > 1:
+        st[f"{job_key}_extra"] = jobs[1:]
+    else:
+        st.pop(f"{job_key}_extra", None)
+
+
+def active_lane_keys(st):
+    """Issue identifiers currently building across all side lanes and concurrent slots."""
+    return {j["key"] for l in SIDE_LANES.values() for j in lane_jobs(st, l["job"]) if j.get("key")}
 
 
 def opencode_lane_model(st):
@@ -3757,14 +3797,21 @@ def opencode_lane_model(st):
     return None
 
 
-def lane_model(lane, st, desc=""):
+def lane_model(lane, st, desc="", title="", issue=None):
     """The model a GitHub lane builds or fixes with now."""
     if lane == "opencode":
         return opencode_lane_model(st) or GITHUB_LANES["opencode"]["model"]
     overrides = [m for m in re.findall(r"\bmodel=([\w./:-]+)", (desc or "").replace("\\", ""))
                  if not NEVER_MODELS.search(m)]
     if lane == "antigravity":
-        picked = next((m for m in reversed(overrides) if m.startswith("gemini-")), GITHUB_LANES[lane]["model"])
+        picked = next((m for m in reversed(overrides) if m.startswith("gemini-")), None)
+        if not picked and AGY_AUTO_MODEL and (issue is not None or title):
+            iss = issue or {"id": title, "title": title, "description": desc}
+            label = label_for(iss, st) if issue is not None else keyword_label(title, desc)
+            art = bool(label and label.get("kind") == "art")
+            diff = label.get("difficulty") if label else None
+            picked = agent_config("antigravity", title or iss.get("title") or "", desc, art=art, difficulty=diff)["model"]
+        picked = picked or GITHUB_LANES[lane]["model"]
         return agy_live_model(st, picked)
     if lane == "claude":
         return next((m for m in reversed(overrides) if m in ("opus", "sonnet", "haiku") or m.startswith("claude-")),
@@ -3965,9 +4012,14 @@ def start_agy(key, iid, branch, base, text, st, model=None, effort=None, lane="a
     proc = subprocess.Popen(lane_command(lane, model, prompt_text, effort=effort, tree=tree if github else None), cwd=tree,
                             stdout=open(logp, "w"), stderr=subprocess.STDOUT, start_new_session=True,
                             env=dict(os.environ, PWD=tree) if github else None)
-    st[SIDE_LANES[lane]["job"]] = {"pid": proc.pid, "pid_start": pid_start(proc.pid), "tree": tree, "key": key, "issue": iid, "log": logp, "base": base, "branch": branch,
-                 "model": model, "effort": effort, "started": time.time(),
-                 "base_sha": base_sha}
+    entry = {"pid": proc.pid, "pid_start": pid_start(proc.pid), "tree": tree, "key": key, "issue": iid, "log": logp, "base": base, "branch": branch,
+             "model": model, "effort": effort, "started": time.time(),
+             "base_sha": base_sha}
+    J = SIDE_LANES[lane]["job"]
+    if github and lane_concurrency(lane) > 1:
+        set_lane_jobs(st, J, [j for j in lane_jobs(st, J) if j.get("key") != key] + [entry])
+    else:
+        st[J] = entry
     if github:  # the status page and a crashed pass see the job at once, not at the end of the pass
         save_state(st)
 
@@ -4104,7 +4156,8 @@ def agy_finish_action(job, open_pr):
 
 def agy_elsewhere(pgrep_out, own, limit=1):
     """True when at least `limit` other Antigravity jobs run that this instance did not start."""
-    others = [p for p in pgrep_out.splitlines() if p.strip() and int(p) != own]
+    own_pids = set(own) if isinstance(own, (set, list, tuple)) else ({own} if own is not None else set())
+    others = [p for p in pgrep_out.splitlines() if p.strip() and int(p) not in own_pids]
     return len(others) >= limit
 
 
@@ -4128,166 +4181,194 @@ def stop_job(pid, tree, lsof_text=None, killpg=os.killpg, kill=os.kill):
                 pass
 
 
-def run_side(lane, issues, st, prs):
-    """One job at a time per side lane (Antigravity, Grok): new work opens a PR; a failed review gets a fix round
-    on the same branch."""
+def _reap_side_job(lane, job, st, prs):
+    """Check one active side-lane job. Returns (keep, prs) where keep=True keeps the job in the lane."""
     J, NAME = SIDE_LANES[lane]["job"], SIDE_LANES[lane]["name"]
-    job = st.get(J)
-    if job and BACKEND == "github" and not os.path.isdir(job["tree"]):  # a reset or cleanup removed it: nothing to finish
+    if BACKEND == "github" and not os.path.isdir(job["tree"]):  # a reset or cleanup removed it: nothing to finish
         print(f"heal: {NAME} job on {job['key']} has no worktree; dropped")
-        st[J] = None
-        return
-    if not job and agy_elsewhere(subprocess.run(["pgrep", "-f", SIDE_LANES[lane]["pgrep"]],
-                                                capture_output=True, text=True).stdout, None,
-                                 limit=agy_concurrency() if lane == "antigravity" else 1):
-        return  # the other instance's job holds this lane
-    if job:
-        if ("pid_start" not in job or (job["pid_start"] and pid_start(job["pid"]) == job["pid_start"])) and \
-                subprocess.run(["kill", "-0", str(job["pid"])], capture_output=True).returncode == 0:
-            if not agy_hung(agy_last_change(job), time.time()):
-                return  # still running
-            stop_job(job["pid"], job["tree"])
-            print(f"heal: stopped hung {NAME} job on {job['key']}")
-            time.sleep(5)
-        tree, key, iid = job["tree"], job["key"], job["issue"]
-        log = read_text(job["log"])[-1500:] if os.path.exists(job["log"]) else "(the run left no log)"
-        if job.get("started"):
-            record_run(st, key, time.time() - job["started"], run_tokens(read_text(job["log"]) if os.path.exists(job["log"]) else ""),
-                       time.time())
-        if lane == "antigravity":
-            note_agy_quota(st, log, model=job.get("model"))
-        try:
-            leftover_title = issue(key)["title"] if BACKEND == "github" else ""
-        except Exception:  # the tracker is down: commit with the plain message rather than lose the work
-            leftover_title = ""
-        if commit_leftovers(tree, key, leftover_title) is None:
-            print(f"{NAME} job on {key}: could not save work in {tree}; retrying next pass")
-            return
-        result = sh("git", "rev-list", "--count", f"{job.get('base', 'origin/main')}..HEAD", cwd=tree)
-        if result.returncode != 0:
-            print(f"{NAME} job on {key}: could not check commits in {tree}; retrying next pass")
-            return
-        ahead = result.stdout.strip()
-        try:
-            action = agy_finish_action(job, open_pr_for(key)) if ahead and ahead != "0" else None
-        except PrLookupFailed as e:
-            print(f"{NAME} job on {key}: {e}; retrying next pass")
-            return  # keep the job and its worktree: a failed lookup is not "no PR"
-        if action == "drop":
-            comment(iid, f"{NAME} finished a fix round, but its PR was merged or closed meanwhile, so the work was dropped.\n\n```\n{log}\n```")
-        elif action:
-            pushed = push_branch(tree, job["branch"], replace=action == "create", lease=job.get("base_sha"))
-            if pushed is None:
-                print(f"{NAME} job on {key}: push failed, the remote is unreachable; retrying next pass")
-                return  # keep the job and its worktree
-            if not pushed:
-                comment(iid, f"{NAME}'s fix round conflicts with newer commits on `{job['branch']}`, so it was not pushed. "
-                             f"@{OWNER} the work is kept in `{tree}`.\n\n```\n{log}\n```")
-                set_state(iid, "fx:needs-owner")
-                st[J] = None
-                return  # keep the worktree: never delete unpushed work
-            pr = open_pr_for(key)
-            if pr:
-                agy_refresh_pr(pr["number"], key, tree, job)
-                sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
-                comment(iid, f"{NAME} pushed fixes to PR #{pr['number']}; review runs again.\n\n```\n{log}\n```")
-                set_state(iid, "fx:review")
-            else:
-                commits = sh("git", "log", "--reverse", "--format=%s", f"{job.get('base', 'origin/main')}..HEAD",
-                             cwd=tree).stdout.splitlines()
-                i = issue(key)
-                title, body = agy_pr_text(key, i["title"], commits, read_text(job["log"]) or "",
-                                          job.get("model", AGY_MODEL), checks=pr_checks(tree, key, i.get("description") or ""))
-                head_sha = sh("git", "rev-parse", "HEAD", cwd=tree).stdout.strip()
-                lint_blockers = side_pre_lint({"headRefOid": head_sha}, tree, body, i.get("description") or "") if head_sha else []
-                create_cmd = ["gh", "pr", "create", "--repo", REPO, "--base", "main", "--head", job["branch"],
-                              "--title", title, "--body", body] + (["--draft"] if lint_blockers else [])
-                r = sh(*create_cmd, cwd=tree)
-                lint_note = ("\n\nPre-PR lint kept this PR as draft:\n" + "\n".join(f"- {f}" for f in lint_blockers)) if lint_blockers else ""
-                comment(iid, f"{NAME} finished. PR: {r.stdout.strip() or r.stderr[-300:]}{lint_note}\n\n```\n{log}\n```")
-                set_state(iid, "fx:review" if r.returncode == 0 else "fx:needs-owner")
-        elif side_auth_hit(lane, st, key, log):
-            comment(iid, f"{NAME} stopped at its sign-in prompt, so another builder takes this issue.\n\n```\n{log}\n```")
-            set_state(iid, "fx:ready")
-        elif side_quota_hit(lane, st, key, log):
-            comment(iid, f"{NAME} is out of quota or credits, so another builder takes this issue.\n\n```\n{log}\n```")
-            set_state(iid, "fx:ready")
-        elif key in st.get(f"{J}_done", []) and agy_retry_due(log, key, st.setdefault(f"{J}_retried", [])):
-            st[f"{J}_retried"].append(key)
-            st[f"{J}_done"].remove(key)
-            comment(iid, f"{NAME} hit a model error; retrying once.\n\n```\n{log}\n```")
-        elif job.get("base", "origin/main") != "origin/main" and body_fix_ready(
-                pr := open_pr_for(key), pr and (statuses(pr["headRefOid"]) or [{}])[0].get("description")):
-            sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
-            comment(iid, f"{NAME} fixed the PR #{pr['number']} body and made no commit; review runs again.\n\n```\n{log}\n```")
-            set_state(iid, "fx:review")
-        elif job.get("base", "origin/main") != "origin/main" and report_only_fix_ready(
-                pr := open_pr_for(key), read_text(job["log"]) if os.path.exists(job["log"]) else "",
-                st.setdefault("body_refreshed", [])):
-            st["body_refreshed"].append(pr["headRefOid"])
-            agy_refresh_pr(pr["number"], key, tree, job)
-            set_status(pr["headRefOid"], "pending", PENDING_MARK)
-            sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
-            comment(iid, f"{NAME} refreshed PR #{pr['number']} report and checks with no code change; review runs again.\n\n```\n{log}\n```")
-            set_state(iid, "fx:review")
-        elif BACKEND == "github" and lane == "opencode" and job.get("base", "origin/main") == "origin/main":
-            local_failed(st, key, iid, log)  # new work: plan finer and try again
-        elif BACKEND == "github" and lane == "antigravity" and job.get("base", "origin/main") == "origin/main":
-            agy_failed(key, iid, log)  # new work: the last rung of the ladder is Claude
-        elif BACKEND == "github" and lane != "claude":
-            fix_round_to_claude(key, iid, NAME, log)
-        else:
-            comment(iid, f"{NAME} made no commit. @{OWNER} please check.\n\n```\n{log}\n```")
+        return False, prs
+    if ("pid_start" not in job or (job["pid_start"] and pid_start(job["pid"]) == job["pid_start"])) and \
+            subprocess.run(["kill", "-0", str(job["pid"])], capture_output=True).returncode == 0:
+        if not agy_hung(agy_last_change(job), time.time()):
+            return True, prs  # still running
+        stop_job(job["pid"], job["tree"])
+        print(f"heal: stopped hung {NAME} job on {job['key']}")
+        time.sleep(5)
+    tree, key, iid = job["tree"], job["key"], job["issue"]
+    log = read_text(job["log"])[-1500:] if os.path.exists(job["log"]) else "(the run left no log)"
+    if job.get("started"):
+        record_run(st, key, time.time() - job["started"], run_tokens(read_text(job["log"]) if os.path.exists(job["log"]) else ""),
+                   time.time())
+    if lane == "antigravity":
+        note_agy_quota(st, log, model=job.get("model"))
+    try:
+        leftover_title = issue(key)["title"] if BACKEND == "github" else ""
+    except Exception:  # the tracker is down: commit with the plain message rather than lose the work
+        leftover_title = ""
+    if commit_leftovers(tree, key, leftover_title) is None:
+        print(f"{NAME} job on {key}: could not save work in {tree}; retrying next pass")
+        return True, prs
+    result = sh("git", "rev-list", "--count", f"{job.get('base', 'origin/main')}..HEAD", cwd=tree)
+    if result.returncode != 0:
+        print(f"{NAME} job on {key}: could not check commits in {tree}; retrying next pass")
+        return True, prs
+    ahead = result.stdout.strip()
+    try:
+        action = agy_finish_action(job, open_pr_for(key)) if ahead and ahead != "0" else None
+    except PrLookupFailed as e:
+        print(f"{NAME} job on {key}: {e}; retrying next pass")
+        return True, prs  # keep the job and its worktree: a failed lookup is not "no PR"
+    if action == "drop":
+        comment(iid, f"{NAME} finished a fix round, but its PR was merged or closed meanwhile, so the work was dropped.\n\n```\n{log}\n```")
+    elif action:
+        pushed = push_branch(tree, job["branch"], replace=action == "create", lease=job.get("base_sha"))
+        if pushed is None:
+            print(f"{NAME} job on {key}: push failed, the remote is unreachable; retrying next pass")
+            return True, prs  # keep the job and its worktree
+        if not pushed:
+            comment(iid, f"{NAME}'s fix round conflicts with newer commits on `{job['branch']}`, so it was not pushed. "
+                         f"@{OWNER} the work is kept in `{tree}`.\n\n```\n{log}\n```")
             set_state(iid, "fx:needs-owner")
-        if action and action != "drop" and BACKEND != "github":
-            post_clips(iid, tree)
-        sh("git", "worktree", "remove", "--force", tree, cwd=SOURCE)
-        st[J] = None
-        if BACKEND != "github":
-            return
-        prs = [p for p in prs if pr_key(p) != key]  # its PR was just pushed: the next pass reviews it, no fix round yet
-    if not lane_ok(lane, st):
-        if BACKEND == "github" and lane == "antigravity":
-            agy_out_to_claude(issues, st)
-        return  # out of quota: wait, and do not mark work as done
-    by_key = {i["identifier"]: i for i in issues}
-    live = live_sessions(read_cyrus_log(), time.time()) if BACKEND != "github" else set()
-    for pr in fix_round_order(prs):  # fix rounds first
-        key = pr_key(pr)
-        i = by_key.get(key)
-        if not i or session_running(live, key) or lease_active(key):  # one builder per branch: the round stays due (PLA-1640, 2026-12-22)
-            continue
-        reviews = json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments", "--jq",
-                                '[.comments[].body | select(startswith("**Adversarial review"))] | .[-2:]').stdout or "[]")
-        review_text = reviews[-1] if reviews else ""
-        status = fix_status(statuses(pr["headRefOid"]), review_text)
-        fails = pr_fail_rounds(pr["number"])
-        plan = arbiter_fix_text(st, pr["headRefOid"]) if BACKEND == "github" and lane == "claude" else ""
-        kind = agy_round_due(pr, status, builder_for(i["description"]), st.setdefault(f"{J}_fixed", []), int(fails or 0), lane,
-                             arbiter=bool(plan))
-        if not kind:
-            continue
-        st[f"{J}_fixed"].append(pr["headRefOid"] + (":conflict" if kind == "conflict" else ""))
-        if lane in GITHUB_LANES and BACKEND == "github":
-            fix_model, fix_effort = lane_model(lane, st, i.get("description") or ""), ""
+            return False, prs  # keep the worktree: never delete unpushed work
+        pr = open_pr_for(key)
+        if pr:
+            agy_refresh_pr(pr["number"], key, tree, job)
+            sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
+            comment(iid, f"{NAME} pushed fixes to PR #{pr['number']}; review runs again.\n\n```\n{log}\n```")
+            set_state(iid, "fx:review")
         else:
-            fix_model, fix_effort = TIERS[lane]["art" if is_art_issue(i) else "exec"]
-        task = (f"The arbiter looked at this PR after {fails} failed reviews. Do exactly this, then commit:\n\n{plan}\n\n"
-                "The last review, for context:" if plan and kind == "fix" else
-                f"Fix every blocker and major finding below, then commit.{repeat_note(reviews)}" if kind == "fix" else
-                "It conflicts with main. Merge origin/main into the branch, keep both sides of added tests, "
-                "credits and lists, run the targeted tests, then commit.")
-        fix_text = agy_fix_text(pr["number"], task, i["title"], i["description"], review_text if kind == "fix" else "")
-        if BACKEND == "github" and lane == "opencode" and is_local_model(fix_model):
-            doing(f"Claude sonnet writing a fix plan for PR #{pr['number']} ({key}) for the local model", st)
-            fix_text = local_fix_text(i["title"], fix_text, fix_model, i["identifier"])
-        start_agy(key, i["id"], pr["headRefName"], f"origin/{pr['headRefName']}", fix_text, st,
-                  model=fix_model, effort=fix_effort, lane=lane)
-        comment(i["id"], f"{NAME} ({fix_model}) is fixing PR #{pr['number']}.")
-        set_state(i["id"], "fx:building")
-        return
+            commits = sh("git", "log", "--reverse", "--format=%s", f"{job.get('base', 'origin/main')}..HEAD",
+                         cwd=tree).stdout.splitlines()
+            i = issue(key)
+            title, body = agy_pr_text(key, i["title"], commits, read_text(job["log"]) or "",
+                                      job.get("model", AGY_MODEL), checks=pr_checks(tree, key, i.get("description") or ""))
+            head_sha = sh("git", "rev-parse", "HEAD", cwd=tree).stdout.strip()
+            lint_blockers = side_pre_lint({"headRefOid": head_sha}, tree, body, i.get("description") or "") if head_sha else []
+            create_cmd = ["gh", "pr", "create", "--repo", REPO, "--base", "main", "--head", job["branch"],
+                          "--title", title, "--body", body] + (["--draft"] if lint_blockers else [])
+            r = sh(*create_cmd, cwd=tree)
+            lint_note = ("\n\nPre-PR lint kept this PR as draft:\n" + "\n".join(f"- {f}" for f in lint_blockers)) if lint_blockers else ""
+            comment(iid, f"{NAME} finished. PR: {r.stdout.strip() or r.stderr[-300:]}{lint_note}\n\n```\n{log}\n```")
+            set_state(iid, "fx:review" if r.returncode == 0 else "fx:needs-owner")
+    elif side_auth_hit(lane, st, key, log):
+        comment(iid, f"{NAME} stopped at its sign-in prompt, so another builder takes this issue.\n\n```\n{log}\n```")
+        set_state(iid, "fx:ready")
+    elif side_quota_hit(lane, st, key, log):
+        comment(iid, f"{NAME} is out of quota or credits, so another builder takes this issue.\n\n```\n{log}\n```")
+        set_state(iid, "fx:ready")
+    elif key in st.get(f"{J}_done", []) and agy_retry_due(log, key, st.setdefault(f"{J}_retried", [])):
+        st[f"{J}_retried"].append(key)
+        st[f"{J}_done"].remove(key)
+        comment(iid, f"{NAME} hit a model error; retrying once.\n\n```\n{log}\n```")
+    elif job.get("base", "origin/main") != "origin/main" and body_fix_ready(
+            pr := open_pr_for(key), pr and (statuses(pr["headRefOid"]) or [{}])[0].get("description")):
+        sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
+        comment(iid, f"{NAME} fixed the PR #{pr['number']} body and made no commit; review runs again.\n\n```\n{log}\n```")
+        set_state(iid, "fx:review")
+    elif job.get("base", "origin/main") != "origin/main" and report_only_fix_ready(
+            pr := open_pr_for(key), read_text(job["log"]) if os.path.exists(job["log"]) else "",
+            st.setdefault("body_refreshed", [])):
+        st["body_refreshed"].append(pr["headRefOid"])
+        agy_refresh_pr(pr["number"], key, tree, job)
+        set_status(pr["headRefOid"], "pending", PENDING_MARK)
+        sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
+        comment(iid, f"{NAME} refreshed PR #{pr['number']} report and checks with no code change; review runs again.\n\n```\n{log}\n```")
+        set_state(iid, "fx:review")
+    elif BACKEND == "github" and lane == "opencode" and job.get("base", "origin/main") == "origin/main":
+        local_failed(st, key, iid, log)  # new work: plan finer and try again
+    elif BACKEND == "github" and lane == "antigravity" and job.get("base", "origin/main") == "origin/main":
+        agy_failed(key, iid, log)  # new work: the last rung of the ladder is Claude
+    elif BACKEND == "github" and lane != "claude":
+        fix_round_to_claude(key, iid, NAME, log)
+    else:
+        comment(iid, f"{NAME} made no commit. @{OWNER} please check.\n\n```\n{log}\n```")
+        set_state(iid, "fx:needs-owner")
+    if action and action != "drop" and BACKEND != "github":
+        post_clips(iid, tree)
+    sh("git", "worktree", "remove", "--force", tree, cwd=SOURCE)
+    prs = [p for p in prs if pr_key(p) != key]  # its PR was just pushed: the next pass reviews it, no fix round yet
+    return False, prs
+
+
+def run_side(lane, issues, st, prs):
+    """Side lane (Antigravity, Grok, or GitHub builder lanes): new work opens a PR; a failed review gets a fix round
+    on the same branch. GitHub lanes may run `lane_concurrency(lane)` concurrent slots."""
+    J, NAME = SIDE_LANES[lane]["job"], SIDE_LANES[lane]["name"]
+    cap = lane_concurrency(lane)
+    jobs = lane_jobs(st, J)
+    if jobs:
+        remaining = []
+        had_drop_return = False
+        for job in jobs:
+            missing_tree = BACKEND == "github" and not os.path.isdir(job["tree"])
+            keep, prs = _reap_side_job(lane, job, st, prs)
+            if keep:
+                remaining.append(job)
+            elif missing_tree:
+                had_drop_return = True
+        set_lane_jobs(st, J, remaining)
+        if BACKEND != "github" or (had_drop_return and not remaining and cap == 1):
+            return
+    while len(lane_jobs(st, J)) < cap:
+        current = lane_jobs(st, J)
+        own_pids = {j["pid"] for j in current if j.get("pid")}
+        ext_limit = agy_concurrency() if (BACKEND != "github" and lane == "antigravity") else max(1, cap - len(current))
+        if agy_elsewhere(subprocess.run(["pgrep", "-f", SIDE_LANES[lane]["pgrep"]],
+                                        capture_output=True, text=True).stdout, own_pids, limit=ext_limit):
+            return  # another instance's job holds this lane
+        if not lane_ok(lane, st):
+            if BACKEND == "github" and lane == "antigravity":
+                agy_out_to_claude(issues, st)
+            return  # out of quota: wait, and do not mark work as done
+        by_key = {i["identifier"]: i for i in issues}
+        live = live_sessions(read_cyrus_log(), time.time()) if BACKEND != "github" else set()
+        active_keys = active_lane_keys(st)
+        started_fix = False
+        for pr in fix_round_order(prs):  # fix rounds first
+            key = pr_key(pr)
+            i = by_key.get(key)
+            if not i or key in active_keys or session_running(live, key) or lease_active(key):  # one builder per branch: the round stays due (PLA-1640, 2026-12-22)
+                continue
+            reviews = json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments", "--jq",
+                                    '[.comments[].body | select(startswith("**Adversarial review"))] | .[-2:]').stdout or "[]")
+            review_text = reviews[-1] if reviews else ""
+            status = fix_status(statuses(pr["headRefOid"]), review_text)
+            fails = pr_fail_rounds(pr["number"])
+            plan = arbiter_fix_text(st, pr["headRefOid"]) if BACKEND == "github" and lane == "claude" else ""
+            kind = agy_round_due(pr, status, builder_for(i["description"]), st.setdefault(f"{J}_fixed", []), int(fails or 0), lane,
+                                 arbiter=bool(plan))
+            if not kind:
+                continue
+            st[f"{J}_fixed"].append(pr["headRefOid"] + (":conflict" if kind == "conflict" else ""))
+            if lane in GITHUB_LANES and BACKEND == "github":
+                fix_model, fix_effort = lane_model(lane, st, i.get("description") or "", title=i.get("title") or "", issue=i), ""
+            else:
+                fix_model, fix_effort = TIERS[lane]["art" if is_art_issue(i) else "exec"]
+            task = (f"The arbiter looked at this PR after {fails} failed reviews. Do exactly this, then commit:\n\n{plan}\n\n"
+                    "The last review, for context:" if plan and kind == "fix" else
+                    f"Fix every blocker and major finding below, then commit.{repeat_note(reviews)}" if kind == "fix" else
+                    "It conflicts with main. Merge origin/main into the branch, keep both sides of added tests, "
+                    "credits and lists, run the targeted tests, then commit.")
+            fix_text = agy_fix_text(pr["number"], task, i["title"], i["description"], review_text if kind == "fix" else "")
+            if BACKEND == "github" and lane == "opencode" and is_local_model(fix_model):
+                doing(f"Claude sonnet writing a fix plan for PR #{pr['number']} ({key}) for the local model", st)
+                fix_text = local_fix_text(i["title"], fix_text, fix_model, i["identifier"])
+            start_agy(key, i["id"], pr["headRefName"], f"origin/{pr['headRefName']}", fix_text, st,
+                      model=fix_model, effort=fix_effort, lane=lane)
+            comment(i["id"], f"{NAME} ({fix_model}) is fixing PR #{pr['number']}.")
+            set_state(i["id"], "fx:building")
+            i["labels"] = [lb for lb in i.get("labels", []) if not lb.startswith("fx:")] + ["fx:building"]
+            started_fix = True
+            break
+        if started_fix:
+            continue
+        if BACKEND == "github":
+            if not start_github_work(lane, issues, st):
+                return
+            continue
+        break
     if BACKEND == "github":
-        return start_github_work(lane, issues, st)
+        return
     for i in agy_queue(issues):
         if i["delegate"] or i["state"]["type"] in ("completed", "canceled"):
             continue
@@ -4437,10 +4518,14 @@ def promote_backlog(issues):
                 moved.append(i["identifier"])
                 joined = True
     if PROMOTE_IDLE_LANES:
-        busy_lanes = {github_lane(i) for i in issues
-                      if set(i.get("labels", [])) & ACTIVE_STAGES and not is_blocked(i) and not owner_held(i)}
+        active_counts = {}
+        for i in issues:
+            if set(i.get("labels", [])) & ACTIVE_STAGES and not is_blocked(i) and not owner_held(i):
+                gl = github_lane(i)
+                if gl:
+                    active_counts[gl] = active_counts.get(gl, 0) + 1
         for lane in GITHUB_LANES:
-            if lane in busy_lanes:
+            if active_counts.get(lane, 0) >= lane_concurrency(lane):
                 continue
             ready_for_lane = [i for i in issues if buildable(i) and github_lane(i) == lane
                               and not is_blocked(i) and i["identifier"] not in moved]
@@ -4660,8 +4745,10 @@ def borrow_from_claude(lane, issues, st, today=None):
         used = {"day": today}
     if used.get(lane, 0) >= cap:
         return None
-    claude_busy = bool(st.get("cl")) or any("fx:building" in i.get("labels", []) and github_lane(i) == "claude" for i in issues)
+    claude_busy = bool(lane_jobs(st, "cl")) or any("fx:building" in i.get("labels", []) and github_lane(i) == "claude" for i in issues)
+    active_keys = active_lane_keys(st)
     ready = [i for i in github_queue(issues) if github_lane(i) == "claude" and not is_blocked(i)
+             and i["identifier"] not in active_keys
              and not CLAUDE_PINNED.search(i.get("description") or "")]
     if not ready or (not claude_busy and len(ready) < 2):
         return None
@@ -4696,7 +4783,9 @@ def borrow_from_local(lane, issues, st, today=None):
         used = {"day": today}
     if used.get(lane, 0) >= cap:
         return None
-    local = [i for i in github_queue(issues) if github_lane(i) == "opencode" and not is_blocked(i)]
+    active_keys = active_lane_keys(st)
+    local = [i for i in github_queue(issues) if github_lane(i) == "opencode" and not is_blocked(i)
+             and i["identifier"] not in active_keys]
     if len(local) < BORROW_MIN_BACKLOG:
         return None
     i = local[1]  # local[0] is the local model's next build
@@ -4718,7 +4807,9 @@ def start_github_work(lane, issues, st):
     """GitHub backend: start the oldest fx:ready / fx:plan issue whose owner label picks this lane. With none, an
     idle Claude or Antigravity lane may borrow one from a long local queue (borrow_from_local)."""
     J, NAME = SIDE_LANES[lane]["job"], SIDE_LANES[lane]["name"]
-    mine = [i for i in github_queue(issues) if github_lane(i) == lane and not is_blocked(i)]
+    active_keys = active_lane_keys(st)
+    mine = [i for i in github_queue(issues) if github_lane(i) == lane and not is_blocked(i)
+            and i["identifier"] not in active_keys]
     if not mine:
         borrowed = borrow_from_local(lane, issues, st) or borrow_from_claude(lane, issues, st)
         mine = [borrowed] if borrowed else []
@@ -4729,10 +4820,10 @@ def start_github_work(lane, issues, st):
             # runs again. #211 sat ready for hours because a stopped run left it in cl_done (2026-12-06).
             st[f"{J}_done"].remove(key)
             print(f"heal: {key} is fx:ready again, so {NAME} runs it again", file=sys.stderr)
-        model = lane_model(lane, st, i.get("description") or "")
+        model = lane_model(lane, st, i.get("description") or "", title=i.get("title") or "", issue=i)
         desc = github_work_text(i, lane, model)
         if desc is None:
-            return
+            return False
         if desc != (i["description"] or ""):
             set_description(i["id"], desc)
             i["description"] = desc
@@ -4741,11 +4832,13 @@ def start_github_work(lane, issues, st):
             tries = st.setdefault("local_attempts", {})
             tries[key] = tries.get(key, 0) + 1
         set_state(i["id"], "fx:building")
+        i["labels"] = [lb for lb in i.get("labels", []) if not lb.startswith("fx:")] + ["fx:building"]
         doing(f"starting {NAME} ({model}) on {key}", st)
         start_agy(key, i["id"], f"{lane}/{key.lower()}", "origin/main", f"Title: {i['title']}\n\n{desc}", st,
                   model=model, lane=lane)
         comment(i["id"], f"{NAME} ({model}) started on {key}.")
-        return
+        return True
+    return False
 
 
 ACCEPTANCE_SETUP = projectcfg.get("acceptance_setup", "", local=False)  # run once before the checks (e.g. a Godot import)
@@ -5593,7 +5686,7 @@ def run_pass(st):
         check_stall(st, prs, issues)
     finally:
         if BACKEND == "github":
-            busy = [f"{SIDE_LANES[l]['name']} on {st[SIDE_LANES[l]['job']]['key']}" for l in SIDE_LANES if st.get(SIDE_LANES[l]["job"])]
+            busy = [f"{SIDE_LANES[l]['name']} on {j['key']}" for l in SIDE_LANES for j in lane_jobs(st, SIDE_LANES[l]["job"]) if j.get("key")]
             st["now"] = {"text": "between passes" + (f"; building: {', '.join(busy)}" if busy else "; no builder running"),
                          "at": time.time()}
 
@@ -6272,8 +6365,7 @@ def heal_prs(st, prs, issues, live, now):
     for pr in prs:
         key = pr_key(pr)
         # A queued fix can start long after the failed review. Let the lane publish its result first.
-        if BACKEND == "github" and key and any((st.get(lane["job"]) or {}).get("key") == key
-                                               for lane in SIDE_LANES.values()):
+        if BACKEND == "github" and key and key in active_lane_keys(st):
             continue
         if in_review(st, pr):  # the review job may still run the arbiter on it
             continue
@@ -6304,7 +6396,7 @@ def heal_prs(st, prs, issues, live, now):
             continue
         iss = issue(key)
         if reroute_due(pr, state, age, builder_for(iss["description"]), st.setdefault("rerouted", []),
-                       session_running(live, key) or any((st.get(l["job"]) or {}).get("key") == key for l in SIDE_LANES.values()),
+                       session_running(live, key) or key in active_lane_keys(st),
                        art=is_art_issue(iss), crashed=key in crashed_keys):
             st["rerouted"].append(pr["headRefOid"])
             set_description(iss["id"], to_claude(iss["description"]))

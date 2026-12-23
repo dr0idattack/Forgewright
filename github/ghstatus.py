@@ -132,22 +132,24 @@ def lanes(st, now, project=""):
     for job, name in LANES.items():
         if job == "agy" and "agy" not in st and job not in live:
             continue  # this project has no Antigravity build lane
-        j = st.get(job)
-        if not j and job in live:  # started this pass; the state file catches up when the pass ends
+        slots = [j for j in ([st.get(job)] + list(st.get(f"{job}_extra") or [])) if isinstance(j, dict)]
+        if not slots and job in live:  # started this pass; the state file catches up when the pass ends
             lv = live[job]
-            j = {"pid": lv["pid"], "key": lv["issue"], "tree": lv["tree"], "model": "", "branch": "",
-                 "log": os.path.join(os.path.dirname(lv["tree"]), f"{lv['issue']}-{job}.log")}
-        if not j:
+            slots = [{"pid": lv["pid"], "key": lv["issue"], "tree": lv["tree"], "model": "", "branch": "",
+                      "log": os.path.join(os.path.dirname(lv["tree"]), f"{lv['issue']}-{job}.log")}]
+        if not slots:
             rows.append({"lane": name, "busy": False})
             continue
-        started = os.path.getmtime(j["log"]) if os.path.exists(j.get("log", "")) else None
-        try:
-            started = os.stat(j["tree"]).st_ctime
-        except (OSError, KeyError):
-            pass
-        rows.append({"lane": name, "busy": True, "issue": j.get("key"), "model": j.get("model"), "branch": j.get("branch"),
-                     "running": alive(j.get("pid")), "minutes": round((now - started) / 60) if started else None,
-                     "log": tail(j.get("log", ""), 12)})
+        for idx, j in enumerate(slots):
+            started = os.path.getmtime(j["log"]) if os.path.exists(j.get("log", "")) else None
+            try:
+                started = os.stat(j["tree"]).st_ctime
+            except (OSError, KeyError):
+                pass
+            label = name if idx == 0 else f"{name} #{idx + 1}"
+            rows.append({"lane": label, "busy": True, "issue": j.get("key"), "model": j.get("model"), "branch": j.get("branch"),
+                         "running": alive(j.get("pid")), "minutes": round((now - started) / 60) if started else None,
+                         "log": tail(j.get("log", ""), 12)})
     return rows
 
 

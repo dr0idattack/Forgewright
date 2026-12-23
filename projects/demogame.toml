@@ -27,6 +27,8 @@ escalate_to = "antigravity"
 # borrow_min_backlog = 6
 # borrow_from_claude = 10   # idle Antigravity (gemini-4-neon) borrows queued owner:claude cards while Claude is busy
 # promote_idle_lanes = true # promote unblocked next-milestone cards for any lane with zero active work in the current milestone
+# lane_concurrency = { antigravity = 2, opencode = 2, claude = 1 }  # optional concurrent build slots per GitHub lane (default 1)
+# agy_auto_model = true     # route GitHub Antigravity cards by difficulty: Neon for hard/plan/art, Helium for easy/medium exec
 # Host (plan step 4)
 reviewers = ["claude", "antigravity"]   # cross-vendor: Antigravity reviews Claude builds, the least-used reviewer takes the rest
 gate_command = ""                      # no main gate until the Godot project exists (M0-03); then the Godot checks
