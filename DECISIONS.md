@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: shared `lanes.py` work-channel registry and lifecycle (Stage 2)
+
+**Why:** Linear (`LINEAR_LANES`) and GitHub (`GITHUB_LANES`) duplicated lane registry construction, multi-slot job state helpers, round/finish decisions, and no-commit escalation branches inside `review.py`.
+**Change:** Extracted pure, zero-global-state `lanes.py` (`build_lanes`, `lane_concurrency`, `lane_jobs`, `set_lane_jobs`, `active_lane_keys`, `fix_status`, `needs_agy_fix`, `body_fix_ready`, `agy_round_due`, `agy_finish_action`, `agy_elsewhere`, `agy_hung`, `agy_retry_due`, and `no_commit_escalation`) and delegated `review.py` to it. Preserves the `st[J]` + `st[f"{J}_extra"]` invariant for `ghstatus`/`report`/`supervise_gh` and keeps all Mac/Linear and `demogame.toml` defaults unchanged.
+**Undo:** inline `lanes.py` back into `review.py`.
+
 ## 2026-12-22: shared `routing.py` across Linear and GitHub backends (Stage 1)
 
 **Why:** Linear (Mac) and GitHub (linuxbox) duplicated or diverged on routing: Linear ran `classify_issue` -> `route_agent` -> `balance` -> `agent_config`, while GitHub's `plan_github` defaulted every untagged issue straight to `owner:local`.
