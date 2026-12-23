@@ -26,7 +26,8 @@ CLAIM = re.compile(r"\bpending\b(?!\s+(?!(?:review|results?|runs?|checks?|tests?
 SHA = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b", re.I)
 GATE = re.compile(r"gate\.sh|gradlew|gradle|swift test|xcodebuild|sim-test\.sh|npm (run )?test|vitest", re.I)
 ATTRIBUTION = re.compile(r"co-authored-by|generated with|\U0001F916", re.I)
-SCRATCH = re.compile(r"(^|/)(output_art|tmp|\.factory|DerivedData|pr-evidence)/|^/tmp/|\.log$", re.I)
+SCRATCH = re.compile(r"(^|/)(output_art|tmp|\.factory|\.(?:bench|baseline|worktree|tmp|godot)[^/]*|DerivedData|pr-evidence)/|^/tmp/|\.log$", re.I)
+MAX_SCRATCH_FINDINGS = 10
 XCODEPROJ = re.compile(r"\.xcodeproj/")
 TRACKED_XCODEPROJ = localcfg.APP + ".xcodeproj/"  # the one project the repos track
 CONTACT = re.compile(r"(contact|sheet)[^/]*\.(png|jpe?g|heic)$", re.I)
@@ -279,10 +280,13 @@ def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, 
     out = [] if body is None else body_findings(body, head_sha, docs_only, site_only)
     if body is not None and spec:
         out += acceptance_findings(spec, body) + screen_findings(spec, body, changed_files)
-    for f in changed_files:
-        if SCRATCH.search(f) or (XCODEPROJ.search(f) and not f.startswith(TRACKED_XCODEPROJ)) \
-                or (CONTACT.search(f) and not EVIDENCE.search(f)):
-            out.append(f"Scratch file in diff: {f}. Remove it from the branch.")
+    scratch = [f for f in changed_files
+               if SCRATCH.search(f) or (XCODEPROJ.search(f) and not f.startswith(TRACKED_XCODEPROJ))
+               or (CONTACT.search(f) and not EVIDENCE.search(f))]
+    for f in scratch[:MAX_SCRATCH_FINDINGS]:
+        out.append(f"Scratch file in diff: {f}. Remove it from the branch.")
+    if len(scratch) > MAX_SCRATCH_FINDINGS:
+        out.append(f"Scratch files in diff: ... and {len(scratch) - MAX_SCRATCH_FINDINGS} more scratch files. Remove them from the branch.")
     changed = set(changed_files)
     deleted = set(re.findall(r"^diff --git a/(.+) b/\1\ndeleted file mode ", diff_text, re.MULTILINE))
     for f in changed_files:  # Godot sidecar whose source is not in the diff: another change left it untracked

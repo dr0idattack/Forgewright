@@ -111,13 +111,22 @@ class LintTests(unittest.TestCase):
 
     def test_scratch_files_flagged(self):
         for name in ["output_art/a.png", "tmp/x.txt", "/tmp/x", "run.log", "foo/DerivedData/x",
-                     "Appfive.xcodeproj/project.pbxproj", ".factory/ISSUE.md", "art/creature-contact-sheet.png"]:
+                     "Appfive.xcodeproj/project.pbxproj", ".factory/ISSUE.md", "art/creature-contact-sheet.png",
+                     ".bench_main/grid.png", ".baseline/out/summary.json", ".worktree/a.py",
+                     ".tmp_run/out.txt", ".godot/imported/a.ctex"]:
             self.assertTrue(any("scratch" in f.lower() for f in run(changed_files=[name])), name)
 
     def test_tracked_files_not_scratch(self):
         for name in ["Appone.xcodeproj/project.pbxproj", "docs/art-reviews/x-contact-sheet.png",
-                     "ApponeTests/RivetContactTests.swift", "Sources/Catalog.swift"]:
+                     "ApponeTests/RivetContactTests.swift", "Sources/Catalog.swift",
+                     ".github/workflows/ci.yml", ".vscode/settings.json"]:
             self.assertEqual(run(changed_files=[name]), [], name)
+
+    def test_many_scratch_files_summarized(self):
+        files = [f".baseline/out/run_{i}.log" for i in range(25)]
+        found = [f for f in run(changed_files=files) if "scratch" in f.lower()]
+        self.assertEqual(len(found), 11, found)
+        self.assertIn("15 more scratch files", found[-1])
 
     def test_conflict_markers_flagged(self):
         marker = "<" * 7 + " HEAD"
