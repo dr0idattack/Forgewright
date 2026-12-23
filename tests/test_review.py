@@ -4154,7 +4154,7 @@ class RouterTests(unittest.TestCase):
             self.assertEqual((r["source"], r["kind"]), ("keywords", "sound"))
             self.assertIn("gemini-api failed", stderr.getvalue())
 
-        # Error text containing the key is scrubbed from stderr
+        # Error text containing the key is never logged for gemini-api (type + HTTP status only)
         stderr = io.StringIO()
         with mock.patch.object(review, "CLASSIFIER", "gemini-api,keywords"), \
              mock.patch.object(review, "get", return_value=secret), \
@@ -4163,7 +4163,42 @@ class RouterTests(unittest.TestCase):
             r = review.classify_issue("the oil up sound is gone", "")
             self.assertEqual(r["source"], "keywords")
             self.assertNotIn(secret, stderr.getvalue())
-            self.assertIn("***", stderr.getvalue())
+            self.assertNotIn("boom", stderr.getvalue())
+            self.assertIn("OSError", stderr.getvalue())
+
+        # Real ask_gemini_api with embedded CR/LF in GEMINI_API_KEY rejects before urlopen and never leaks key
+        import urllib.error
+        for bad_key in (f"part1\r{secret}", f"part1\n{secret}"):
+            stderr = io.StringIO()
+            with mock.patch.object(review, "CLASSIFIER", "gemini-api,keywords"), \
+                 mock.patch.object(review, "get", return_value=bad_key), \
+                 mock.patch("sys.stderr", stderr):
+                r = review.classify_issue("the oil up sound is gone", "")
+                self.assertEqual(r["source"], "keywords")
+                self.assertNotIn(secret, stderr.getvalue())
+                self.assertNotIn("part1", stderr.getvalue())
+                self.assertIn("gemini-api failed", stderr.getvalue())
+
+        # Trailing whitespace on a valid key is stripped before calling urlopen
+        captured.clear()
+        with mock.patch.object(review, "CLASSIFIER", "gemini-api,keywords"), \
+             mock.patch.object(review, "get", return_value=f"{secret}\r\n"), \
+             mock.patch.object(review.urllib.request, "urlopen", side_effect=fake_urlopen):
+            r = review.classify_issue("Hero sprite", "Draw hero")
+            self.assertEqual(r["source"], "gemini-api")
+            self.assertEqual(captured["headers"].get("x-goog-api-key"), secret)
+
+        # HTTPError logs status code only
+        stderr = io.StringIO()
+        http_err = urllib.error.HTTPError("https://example.invalid", 403, f"bad {secret}", {}, io.BytesIO(b""))
+        with mock.patch.object(review, "CLASSIFIER", "gemini-api,keywords"), \
+             mock.patch.object(review, "get", return_value=secret), \
+             mock.patch.object(review, "ask_gemini_api", side_effect=http_err), \
+             mock.patch("sys.stderr", stderr):
+            r = review.classify_issue("the oil up sound is gone", "")
+            self.assertEqual(r["source"], "keywords")
+            self.assertNotIn(secret, stderr.getvalue())
+            self.assertIn("HTTPError 403", stderr.getvalue())
 
     def test_classifier_agy_model(self):
         import subprocess

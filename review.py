@@ -413,9 +413,11 @@ AGY_CLASSIFIER_MODEL = "gemini-helium"
 
 def ask_gemini_api(title, description, model=GEMINI_API_MODEL):
     """Classify via Gemini REST API structured JSON (x-goog-api-key header, never logged)."""
-    api_key = get("GEMINI_API_KEY", "")
+    api_key = get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
+    if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in api_key):
+        raise RuntimeError("GEMINI_API_KEY contains invalid characters")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model, safe='')}:generateContent"
     schema = {
         "type": "OBJECT",
@@ -490,11 +492,11 @@ def classify_issue(title, description, classifier=None):
         try:
             label = parse_label(fn())
         except Exception as e:  # CLI missing, missing key, timeout, network down: next tier
-            msg = str(e)
-            api_key = get("GEMINI_API_KEY", "")
-            if api_key:
-                msg = msg.replace(api_key, "***")
-            print(f"router: {source} failed: {msg[:100]}", file=sys.stderr)
+            if source == "gemini-api":
+                detail = f"HTTPError {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+            else:
+                detail = str(e)[:100]
+            print(f"router: {source} failed: {detail}", file=sys.stderr)
             continue
         if label:
             return {**label, "source": source}
