@@ -5,6 +5,7 @@ the exact same classifier parsing, agent routing, load balancing, and tier rules
 """
 import json
 import re
+import sys
 
 KINDS = ("art", "sound", "writing", "design", "code")
 DIFFICULTIES = ("easy", "medium", "hard")
@@ -25,16 +26,18 @@ def canonical_vendor(name):
     return VENDOR_ALIASES.get(s, s)
 
 
-def parse_dict_setting(val):
-    """Parse a dict setting from TOML (dict) or env var (JSON object string); invalid strings return {}."""
+def parse_dict_setting(val, name="setting"):
+    """Parse a dict setting from TOML (dict) or env var (JSON object string); invalid strings warn and return {}."""
     if isinstance(val, dict):
         return val
     if isinstance(val, str) and val.strip():
         try:
             parsed = json.loads(val)
-            return parsed if isinstance(parsed, dict) else {}
-        except ValueError:
-            return {}
+            if isinstance(parsed, dict):
+                return parsed
+            print(f"routing: {name} must be a JSON object, got {type(parsed).__name__}", file=sys.stderr)
+        except ValueError as e:
+            print(f"routing: invalid JSON for {name}: {e}", file=sys.stderr)
     return {}
 
 
@@ -54,18 +57,26 @@ def parse_list_setting(val):
 
 
 def merge_tiers(base, overrides):
-    """Deep-merge projectcfg `tiers` overrides over default TIERS (lists become (model, effort) tuples;
-    string overrides for tuple-typed vendors like antigravity/grok preserve the default effort)."""
+    """Deep-merge projectcfg `tiers` overrides over default TIERS. Vendors whose base tiers are
+    (model, effort) tuples (e.g. antigravity, grok) always normalize to 2-tuples so unpacking never fails."""
     merged = {v: dict(t) for v, t in (base or {}).items()}
-    for vendor, tbl in parse_dict_setting(overrides).items():
+    for vendor, tbl in parse_dict_setting(overrides, "tiers").items():
         if not isinstance(tbl, dict):
             continue
-        dst = merged.setdefault(canonical_vendor(vendor), {})
+        cv = canonical_vendor(vendor)
+        dst = merged.setdefault(cv, {})
+        tuple_vendor = any(isinstance(v, tuple) for v in dst.values()) or cv in ("antigravity", "grok")
         for tier, val in tbl.items():
-            if isinstance(val, list):
-                dst[tier] = tuple(val)
-            elif isinstance(val, str) and isinstance(dst.get(tier), tuple):
-                dst[tier] = (val, dst[tier][1])
+            default_effort = dst[tier][1] if isinstance(dst.get(tier), tuple) and len(dst[tier]) >= 2 else "medium"
+            if isinstance(val, (list, tuple)):
+                if tuple_vendor:
+                    model = val[0] if len(val) >= 1 else ""
+                    effort = val[1] if len(val) >= 2 else default_effort
+                    dst[tier] = (model, effort)
+                else:
+                    dst[tier] = tuple(val)
+            elif isinstance(val, str) and tuple_vendor:
+                dst[tier] = (val, default_effort)
             else:
                 dst[tier] = val
     return merged
@@ -163,6 +174,19 @@ def no_opencode(label):
     return bool(label) and (label["kind"] == "art" or label["difficulty"] == "hard")
 
 
+def is_specialist(label, specialists=None):
+    """True when `label` matches an explicit specialist rule (so balance() must not move it)."""
+    if not label:
+        return False
+    kind = label.get("kind")
+    specs = dict(DEFAULT_SPECIALISTS)
+    if specialists:
+        specs.update(specialists)
+    if kind in specs and not (kind == "writing" and label.get("difficulty") == "hard" and "writing" not in (specialists or {})):
+        return True
+    return kind == "writing" and label.get("difficulty") != "hard"
+
+
 def route_agent(title, description, label=None, builder_fn=None, keyword_fn=None, specialists=None):
     """Pick the specialist agent for an issue, or 'codex' for general work to be load-balanced."""
     desc = (description or "").replace("\\", "")
@@ -211,7 +235,8 @@ def route_github_issue(issue, label, available_lanes, loads, lane_ok_map,
     desc = issue.get("description") or ""
     available = tuple(available_lanes)
     agent = route_agent(title, desc, label, builder_fn=builder_fn, keyword_fn=keyword_fn, specialists=specialists)
-    if agent != "codex":
+    specialist = is_specialist(label, specialists=specialists) or bool(TAG_RE.search(desc.replace("\\", "")))
+    if agent != "codex" or specialist:
         if agent in available and lane_ok_map.get(agent, True):
             return agent
         if "claude" in available and lane_ok_map.get("claude", True):
@@ -219,7 +244,7 @@ def route_github_issue(issue, label, available_lanes, loads, lane_ok_map,
         # Fall through to balance over whatever lanes are enabled and up
         agent = "codex"
     default_order = ("antigravity", "opencode", "claude", "codex", "grok")
-    order = tuple(pool) + tuple(l for l in default_order if l not in pool) if pool else default_order
+    order = tuple(pool) if pool else default_order
     enabled_pool = tuple(l for l in order if l in available and lane_ok_map.get(l, True))
     picked = balance(
         agent,

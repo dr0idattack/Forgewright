@@ -3606,7 +3606,7 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
         if agent == "codex" and "agent=" in desc.replace("\\", "") and not codex_ok(st):
             desc = re.sub(r"\\?\[agent=codex\\?\]\s*|\\?\[model=[^\]\\]*\\?\]\s*", "", desc)  # Codex out: rebalance
         agent = local_trial(st, agent, i["title"], desc, label)
-        if agent == "codex" and "agent=" not in desc.replace("\\", ""):
+        if agent == "codex" and "agent=" not in desc.replace("\\", "") and not routing.is_specialist(label, ROUTE_SPECIALISTS):
             agent = balance(agent, no_opencode(label), codex_ok(st), agent_loads(issues),
                             opencode_up(st), agy_ok(st), grok_ok(st))  # balanced work runs on Kimi (Go)
         log_label(i, label, agent)
@@ -4433,6 +4433,7 @@ def plan_github(issues, st):
         if is_blocked(i):
             continue
         lane = github_lane(i)
+        routed_new = False
         if lane is None:
             lbs = list(i.get("labels", []))
             if "owner:human" in lbs or "gate:owner" in lbs:
@@ -4452,6 +4453,7 @@ def plan_github(issues, st):
                 )
                 log_label(i, label, picked)
                 owner_lb = OWNER_FOR_LANE.get(picked, "owner:local")
+                routed_new = True
             else:
                 owner_lb = "owner:local"
             swap_owner(i["id"], "", owner_lb)
@@ -4461,8 +4463,12 @@ def plan_github(issues, st):
             if lane is None:
                 continue
         raw_desc = i["description"] or ""
-        if AUTO_ROUTE and re.search(r"\\?\[(?:agent|builder)=[a-z]+\\?\]", raw_desc):
-            raw_desc = re.sub(r"\\?\[(?:agent|builder)=[a-z]+\\?\]", f"[agent={lane}]", raw_desc)
+        if routed_new:
+            # Replace only a leading routing tag line; never rewrite quoted tags inside user prose or code blocks.
+            if re.match(r"^\s*\\?\[(?:agent|builder)=[a-z]+\\?\]", raw_desc):
+                raw_desc = re.sub(r"^\s*\\?\[(?:agent|builder)=[a-z]+\\?\]", f"[agent={lane}]", raw_desc, count=1)
+            else:
+                raw_desc = f"[agent={lane}]\n\n{raw_desc}" if raw_desc else f"[agent={lane}]"
         desc = tag_agent(raw_desc, lane)
         model = GITHUB_LANES[lane]["model"]
         if is_local_model(model) and PLAN_MARK not in desc:

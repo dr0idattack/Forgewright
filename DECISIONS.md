@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-23: re-review fixes for specialist routing, leading-tag retag, and tuple-tier normalization
+
+**Why:** Adversarial re-review of #148 caught two majors (body-wide `[agent=]` replacement could mutate quoted prose; `route_specialists = { sound = "codex" }` was still sent through `balance()`) plus tuple-tier edge cases, silent bad-JSON env parsing, `route_pool` backend mismatch, and `*.toml.example` coverage.
+**Change:** Scoped `plan_github` retag to leading routing tags on newly auto-routed cards only; added `routing.is_specialist()` so `codex` specialists skip `balance()` on both Linear and GitHub; normalized all tuple-vendor tier overrides (1-element lists, new keys) to 2-tuples; warned on invalid JSON env vars; aligned `route_pool` restriction across backends; added `projects/*.toml.example` to `test_projectcfg.py`.
+**Undo:** revert the PR.
+
 ## 2026-12-23: fixes from Claude Sonnet adversarial review of PRs #142–#147
 
 **Why:** Cross-vendor adversarial review caught real edge cases: `projects/demoapp.toml` hijacked `ghdash` default project discovery, `route_github_issue` ignored `route_specialists`/`route_pool` and kept stale `[agent=]` tags, string `tiers` overrides for tuple-typed vendors (`antigravity`/`grok`) corrupted `AGY_MODEL`, env-var strings crashed `.items()` / split into characters, and `head.py` replaced `{mode}` inside `{prompt}`.
