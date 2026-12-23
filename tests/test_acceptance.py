@@ -142,6 +142,16 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(ran[1:]), len(set(ran[1:])))
         self.assertNotIn("standard ones", text)
 
+    def test_run_acceptance_updates_doing_per_check(self):
+        r = self.r
+        notes = []
+        with mock.patch.object(r, "doing", lambda text, *a, **k: notes.append(text)), \
+             mock.patch.object(r, "sh", lambda *a, **k: mock.Mock(stdout="abc\n")):
+            r.run_acceptance("/tmp/wt/DR-1", CARD, runner=lambda c: mock.Mock(returncode=0, stdout="", stderr=""))
+        own = r.acceptance_commands(CARD)
+        self.assertGreaterEqual(len(notes), len(own))
+        self.assertTrue(any("pytest" in n for n in notes))
+
     def test_a_default_waits_for_the_file_it_needs(self):
         import tempfile, os
         r = self.r

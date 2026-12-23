@@ -29,6 +29,7 @@ LANE_MOVED = {"fx:plan", "fx:building", "fx:review", "fx:needs-owner", "fx:backl
 STAGE_STUCK = 3 * 3600       # fx:plan / fx:building / fx:review untouched this long with no live builder
 DEAD_GRACE = 15 * 60         # a builder that ended this recently: the next review.py pass collects it
 LOOP_DEAD = 30 * 60          # review.log and state untouched: the factory loop is dead
+PASS_STUCK = 60 * 60         # a running review.py pass untouched this long (long acceptance checks can take 30 min)
 CLAUDE_FIRST = 60 * 60       # Claude gets an hour on a needs-owner card before the owner is pushed
 REWAKE = 3 * 3600            # the same problem wakes Claude at most this often
 OWNER_REPUSH = 6 * 3600
@@ -169,7 +170,7 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
             except OSError:
                 pass
             problems.append(f"the {key} lane lists {job.get('key')} as running, but its process {job['pid']} is gone")
-    if log_age >= LOOP_DEAD:
+    if log_age >= (PASS_STUCK if pass_running else LOOP_DEAD):
         problems.append(f"review.log and the state file are untouched for {int(log_age // 60)} min: the factory loop may be dead")
     return problems, owner
 

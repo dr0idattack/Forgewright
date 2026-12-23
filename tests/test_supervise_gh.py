@@ -124,6 +124,15 @@ class FindProblems(unittest.TestCase):
         self.assertEqual(len(p), 1)  # a pass that hangs is still caught: the loop is dead
         self.assertIn("loop may be dead", p[0])
 
+    def test_running_pass_gets_longer_loop_dead_grace(self):
+        # A live pass running a long acceptance check (e.g. timeout 1800) must not trigger a 30 min false alarm.
+        p, _ = s.find_problems([], {}, set(), s.LOOP_DEAD + 60, NOW, pass_running=True)
+        self.assertEqual(p, [])
+        p, _ = s.find_problems([], {}, set(), s.LOOP_DEAD + 60, NOW, pass_running=False)
+        self.assertTrue(any("loop may be dead" in x for x in p))
+        p, _ = s.find_problems([], {}, set(), s.PASS_STUCK, NOW, pass_running=True)
+        self.assertTrue(any("loop may be dead" in x for x in p))
+
     def test_dead_lane_process_waits_for_the_next_pass(self):
         # DR-296, Dec 7: the builder ended at 15:23 between two passes and the 15:25 check woke Claude for nothing
         with tempfile.TemporaryDirectory() as home:
