@@ -52,7 +52,7 @@ FILE = load(PROJECT)
 # its default applies silently (Open Factory Spec rejects unknown keys for the same reason). tests/test_projectcfg.py
 # checks that this list matches the keys the code reads, so a new setting must be added here.
 KNOWN = frozenset("""
-acceptance_aliases acceptance_default acceptance_setup agy_auto_model agy_build_lane agy_model backend borrow_from_claude
+acceptance_aliases acceptance_default acceptance_setup agy_auto_model agy_build_lane agy_model auto_route backend borrow_from_claude
 borrow_min_backlog borrow_per_day bot_id claude_bin claude_model dashboard_url display_name escalate_to gate_command
 head home host key_prefix lane_concurrency lane_timeout lessons_file lessons_holdout local_attempts max_active opencode_backup_model
 opencode_bin opencode_model owner_id owner_login owner_name plan_review_model playtest_record post_gate_testflight

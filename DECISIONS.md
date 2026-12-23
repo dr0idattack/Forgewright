@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: shared `routing.py` across Linear and GitHub backends (Stage 1)
+
+**Why:** Linear (Mac) and GitHub (linuxbox) duplicated or diverged on routing: Linear ran `classify_issue` -> `route_agent` -> `balance` -> `agent_config`, while GitHub's `plan_github` defaulted every untagged issue straight to `owner:local`.
+**Change:** Extracted pure, zero-global-state `routing.py` (`is_planning_task`, `task_tier`, `agent_config`, `parse_label`, `no_opencode`, `route_agent`, `balance` with optional `pool`, and `route_github_issue`). `review.py` delegates to `routing.py` with identical Linear/Mac defaults. Added opt-in `auto_route` (`projectcfg.KNOWN`, default `false`): when enabled on a GitHub project, untagged `fx:plan` issues route through `routing.route_github_issue` onto the project's enabled healthy lanes (`owner:agy`, `owner:local`, `owner:claude`) instead of always falling into `owner:local`.
+**Undo:** remove `auto_route` and inline `routing.py` back into `review.py`.
+
 ## 2026-12-22: configurable `lane_concurrency` and `agy_auto_model` on GitHub lanes
 
 **Why:** To align linuxbox (GitHub) lane sizing and Antigravity model routing with the Mac (`silversurfer`: 2 Antigravity slots, 2 OpenCode slots, Neon for hard/plan/art, Helium for easy/medium execution) without changing Mac/Linear or unconfigured project defaults.

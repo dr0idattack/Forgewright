@@ -1,0 +1,174 @@
+"""Shared issue routing and model-tier selection for Linear and GitHub backends.
+
+Pure functions with zero module-level I/O or host state so both backends share
+the exact same classifier parsing, agent routing, load balancing, and tier rules.
+"""
+import json
+import re
+
+KINDS = ("art", "sound", "writing", "design", "code")
+DIFFICULTIES = ("easy", "medium", "hard")
+DIFFICULTY_TIER = {"easy": "easy", "medium": "exec", "hard": "plan"}
+NEVER_MODELS = re.compile(r"astra|sol\b|argon", re.I)  # owner: never Astra or Sol; never Argon (2026-11-27)
+TAG_RE = re.compile(r"(?:agent|builder)=[a-z]+")
+DEFAULT_POOL = ("antigravity", "opencode", "codex", "grok")
+
+PLANNING_WORDS = re.compile(
+    r"\b(architect(ure)?|design|plan|planning|spec(ification)?|rfc|proposal|audit|"
+    r"investigat(e|ion)|root[- ]?cause|review|research|strategy|roadmap|prd|schema|redesign)\b",
+    re.I,
+)
+BUILD_WORDS = re.compile(r"\b(add|build|implement|fix|paint|make|create|wire|ship)\b", re.I)
+EASY_WORDS = re.compile(r"\b(typo|rename|wording|label|colou?r|bump|tweak|small|simple|easy|one[- ]line)\b", re.I)
+
+
+def _default_builder_for(description):
+    m = re.search(r"(?:agent|builder)=([a-z]+)", (description or "").replace("\\", ""))
+    return m.group(1) if m else "claude"
+
+
+def is_planning_task(title, description, planning_words=PLANNING_WORDS, build_words=BUILD_WORDS):
+    """Detect if an issue is open-ended planning/design vs concrete execution."""
+    desc = (description or "").replace("\\", "")
+    tier_m = re.search(r"\btier=(plan|exec)\b", desc, re.I)
+    if tier_m:
+        return tier_m.group(1).lower() == "plan"
+    text = f"{title} {desc}"
+    if re.search(r"(design only|no code|do not write code)", text, re.I):
+        return True
+    return bool(planning_words.search(text)) and not build_words.search(text)
+
+
+def task_tier(title, description, plan_mark="Local model plan",
+              planning_words=PLANNING_WORDS, build_words=BUILD_WORDS, easy_words=EASY_WORDS):
+    """plan, exec (hard build) or easy (straightforward build)."""
+    desc = (description or "").replace("\\", "")
+    m = re.search(r"\btier=(plan|exec|easy)\b", desc, re.I)
+    if m:
+        return m.group(1).lower()
+    if plan_mark in desc:
+        return "easy"  # the work is already planned
+    if is_planning_task(title, desc, planning_words=planning_words, build_words=build_words):
+        return "plan"
+    return "easy" if easy_words.search(f"{title} {desc}") else "exec"
+
+
+def agent_config(agent, title, description, tiers, art=False, difficulty=None, plan_mark="Local model plan",
+                 planning_words=PLANNING_WORDS, build_words=BUILD_WORDS, easy_words=EASY_WORDS):
+    """Resolve model and effort for a given agent and issue context. The router's difficulty picks the tier
+    (owner 2026-11-22: easy Haiku, medium Sonnet, hard Opus; owner 2026-12-22: Helium easy/med exec,
+    Neon hard/plan/art); a tier= tag still wins; no label: keywords."""
+    desc = (description or "").replace("\\", "")
+    tier = task_tier(title, desc, plan_mark=plan_mark,
+                     planning_words=planning_words, build_words=build_words, easy_words=easy_words)
+    if difficulty in DIFFICULTY_TIER and not re.search(r"\btier=", desc):
+        if not (agent == "antigravity" and tier == "plan" and difficulty in ("medium", "hard")):
+            tier = DIFFICULTY_TIER[difficulty]
+    if tier not in tiers.get(agent, {}):
+        tier = "exec"
+
+    m_override = re.search(r"\bmodel=([\w./:-]+)", desc)
+    e_override = re.search(r"\beffort=([a-z]+)", desc)
+
+    if agent in ("antigravity", "grok"):
+        default_model, default_effort = tiers[agent]["art" if art else tier]
+        model = m_override.group(1) if m_override and not NEVER_MODELS.search(m_override.group(1)) else default_model
+        effort = e_override.group(1) if e_override else default_effort
+        return {"agent": agent, "tier": tier, "model": model, "effort": effort}
+
+    default_model = tiers.get(agent, {}).get(tier)
+    if agent == "codex" and art:  # owner, Nov 15: Terra builds images, Luna builds code
+        default_model = tiers["codex"]["plan"]
+    if agent == "claude" and art:  # owner, Nov 19: only Opus drives `paint`; Haiku quits
+        default_model = tiers["claude"]["art"]
+    model = m_override.group(1) if m_override and not NEVER_MODELS.search(m_override.group(1)) else default_model
+    return {"agent": agent, "tier": tier, "model": model}
+
+
+def parse_label(text):
+    """A valid {kind, difficulty, reason} from model output (fences and think blocks allowed), else None."""
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    dec = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            v, _ = dec.raw_decode(text[i:])
+        except ValueError:
+            continue
+        if isinstance(v, dict) and v.get("kind") in KINDS and v.get("difficulty") in DIFFICULTIES:
+            return {"kind": v["kind"], "difficulty": v["difficulty"], "reason": str(v.get("reason", ""))[:80]}
+    return None
+
+
+def no_opencode(label):
+    """Art and hard work never go to the weak free/local models."""
+    return bool(label) and (label["kind"] == "art" or label["difficulty"] == "hard")
+
+
+def route_agent(title, description, label=None, builder_fn=None, keyword_fn=None):
+    """Pick the specialist agent for an issue, or 'codex' for general work to be load-balanced."""
+    desc = (description or "").replace("\\", "")
+    if TAG_RE.search(desc):
+        return (builder_fn or _default_builder_for)(description)
+    if re.search(r"model=(?:opus|sonnet|haiku|fable)\b", desc):
+        return "claude"  # PLA-1052: a Claude model tag is Claude work; balance() must not move it to another vendor
+    label = label or (keyword_fn(title, description) if keyword_fn else {"kind": "code", "difficulty": "medium"})
+    kind = label["kind"]
+    if kind in ("design", "sound"):
+        return "antigravity"
+    if kind == "writing" and label["difficulty"] != "hard":
+        return "opencode"
+    return "codex"
+
+
+def balance(agent, art, codex_ok, loads, opencode_ok=True, agy_ok=True, grok_ok=False, pool=None):
+    """Spread general work over the least busy builder in `pool`. Specialists keep their builder.
+    Art/hard never goes to opencode. Default pool prefers antigravity on ties, then opencode, then codex."""
+    if agent != "codex":
+        return agent
+    candidates = list(DEFAULT_POOL if pool is None else pool)
+    if art and "opencode" in candidates:
+        candidates.remove("opencode")
+    if not codex_ok and "codex" in candidates:
+        candidates.remove("codex")
+    if not opencode_ok and "opencode" in candidates:
+        candidates.remove("opencode")
+    if not agy_ok and "antigravity" in candidates:
+        candidates.remove("antigravity")
+    if not grok_ok and "grok" in candidates:
+        candidates.remove("grok")
+    if not candidates:
+        return "claude"
+    return min(candidates, key=lambda a: (loads.get(a, 0), candidates.index(a)))
+
+
+def route_github_issue(issue, label, available_lanes, loads, lane_ok_map, builder_fn=None, keyword_fn=None):
+    """Route an untagged GitHub issue using the same route_agent -> balance logic as Linear,
+    restricted to the project's enabled and healthy GitHub lanes."""
+    title = issue.get("title") or ""
+    desc = issue.get("description") or ""
+    available = tuple(available_lanes)
+    agent = route_agent(title, desc, label, builder_fn=builder_fn, keyword_fn=keyword_fn)
+    if agent != "codex":
+        if agent in available and lane_ok_map.get(agent, True):
+            return agent
+        if "claude" in available and lane_ok_map.get("claude", True):
+            return "claude"
+        # Fall through to balance over whatever lanes are enabled and up
+        agent = "codex"
+    order = ("antigravity", "opencode", "claude", "codex", "grok")
+    pool = tuple(l for l in order if l in available and lane_ok_map.get(l, True))
+    picked = balance(
+        agent,
+        no_opencode(label),
+        codex_ok=lane_ok_map.get("codex", False),
+        loads=loads,
+        opencode_ok=lane_ok_map.get("opencode", True),
+        agy_ok=lane_ok_map.get("antigravity", True),
+        grok_ok=lane_ok_map.get("grok", False),
+        pool=pool,
+    )
+    if picked in available:
+        return picked
+    return available[0] if available else "opencode"
