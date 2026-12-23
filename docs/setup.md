@@ -2,13 +2,18 @@
 
 This guide tells you how to build a copy from zero. First, read [how-it-works.md](how-it-works.md).
 
-**Use the GitHub path.** This repo has all the parts for it: GitHub Issues, a Linux computer and `systemd`. The
-Linear path also needs Cyrus and launchd jobs. These are not in this repo (see the end of this guide).
+**Start with the GitHub backend (`backend = "github"`).** This repo includes everything it needs and runs on
+Linux, macOS, or other Unix hosts with Python 3.11+, `git`, and `gh`. The Linear backend (`backend = "linear"`)
+adds Cyrus and a webhook tunnel (see "The Linear and Cyrus backend" at the end of this guide).
+
+Your `backend` (`github` or `linear`) and `host` (`linux`, `mac`, or future OSes) are independent settings:
+`host` only selects OS-specific helpers (such as `systemd` timers and the `adb` device guard on Linux, or
+`launchd`, Mail.app, and Xcode locks on macOS).
 
 You need:
 
-- A Linux computer that is always on. It must have more than 10 GB of free disk. If it has less, the factory
-  does not start agents.
+- An always-on host (Linux, macOS, or another Unix machine) with more than 10 GB of free disk. If it has less,
+  the factory does not start agents.
 - A GitHub repo for the product that the factory will build.
 
 ## 1. Install the tools
@@ -17,10 +22,8 @@ You need:
 |---|---|---|
 | Python 3.11 or later, and `pytest` | It runs the factory (`tomllib`) and its tests. | `python3 -m pytest --version` |
 | `git` and `gh` | They clone, make branches, PRs and issues. | `gh auth status` |
-| `claude` (Claude Code CLI) | The head model, the Claude builder lane and the reviewer. | `claude -p "say ok"` |
-| `opencode` | The builder lane for the local model. | `opencode --version` |
-| A local model server (llama.cpp or LM Studio) | It runs the local model with an OpenAI-style API. | `curl localhost:1234/v1/models` |
-| Optional: `codex` and `agy` (Antigravity) | More builders and reviewers from other vendors. | |
+| Head & builder CLIs: `claude`, `agy` (Antigravity), `codex`, `opencode`, or `cmd:<command>` | Configurable head model (`head` / `FACTORY_HEAD`), builder lanes, and cross-vendor reviewers. Install the CLIs you plan to use. | `claude -p "say ok"`, `opencode --version`, etc. |
+| Optional local model server (llama.cpp or LM Studio) | Runs a local model with an OpenAI-style API for OpenCode (`owner:local`). | `curl localhost:1234/v1/models` |
 | Optional scanners: `gitleaks`, `semgrep`, `osv-scanner`, `ruff`, `shellcheck`, `gdlint` | Free checks before the model review. Only gitleaks can stop a PR. | |
 | The build and test tools of your product (for example, Godot or `uv`) | The acceptance checks. | |
 
@@ -33,7 +36,7 @@ git clone https://github.com/dr0idattack/Forgewright ~/dev/forgewright   # or yo
 cd ~/dev/forgewright && python3 -m pytest -q
 ```
 
-On Linux, some tests fail. They need the Mac (the xcodebuild lock) or a local opencode configuration.
+macOS-only tests (such as the `xcodebuild` lock) skip automatically on non-macOS hosts.
 
 ## 3. Set the model names for your subscriptions
 
@@ -73,8 +76,8 @@ Copy `projects/demoapp.toml.example` to `projects/<project>.toml` (see `projects
 repo = "<you>/<product>"
 source = "~/.forgewright/<project>/repo"   # the factory's own clone. Do not use your working copy.
 home = "~/.forgewright/<project>"          # lock, state, logs and worktrees
-backend = "github"
-host = "linux"
+backend = "github"                         # "github" or "linear"
+host = "linux"                             # "linux", "mac", or another host OS (independent of backend)
 key_prefix = "AB"                          # issue keys are AB-12, branches are task/AB-12-...
 owner_id = "<your GitHub login>"           # the factory reads your comments as the owner's comments
 owner_login = "<your GitHub login>"
@@ -96,7 +99,7 @@ lessons_file = "docs/lessons.md"           # recommended: turns on the learning 
 # replay_check = "uv run pytest -q {tests}" # and the command that grades them (see "Replay benchmark" below)
 # replay_show_tests = true                  # give the builder those tests too (default: hidden)
 # replay_hide = ["~/dev/app"]               # more folders a replay builder must not see
-# head = "antigravity"                     # optional: "claude", "codex[:model]", "opencode:<model>", "antigravity[:model]", or "cmd:<command>" (head.py)
+# head = "antigravity"                     # optional: "claude", "codex[:model]", "opencode:<model>", "antigravity[:model]", or "cmd:<command>" (head.py; falls back to "claude" if omitted)
 # tiers = { claude = { exec = "sonnet", plan = "opus" }, codex = { exec = "gpt-5" } }  # optional: override model names per vendor/tier without editing Python
 # vendor_caps = { claude = 2, codex = 2, opencode = 2 }   # optional: override per-vendor concurrency caps
 # route_pool = ["codex", "opencode", "claude"]            # optional: override general-work tie-break order
@@ -170,12 +173,18 @@ reviewers read it.
 
 ## 8. Install the timers
 
+On Linux (`host = "linux"`), install the included `systemd --user` units:
+
 ```sh
 cd ~/dev/forgewright && systemd/install.sh <project>
 systemctl --user enable --now forgewright@<project>.timer forgewright-supervise@<project>.timer
 systemctl --user enable --now forgewright-dash.service   # the dashboard, http://127.0.0.1:3458
 loginctl enable-linger "$USER"     # the timers continue to run when you log out
 ```
+
+On macOS (`host = "mac"`) or other hosts running the GitHub backend, schedule the same three commands with
+`launchd` or `cron` (using the `systemd/` units as a model): `review.py` every 2 minutes,
+`github/supervise_gh.py` every 15 minutes, and `github/ghdash.py` as a background service.
 
 The live copy is `~/.forgewright/factory`. After each change to the factory, run
 `git -C ~/.forgewright/factory pull`.
@@ -222,36 +231,44 @@ Run it with the project's `FACTORY_PROJECT`. It needs Linux with bubblewrap (`bw
 that has no later commits and no remote, and the sandbox hides the factory home, the GitHub login, the keyring and old
 sessions. List your other checkouts of the project in `replay_hide`: a builder that finds the merged PR copies it. Results go to `<home>/replay.jsonl`, and a configuration skips the tasks it already ran.
 
-## The Linear and Cyrus path (Mac)
+## The Linear and Cyrus backend
 
-Use this path only if you want Linear as the tracker. You need steps 1 to 3, and also:
+Use `backend = "linear"` if you want Linear as the tracker instead of GitHub Issues. You need steps 1 to 3, and also:
 
 - A Linear workspace and a bot user. You give issues to the bot user.
 - [Cyrus](https://github.com/ceedaragents/cyrus), connected to that workspace (`~/.cyrus/`). The factory reads
   `~/.cyrus/cyrus.log` and `~/.cyrus/.env`.
-- launchd jobs. These are not in this repo. Use the `systemd/` units as a model:
+- Scheduled jobs (for example `launchd` on macOS or `systemd` on Linux; use the `systemd/` units as a model):
   - `review.py` every 2 minutes.
   - `mac/supervise.py` every 15 minutes.
   - `report.py` each morning.
   - A tunnel for the Linear webhook.
-- Mail.app for mail.
-- Xcode for Swift projects. `mac/xcodebuild` adds a lock. Link it in front of the real one:
-  `ln -s ~/dev/forgewright/mac/xcodebuild ~/.local/bin/xcodebuild`.
-  `mac/swift` lets one long `swift test` run at a time, at low priority. Link it in the same way:
-  `ln -s ~/dev/forgewright/mac/swift ~/.local/bin/swift`.
-- Physical devices: agents never install or run on a real phone. On the Mac, link `mac/xcrun` the same way.
-  On a Linux host with the Android SDK, put `linux/` first in PATH, also for non-interactive SSH
-  (the top of `~/.bashrc`): `export PATH="$HOME/dev/forgewright/linux:$PATH"`. Its `adb` lets device actions
-  through only for emulators (`emulator-*`). `FACTORY_PHONE_OK=1` lets your own tools through.
-- Optional: an App Store Connect key (`FACTORY_ASC_*`) for the status page.
+- Optional: an App Store Connect key (`FACTORY_ASC_*`) for `mac/status.py`.
 
-You do not need a project file. The `FACTORY_*` env vars set the project (`projectcfg.py`).
+You do not need a project file for Linear projects; `FACTORY_*` env vars can set the project (`projectcfg.py`).
+
+## Host OS helpers (independent of backend)
+
+`host` controls only OS-specific helpers and works with either `backend = "github"` or `backend = "linear"`:
+
+- **macOS (`host = "mac"`):**
+  - Mail.app for alarm and daily mail (optional when SMTP is configured in `factory.local.env`).
+  - Xcode and Swift locks: `mac/xcodebuild` adds a lock and `mac/swift` lets one long `swift test` run at a time
+    at low priority. Link them in front of the real tools:
+    `ln -s ~/dev/forgewright/mac/xcodebuild ~/.local/bin/xcodebuild` and
+    `ln -s ~/dev/forgewright/mac/swift ~/.local/bin/swift`.
+  - Physical-device guard: link `mac/xcrun` the same way so agents never install or run on a real phone.
+- **Linux (`host = "linux"`):**
+  - `systemd --user` timers and dashboard service in `systemd/`.
+  - Physical-device guard for Android: put `linux/` first in `PATH`, also for non-interactive SSH (the top of
+    `~/.bashrc`): `export PATH="$HOME/dev/forgewright/linux:$PATH"`. Its `adb` lets device actions through only
+    for emulators (`emulator-*`). `FACTORY_PHONE_OK=1` lets your own tools through.
 
 ## Troubleshooting
 
 | Problem | What to examine |
 |---|---|
-| Nothing starts. | `systemctl --user list-timers`, `review.log` and the labels of the issue (`fx:plan` or `fx:ready`, an `owner:*` label). |
+| Nothing starts. | Your host timer (`systemctl --user list-timers` on Linux, `launchctl list` on macOS), `review.log`, and the issue labels (`fx:plan` or `fx:ready`, plus an `owner:*` label or `auto_route = true`). |
 | A lane is "down". | Log in to that CLI again. For the local model, make sure that the server shows the model id. |
 | All issues go to `fx:needs-owner`. | `review.log` and the last factory comment on the issue tell why. |
 | You get no phone pushes. | Examine `FACTORY_NTFY_TOPIC`. Make sure that the ntfy app subscribes to it. |

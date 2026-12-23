@@ -22,10 +22,12 @@ Forgewright is a software factory that runs without a person: issues go in, merg
 - **Learning.** A daily retro turns repeated review failures into lessons for the planner, the builders and
   the reviewer. The dashboard shows the weekly review fail rate.
 - **Dashboard.** `github/ghdash.py` shows a local web page with an inbox (approve, reject or answer from it;
-  answers also release human holds and apply explicit builder/model hints). On the Mac, `mac/status.py` shows
-  a token-protected **Needs you** inbox and 7-day reviewer/builder health (`Health 7d`).
-- **Head model.** The default is Claude. To use a different model, set `head = "antigravity[:model]"`
-  (default `gemini-4-neon`), `head = "codex[:model]"` or `head = "opencode:<model>"` (see `head.py`).
+  answers also release human holds and apply explicit builder/model hints) for the GitHub backend. For the
+  Linear backend, `mac/status.py` shows a token-protected **Needs you** inbox and 7-day reviewer/builder health
+  (`Health 7d`).
+- **Head model.** Model-agnostic and configurable via `head` in `projects/<project>.toml` (or `FACTORY_HEAD`):
+  `claude`, `antigravity[:model]` (default `gemini-4-neon`), `codex[:model]`, `opencode:<model>`, or
+  `cmd:<command>` (falls back to `claude` if `head` is omitted; see `head.py`).
 
 `review.py` runs one pass every 2 minutes. [DECISIONS.md](DECISIONS.md) tells why the factory works as it does.
 
@@ -36,15 +38,15 @@ To run the tests: `python3 -m pytest -q`.
 | Path | What it is |
 |---|---|
 | `~/dev/forgewright` | This repo. |
-| `~/.forgewright/factory` | The live copy on Linux (GitHub projects). Each project uses `~/.forgewright/<project>`. |
-| `~/.cyrus/factory` | The live copy on the Mac (Linear projects). |
+| `~/.forgewright/factory` | Typical live copy for GitHub-backend installs (Linux, macOS, or other hosts). Each project uses `~/.forgewright/<project>`. |
+| `~/.cyrus/factory` | Typical live copy for Linear + Cyrus installs. |
 | `routing.py`, `lanes.py`, `prompts.py`, `leases.py`, `gate_logic.py` | Pure shared modules used by both Linear and GitHub backends (routing and tiers, lane registry and multi-slot state, prompts and capabilities, atomic leases, gate logic). |
-| `projects/<project>.toml` | The settings for one project (`projectcfg.py`). An env var overrides a setting. |
-| `mac/` | The scripts for the Mac only: supervisor, status page, App Store Connect, iPhone install, Claude cost, `xcodebuild` lock. |
-| `linux/` | The guard for a Linux build host: `adb` refuses physical devices. |
-| `github/` | The scripts for the GitHub backend only: supervisor, status data, dashboard. |
+| `projects/<project>.toml` | The settings for one project (`projectcfg.py`), including independent `backend` (`github` or `linear`) and `host` (`linux`, `mac`, etc.) choices. An env var overrides a setting. |
+| `mac/` | macOS host helpers and Linear-backend tools: supervisor, status page, App Store Connect, iPhone install, Claude cost, `xcodebuild`/`swift`/`xcrun` locks. |
+| `linux/` | Linux host helper: `adb` wrapper that refuses physical devices. |
+| `github/` | GitHub-backend scripts (host-agnostic): supervisor, status data, dashboard. |
 | `tests/` | The tests (`python3 -m pytest -q` runs them all). |
-| `systemd/` | The Linux timers for the pass and the supervisor, and the dashboard service. |
+| `systemd/` | Linux `systemd` timers for the pass and supervisor, plus the dashboard service (other hosts use their own scheduler, such as `launchd` on macOS). |
 
 After each merge, run `git -C <live copy> pull`.
 
