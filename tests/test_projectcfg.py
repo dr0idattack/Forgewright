@@ -96,6 +96,9 @@ class KnownKeysTests(unittest.TestCase):
     def test_shipped_project_files_and_setup_docs_use_known_keys(self):
         for f in glob.glob(os.path.join(HERE, "projects", "*.toml")):
             self.assertEqual(projectcfg.unknown_keys(projectcfg.load(os.path.basename(f)[:-5])), [], f)
+        for f in glob.glob(os.path.join(HERE, "projects", "*.toml.example")):
+            data = projectcfg._load_toml(f) if hasattr(projectcfg, "_load_toml") else __import__("tomllib").load(open(f, "rb"))
+            self.assertEqual(projectcfg.unknown_keys(data), [], f)
         doc = open(os.path.join(HERE, "docs", "setup.md"), encoding="utf-8").read()
         keys = set(re.findall(r"^#? ?([a-z_0-9]+) *= ", doc, re.M))
         self.assertTrue(keys)

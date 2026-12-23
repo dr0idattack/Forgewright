@@ -109,6 +109,25 @@ class SharedRoutingModuleTests(unittest.TestCase):
         base = {"antigravity": {"plan": ("gemini-4-neon", "medium"), "exec": ("gemini-helium", "medium")}}
         merged = routing.merge_tiers(base, {"antigravity": {"exec": "gemini-next"}})
         self.assertEqual(merged["antigravity"]["exec"], ("gemini-next", "medium"))
+        # 1-element list and new tier key on tuple-typed vendor also normalize to 2-tuples
+        merged2 = routing.merge_tiers(base, {"antigravity": {"exec": ["gemini-one"], "easy": "gemini-easy"}})
+        self.assertEqual(merged2["antigravity"]["exec"], ("gemini-one", "medium"))
+        self.assertEqual(merged2["antigravity"]["easy"], ("gemini-easy", "medium"))
+
+    def test_codex_specialist_is_not_rebalanced_away(self):
+        # Specialist mapped to "codex" must stay on codex, not get sent to antigravity by balance()
+        specs = {"sound": "codex"}
+        label = {"kind": "sound", "difficulty": "medium"}
+        self.assertTrue(routing.is_specialist(label, specialists=specs))
+        self.assertEqual(
+            routing.route_github_issue(
+                {"title": "Add chime", "description": "Sound cue", "labels": ["fx:plan"]},
+                label, ("antigravity", "codex", "claude"), {"antigravity": 0, "codex": 2},
+                {"antigravity": True, "codex": True, "claude": True},
+                specialists=specs,
+            ),
+            "codex",
+        )
 
     def test_route_github_issue_honors_specialists_and_pool(self):
         lanes = ("opencode", "antigravity", "claude")
@@ -120,9 +139,11 @@ class SharedRoutingModuleTests(unittest.TestCase):
             "claude",
         )
         code = {"title": "Add helper", "description": "Small helper.", "labels": ["fx:plan"]}
+        # Explicit pool=("claude",) restricts to claude even when claude is busier (matches Linear)
         self.assertEqual(
-            routing.route_github_issue(code, {"kind": "code", "difficulty": "medium"}, lanes, {}, ok,
-                                       pool=("claude", "antigravity")),
+            routing.route_github_issue(code, {"kind": "code", "difficulty": "medium"}, lanes,
+                                       {"claude": 5, "antigravity": 0}, ok,
+                                       pool=("claude",)),
             "claude",
         )
 
@@ -194,8 +215,36 @@ class PlanGithubAutoRouteTests(unittest.TestCase):
              patch.object(review, "set_description", side_effect=lambda iid, d: descs.append((iid, d))), \
              patch.object(review, "set_state"):
             review.plan_github([issue], {})
-        self.assertEqual(swapped, [("44", "", "owner:agy")])
-        self.assertTrue(descs and "[agent=antigravity]" in descs[-1][1] and "[agent=codex]" not in descs[-1][1])
+        self.assertEqual(swapped, [("44", "", "owner:claude")])
+        self.assertTrue(descs and "[agent=claude]" in descs[-1][1] and "[agent=codex]" not in descs[-1][1])
+
+    def test_plan_github_auto_route_does_not_rewrite_quoted_agent_tag_in_body(self):
+        issue = {
+            "id": "45",
+            "identifier": "DR-45",
+            "title": "Fix bug",
+            "description": "Bug: `[agent=codex]` in a spec must not be rewritten.",
+            "labels": ["fx:plan"],
+            "state": {"type": "unstarted"},
+            "priority": 2,
+        }
+        descs = []
+        gh_lanes = {"opencode": {"job": "oc", "model": "linuxbox/qwen"}, "claude": {"job": "cl", "model": "sonnet"},
+                    "antigravity": {"job": "agy", "model": "gemini-4-neon"}}
+        owner_map = {"owner:local": "opencode", "owner:claude": "claude", "owner:agy": "antigravity"}
+        lane_owner = {v: k for k, v in owner_map.items()}
+        with patch.object(review, "AUTO_ROUTE", True), \
+             patch.object(review, "GITHUB_LANES", gh_lanes), \
+             patch.object(review, "LANE_FOR_OWNER", owner_map), \
+             patch.object(review, "OWNER_FOR_LANE", lane_owner), \
+             patch.object(review, "label_for", return_value={"kind": "code", "difficulty": "hard", "source": "test", "reason": "hard"}), \
+             patch.object(review, "lane_ok", return_value=True), \
+             patch.object(review, "swap_owner"), \
+             patch.object(review, "set_description", side_effect=lambda iid, d: descs.append((iid, d))), \
+             patch.object(review, "set_state"):
+            review.plan_github([issue], {})
+        # Body prose quoting `[agent=codex]` is preserved untouched
+        self.assertTrue(descs and "`[agent=codex]`" in descs[-1][1])
 
     def test_plan_github_default_auto_route_off_keeps_owner_local(self):
         issue = {
