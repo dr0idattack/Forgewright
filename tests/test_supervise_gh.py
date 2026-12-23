@@ -52,6 +52,28 @@ class FindProblems(unittest.TestCase):
         self.assertTrue(any("#380" in x and "60 min" in x for x in p))
         self.assertTrue(s.find_problems([card], {"cl": None}, set(), 0, NOW)[0])  # no closed list: as before
 
+    def test_ready_card_waits_for_a_long_pass(self):
+        # A card queued while a long pass is holding the lock cannot be picked up until the next pass runs.
+        card = iss(1015, ["fx:ready", "owner:local"], 24)
+        st = {"oc": None, "pass_started": NOW - 28 * 60}
+        self.assertEqual(s.find_problems([card], st, set(), 0, NOW, pass_running=True)[0], [])
+        # Even if it became ready just before the long pass started, it has not waited READY_STUCK outside the pass.
+        before = iss(1016, ["fx:ready", "owner:local"], 33)
+        self.assertEqual(s.find_problems([before], st, set(), 0, NOW, pass_running=True)[0], [])
+        # A card already stuck well before a brief pass started still alerts.
+        old = iss(1017, ["fx:ready", "owner:local"], 60)
+        self.assertTrue(any("#1017" in x for x in s.find_problems(
+            [old], {"oc": None, "pass_started": NOW - 120}, set(), 0, NOW, pass_running=True)[0]))
+        # Right after the long pass finishes, wait for the next pass to start it.
+        st_ended = {"oc": None, "pass_started": NOW - 35 * 60, "now": {"at": NOW - 120}}
+        self.assertEqual(s.find_problems([card], st_ended, set(), 0, NOW, pass_running=False)[0], [])
+        # If no pass picks it up within READY_STUCK after the long pass ended, alert.
+        st_ended["now"]["at"] = NOW - s.READY_STUCK - 60
+        self.assertTrue(any("#1015" in x for x in s.find_problems([card], st_ended, set(), 0, NOW, pass_running=False)[0]))
+        # If a newer pass started after the card became ready and still left it idle, alert at once.
+        st_newer = {"oc": None, "pass_started": NOW - 5 * 60, "now": {"at": NOW - 60}}
+        self.assertTrue(any("#1015" in x for x in s.find_problems([card], st_newer, set(), 0, NOW, pass_running=False)[0]))
+
     def test_stage_untouched_without_builder(self):
         p, _ = s.find_problems([iss(222, ["fx:plan-review", "owner:local"], 400)], {}, set(), 0, NOW)
         self.assertTrue(any("fx:plan-review" in x for x in p))
