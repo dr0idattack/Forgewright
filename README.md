@@ -21,9 +21,11 @@ Forgewright is a software factory that runs without a person: issues go in, merg
   repair a card, or it sends a push message to the owner's phone.
 - **Learning.** A daily retro turns repeated review failures into lessons for the planner, the builders and
   the reviewer. The dashboard shows the weekly review fail rate.
-- **Dashboard.** `github/ghdash.py` shows a local web page with an inbox. You approve, reject or answer from it.
-- **Head model.** The default is Claude. To use a different model, set `head = "codex[:model]"` or
-  `head = "opencode:<model>"` (see `head.py`).
+- **Dashboard.** `github/ghdash.py` shows a local web page with an inbox (approve, reject or answer from it;
+  answers also release human holds and apply explicit builder/model hints). On the Mac, `mac/status.py` shows
+  a token-protected **Needs you** inbox and 7-day reviewer/builder health (`Health 7d`).
+- **Head model.** The default is Claude. To use a different model, set `head = "antigravity[:model]"`
+  (default `gemini-4-neon`), `head = "codex[:model]"` or `head = "opencode:<model>"` (see `head.py`).
 
 `review.py` runs one pass every 2 minutes. [DECISIONS.md](DECISIONS.md) tells why the factory works as it does.
 
@@ -36,6 +38,7 @@ To run the tests: `python3 -m pytest -q`.
 | `~/dev/forgewright` | This repo. |
 | `~/.forgewright/factory` | The live copy on Linux (GitHub projects). Each project uses `~/.forgewright/<project>`. |
 | `~/.cyrus/factory` | The live copy on the Mac (Linear projects). |
+| `routing.py`, `lanes.py`, `prompts.py`, `leases.py`, `gate_logic.py` | Pure shared modules used by both Linear and GitHub backends (routing and tiers, lane registry and multi-slot state, prompts and capabilities, atomic leases, gate logic). |
 | `projects/<project>.toml` | The settings for one project (`projectcfg.py`). An env var overrides a setting. |
 | `mac/` | The scripts for the Mac only: supervisor, status page, App Store Connect, iPhone install, Claude cost, `xcodebuild` lock. |
 | `linux/` | The guard for a Linux build host: `adb` refuses physical devices. |

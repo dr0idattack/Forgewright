@@ -28,9 +28,14 @@ Then it saves `state.json` and stops.
 
 - **State.** The factory keeps state in three places: the tracker (Linear states or `fx:*` labels), the PR commit
   status (`factory/review`) and `<home>/state*.json` (jobs, fix-round counts and alarms).
-- **Builders run in the background.** On Linear, Cyrus runs them. On GitHub, the lanes run them, one job for each
-  lane. The factory writes their process IDs in `state.json`. The next pass finds the result (a PR, a fix push or
-  no commit) and moves the card.
+- **Builders run in the background.** On Linear, Cyrus runs them (with side lanes for Antigravity and Grok).
+  On GitHub, the lanes run them directly (`lanes.py`). A GitHub lane runs one job by default, or up to
+  `lane_concurrency` concurrent slots (slot 0 in `st[job]`, overflow slots in `st[f"{job}_extra"]`). The next
+  pass finds the result (a PR, a fix push, a refreshed report-only fix, or no commit) and moves the card.
+  With `promote_idle_lanes = true`, an idle lane pulls unblocked work from the next milestone; with
+  `borrow_from_claude`, an idle Antigravity lane borrows queued `owner:claude` work while Claude is busy.
+  On Linear, `prebuild_plan = true` writes a step plan before medium/hard builds, and `post_gate_testflight`
+  runs an optional TestFlight upload after a green main gate (4 h cooldown).
 - **One pass at a time.** A lock file in `home` stops a second pass for the same project.
 - **Reviews run in the background.** A pass starts one review job per lane (`review.py --review-job`) and does
   not wait for it. The job never writes `state.json`: it writes its state changes to `review-job*.json.done`, and
@@ -40,12 +45,15 @@ Then it saves `state.json` and stops.
   but one. This stops the shared jobs (cleanup, mail and archive) in those instances.
 - **A supervisor timer** runs every 15 minutes. It examines the passes from the outside (see section 3).
 - **The head model** writes plans, checks plans, decides stalled reviews and supervises. The default is Claude.
-  To use a different model, set `head` to `codex[:model]` or `opencode:<model>` (see `head.py`).
+  To use a different model, set `head` to `antigravity[:model]` (default `gemini-4-neon`), `codex[:model]` or
+  `opencode:<model>` (see `head.py`).
 
 ## Routing
 
-A model labels each issue. Fixed rules in the code select the builder. Thus a wrong label sends only one issue
-to the wrong builder, and the rules are easy to test.
+Both backends share pure routing and tier rules in `routing.py` (with `lanes.py` for lane registries/slots and
+`prompts.py` for prompt and capability helpers). A model labels each issue, and fixed rules in code select the
+builder and model tier. Thus a wrong label sends only one issue to the wrong builder, and the rules are easy to
+test.
 
 **Step 1: Label the issue (a model).** The label has a kind (art, sound, writing, design or code) and a difficulty
 (easy, medium or hard). `classify_issue` uses the first answer from this list:
@@ -60,31 +68,37 @@ The factory keeps each label. It labels the issue again only when the title or t
 
 **Step 2: Select the builder (fixed rules).** `route_agent` uses these rules:
 
-- A tag in the issue (`agent=`, `builder=` or `model=`) overrides the rules.
-- Design goes to Claude.
-- Sound goes to Antigravity.
+- A tag in the issue (`agent=`, `builder=` or `model=`) or an `owner:*` label on GitHub overrides the rules.
+- Design and sound go to Antigravity.
 - Writing that is not hard goes to OpenCode.
-- All other work goes to Codex.
+- All other work goes to the load balancer.
 
-**Step 3: Balance the load (fixed rules).** `balance` moves general work to the builder with the fewest open
-issues. It does not use a builder that is down or has no quota (a short test call finds this). Art never goes to
-OpenCode. The difficulty then selects the model tier (`TIERS`).
+**Step 3: Balance the load and pick the tier (fixed rules).** `balance` spreads general work to the least busy
+builder that is up and has quota, preferring Antigravity on ties, then OpenCode, then Codex. Art and hard work
+never go to OpenCode. On GitHub, set `auto_route = true` to route untagged `fx:plan` issues through the same
+balancer restricted to the project's enabled lanes (otherwise untagged issues default to `owner:local`).
+
+Difficulty selects the model tier (`TIERS` in `review.py`, resolved by `routing.agent_config`):
+
+- **Antigravity:** Helium (`gemini-helium`) for easy and medium execution; Neon (`gemini-4-neon`) for hard
+  execution, medium and hard planning, art, and `head.py`. Set `agy_auto_model = true` to use this tier split
+  on GitHub Antigravity lanes as well.
+- **Claude:** Haiku (easy), Sonnet (medium execution and review), Opus (hard, planning, arbiter and red main).
+- **OpenCode:** local model for easy/planned work, with optional `opencode_backup_model` when the local server is down.
 
 `router_eval.py` measures the accuracy of each label step on a fixed set of issues.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#eef3f8','primaryBorderColor':'#4a7bb0','primaryTextColor':'#16202b','lineColor':'#5b7ea6','edgeLabelBackground':'#e3ecf5','tertiaryColor':'#f6f9fc'}}}%%
 flowchart LR
-    I[New issue] --> T{Tag?}
-    T -- yes --> TB[The builder<br/>from the tag]
+    I[New issue] --> T{Tag or owner label?}
+    T -- yes --> TB[The builder<br/>from the tag/label]
     T -- no --> L[Label: kind and difficulty<br/>decide, Haiku, local chat<br/>or keywords]
     L --> K{Kind?}
-    K -- design --> C[Claude]
-    K -- sound --> A[Antigravity]
+    K -- design, sound --> A[Antigravity]
     K -- writing, not hard --> O[OpenCode]
-    K -- all other --> BAL[balance: the least<br/>busy builder that is<br/>up and has quota]
+    K -- all other --> BAL[balance: least busy up builder<br/>Antigravity -> OpenCode -> Codex]
     TB --> TR[Difficulty selects<br/>the model tier]
-    C --> TR
     A --> TR
     O --> TR
     BAL --> TR
@@ -101,7 +115,8 @@ The page has these parts:
 
 - **Inbox.** All items that wait for you: PRs with `needs-owner`, and issues in `fx:needs-owner` or `fx:blocked`.
   Each item shows the reason from the factory, and the images or sounds to examine.
-- **Lanes.** The job in each lane, its model, its time and the end of its log.
+- **Lanes.** The job in each lane, its model, its time and the end of its log. When `lane_concurrency` is
+  greater than 1, `github/ghstatus.py` also lists overflow slots (`Name #2`, etc.) from `st[f"{job}_extra"]`.
 - **Stages.** The number of issues in each `fx:*` stage, and the active issues.
 - **Open PRs** and **Recently closed**, with the review result.
 - **Models.** Which model does which job, and which builders are down.
@@ -114,7 +129,7 @@ The inbox buttons change GitHub:
 |---|---|
 | Approve | Writes `approved` on the issue. The factory merges the PR on the next pass. |
 | Reject the PR | Closes the PR. The issue goes back to `fx:plan` with your reason. |
-| Send the answer | Adds your answer to the issue body. The issue goes back to `fx:plan`. |
+| Send the answer | Adds your answer to the issue body, releases `owner:human` and title playtest holds, applies explicit builder/model hints (such as `owner:agy` + `[model=gemini-4-neon]`), and moves the issue back to `fx:plan`. |
 | Send change notes | On an owner gate: files a new issue with your notes. The gate comes back after that merge. |
 
 `github/ghstatus.py` collects the data. It reads the state file, the log, the systemd timer and GitHub (60 s cache).
@@ -124,12 +139,14 @@ Security: the server listens on `127.0.0.1` only. It accepts only the host names
 Each button sends a secret token that the server makes when it starts. Thus a different web page cannot use
 the buttons.
 
-## Learning from failed reviews (GitHub backend)
+## Learning from failed reviews (both backends)
 
 Set `lessons_file` in the project file (for example `docs/lessons.md`). Then the factory learns from its
-failed reviews:
+failed reviews on both GitHub (`github/supervise_gh.py`) and Linear (`mac/supervise.py`):
 
-1. **Record.** Each review verdict (pass or fail) goes into the state file. The factory keeps 4 weeks.
+1. **Record.** Each review verdict (pass or fail, with reviewer and builder) goes into the state file. The
+   factory keeps 4 weeks and shows 7-day reviewer/builder pass rates (`Health 7d` on `mac/status.py`, daily retro
+   summary).
 2. **Retro.** One time each day, `github/supervise_gh.py` starts the head model. It reads the failed reviews,
    the plan-review notes and the cards that moved to a stronger builder. It also gets the review fail rate for
    this week and last week.
@@ -225,7 +242,11 @@ flowchart TD
 
 GitHub label states: `fx:backlog` → `fx:plan` → `fx:plan-review` → `fx:ready` → `fx:building` → `fx:review` →
 `fx:merged`. Other states: `fx:needs-owner`, `fx:blocked` and `fx:paused`. The factory never merges an issue
-with `gate:owner` by itself.
+with `gate:owner` by itself. A clean 0-commit fix round with a fresh `BEGIN PR REPORT` / `END PR REPORT` refreshes
+the PR body and factory checks once per head SHA and re-queues review (`report_only_fix_ready`). Follow-up issues
+extract `--` test flags into `## Acceptance`. A merged `Refs` or `BLOCKED` PR moves its issue to `fx:needs-owner`
+(without `owner:human`) so `github/supervise_gh.py` evaluates it on the next 15-minute pass and clears resolved
+problem keys once fixed.
 
 ## 3. Nothing stays stuck
 
@@ -245,7 +266,8 @@ Other jobs:
 - `report.py` sends a daily mail.
 - `mac/cost.py` shows the Claude cost for each Linear issue.
 - `seed.py` makes labels and issues from a task board.
-- `pr_lint.py` checks the PR rules.
+- `pr_lint.py` checks the PR rules, including hidden scratch directories (`.bench*`, `.baseline*`, `.worktree*`,
+  `.tmp*`, `.godot*`, capped at 10 lines).
 - `stop_lint.py` is a Claude Code Stop hook: a Claude builder with a ready PR cannot finish while `pr_lint.py` has
   findings (3 times at most). Add it once, under `hooks.Stop` in `~/.claude/settings.json`:
   `{"hooks": [{"type": "command", "command": "python3 ~/.cyrus/factory/stop_lint.py", "timeout": 120}]}`.
