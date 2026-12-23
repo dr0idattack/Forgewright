@@ -1114,3 +1114,9 @@ the factory pending mark, so a draft PR sat with no fix round.
 runner from the description. Codex ran again, waited on the simulator lock and stopped with no PR.
 **Change:** `rescue_stuck` sets `to_claude(description)` when `rescue_agent` picks Claude for a non-Claude issue.
 **Undo:** remove the `rescue_desc` call in `rescue_stuck`.
+
+## 2026-12-23: review waits while a side-lane builder still runs
+**Why:** a side-lane builder opened its PR, then recorded and attached the animation video. The review started in
+between, failed on "no screen recording", and cost a fix round (PR #139; the same on PR #126).
+**Change:** `needs_review` gets `busy=builder_busy(...)`: a live Cyrus session or an active side-lane job on the key.
+**Undo:** pass `session_running(live, pr_key(pr))` again in the review loop.

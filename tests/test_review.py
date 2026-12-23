@@ -2224,6 +2224,15 @@ class SessionRunningTest(unittest.TestCase):
         self.assertTrue(session_running(live, "PLA-85"))
         self.assertFalse(session_running(live, "PLA-1"), "PLA-1 must not match PLA-101")
 
+    def test_side_lane_job_keeps_review_waiting(self):
+        """A side-lane builder opens its PR, then records and attaches a video: review waits for it to exit
+        (PR #139: reviewed 3 minutes after open, the video came 3 minutes later, a wasted fail round)."""
+        from review import builder_busy
+        st = {"agy": {"key": "PLA-1695", "pid": 1, "tree": "/x"}}
+        self.assertTrue(builder_busy(set(), st, "PLA-1695"))
+        self.assertFalse(builder_busy(set(), st, "PLA-1696"))
+        self.assertTrue(builder_busy({"PLA-7"}, {}, "PLA-7"))
+
     def test_tool_daemon_left_in_a_worktree_is_not_a_session(self):
         # Nov 22: an orphaned `adb` server started from the PLA-499 worktree kept PR #475 from review for hours.
         lsof = ("p96660\ncadb\nfcwd\nn/Users/me/.cyrus/worktrees/PLA-499\n"

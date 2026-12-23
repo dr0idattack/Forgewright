@@ -1108,6 +1108,12 @@ def session_running(live, key):
     return key in live
 
 
+def builder_busy(live, st, key):
+    """A Cyrus session or a side-lane job still builds the issue (PR #139: a side-lane builder attached its video
+    after the review had started)."""
+    return session_running(live, key) or key in active_lane_keys(st)
+
+
 LEASE_DIR = os.path.join(HOME, "leases")
 LEASE_TTL = leases.LEASE_TTL
 
@@ -5657,7 +5663,7 @@ def run_pass(st):
             set_status(pr["headRefOid"], "pending", PENDING_MARK)
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         if needs_review(pr, reviewed=reviewed_recently(pr_statuses[0] if pr_statuses else None, now),
-                        busy=session_running(live, pr_key(pr))):
+                        busy=builder_busy(live, st, pr_key(pr))):
             try:
                 review_or_start(pr, st)
             except Exception as e:  # keep going; report on the PR
