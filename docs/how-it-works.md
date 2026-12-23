@@ -4,22 +4,26 @@ This document tells how the factory works. [setup.md](setup.md) tells how to set
 [Forgewright-blueprint.pdf](Forgewright-blueprint.pdf) has the two documents in one file.
 [loops.html](loops.html) shows the factory as nested loops, from the owner loop down to the fix rounds inside each pass.
 
-Issues go in. Merged PRs come out. One codebase runs on two hosts:
+Issues go in. Merged PRs come out. One codebase supports two **backends** (`github` and `linear`) and
+multiple **host OSes** (`linux`, `mac`, or other Unix hosts) as independent choices:
 
-| | **Mac** (Linear backend) | **Linux computer** (GitHub backend) |
+| | **GitHub backend** (`backend = "github"`) | **Linear backend** (`backend = "linear"`) |
 |---|---|---|
-| Tracker | Linear issues | GitHub Issues. The `fx:*` labels show the state. |
-| Starts the builders | Cyrus, when an issue mentions `@factory` | The factory. Each "lane" runs one job at a time. |
-| Timer | launchd, every 2 minutes | `systemd --user`, every 2 minutes |
-| Live copy | `~/.cyrus/factory` | `~/.forgewright/factory` |
-| Status page | `mac/status.py` (a local web page) | `github/ghdash.py` (a local web page, port 3458) |
+| Tracker | GitHub Issues. The `fx:*` labels show the state. | Linear issues |
+| Starts the builders | The factory (`lanes.py`). Each lane runs one job (or up to `lane_concurrency` slots). | Cyrus, when an issue mentions `@factory` (plus side lanes) |
+| Typical live copy | `~/.forgewright/factory` | `~/.cyrus/factory` |
+| Status page | `github/ghdash.py` (local web page, port 3458) | `mac/status.py` (local web page) |
+| Supervisor | `github/supervise_gh.py` | `mac/supervise.py` |
 
-Two settings in `projects/<project>.toml` set the mode. `FACTORY_PROJECT` selects the file.
+Two independent settings in `projects/<project>.toml` select the backend and the host OS (`FACTORY_PROJECT`
+selects the file):
 
-- `backend`: `linear` (the default) or `github`. This sets the tracker and what starts the builders.
-- `host`: `mac` (the default) or `linux`. This sets only the host jobs: watchdog, Xcode cleanup and mail.
-
-The two settings are independent. Now we use Mac with Linear, and Linux with GitHub.
+- `backend`: `github` or `linear` (falls back to `linear` if omitted). Controls the issue tracker, how builders
+  are launched, the supervisor, and the status page. Any host OS (Linux, macOS, or other hosts with Python 3.11+,
+  `git`, and `gh`) can run the GitHub backend.
+- `host`: `linux`, `mac`, or future OSes (falls back to `mac` if omitted). Controls only OS-specific helpers
+  and scheduling: for example, `launchd`, Mail.app, and `xcodebuild`/`swift`/`xcrun` guards on macOS vs
+  `systemd --user` timers and the `adb` physical-device guard on Linux.
 
 ## Orchestration
 
@@ -44,9 +48,10 @@ Then it saves `state.json` and stops.
 - **One process for each project.** Each project has its own timer. Set `secondary = true` in all instances
   but one. This stops the shared jobs (cleanup, mail and archive) in those instances.
 - **A supervisor timer** runs every 15 minutes. It examines the passes from the outside (see section 3).
-- **The head model** writes plans, checks plans, decides stalled reviews and supervises. The default is Claude.
-  To use a different model or CLI, set `head` to `antigravity[:model]` (default `gemini-4-neon`), `codex[:model]`,
-  `opencode:<model>`, or `cmd:<command>` (split with `shlex`, supporting `{prompt}` and `{mode}`, see `head.py`).
+- **The head model** writes plans, checks plans, decides stalled reviews, and supervises. It is model-agnostic
+  and configurable via `head` in `projects/<project>.toml` (or `FACTORY_HEAD`): `claude`, `antigravity[:model]`
+  (default `gemini-4-neon`), `codex[:model]`, `opencode:<model>`, or `cmd:<command>` (split with `shlex`,
+  supporting `{prompt}` and `{mode}`, see `head.py`; falls back to `claude` if `head` is omitted).
   You can also override `tiers`, `vendor_caps`, `route_pool`, and `route_specialists` in `projects/<project>.toml`
   without editing Python.
 
@@ -134,8 +139,8 @@ The inbox buttons change GitHub:
 | Send the answer | Adds your answer to the issue body, releases `owner:human` and title playtest holds, applies explicit builder/model hints (such as `owner:agy` + `[model=gemini-4-neon]`), and moves the issue back to `fx:plan`. |
 | Send change notes | On an owner gate: files a new issue with your notes. The gate comes back after that merge. |
 
-`github/ghstatus.py` collects the data. It reads the state file, the log, the systemd timer and GitHub (60 s cache).
-`ghdash.py` only shows the data and sends the button actions.
+`github/ghstatus.py` collects the data. It reads the state file, the log, the host timer (when `systemd` is
+present) and GitHub (60 s cache). `ghdash.py` only shows the data and sends the button actions.
 
 Security: the server listens on `127.0.0.1` only. It accepts only the host names `127.0.0.1` and `localhost`.
 Each button sends a secret token that the server makes when it starts. Thus a different web page cannot use
@@ -149,9 +154,9 @@ failed reviews on both GitHub (`github/supervise_gh.py`) and Linear (`mac/superv
 1. **Record.** Each review verdict (pass or fail, with reviewer and builder) goes into the state file. The
    factory keeps 4 weeks and shows 7-day reviewer/builder pass rates (`Health 7d` on `mac/status.py`, daily retro
    summary).
-2. **Retro.** One time each day, `github/supervise_gh.py` starts the head model. It reads the failed reviews,
-   the plan-review notes and the cards that moved to a stronger builder. It also gets the review fail rate for
-   this week and last week.
+2. **Retro.** One time each day, the supervisor (`github/supervise_gh.py` or `mac/supervise.py`) starts the head
+   model. It reads the failed reviews, the plan-review notes and the cards that moved to a stronger builder. It
+   also gets the review fail rate for this week and last week.
 3. **Lessons.** A cause that comes back on 2 or more cards, or costs 3 or more review rounds, becomes a lesson.
    The retro writes it in the lessons file, in one of 4 sections: for card writers, planners, builders or
    reviewers. It removes lessons that did not come back in 30 days.
@@ -201,7 +206,7 @@ failed reviews on both GitHub (`github/supervise_gh.py`) and Linear (`mac/superv
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#eef3f8','primaryBorderColor':'#4a7bb0','primaryTextColor':'#16202b','lineColor':'#5b7ea6','edgeLabelBackground':'#e3ecf5','tertiaryColor':'#f6f9fc'}}}%%
 flowchart TD
-    T[Timer: launchd or systemd, every 2 min] --> L{Is the lock free?}
+    T[Timer: host scheduler, every 2 min<br/>systemd, launchd, or cron] --> L{Is the lock free?}
     L -- no --> X[Stop]
     L -- yes --> C[Clean up worktrees and held mail]
     C --> I[Read the open PRs and issues]
@@ -272,7 +277,8 @@ Other jobs:
   `.tmp*`, `.godot*`, capped at 10 lines).
 - `stop_lint.py` is a Claude Code Stop hook: a Claude builder with a ready PR cannot finish while `pr_lint.py` has
   findings (3 times at most). Add it once, under `hooks.Stop` in `~/.claude/settings.json`:
-  `{"hooks": [{"type": "command", "command": "python3 ~/.cyrus/factory/stop_lint.py", "timeout": 120}]}`.
+  `{"hooks": [{"type": "command", "command": "python3 ~/.forgewright/factory/stop_lint.py", "timeout": 120}]}`
+  (or `~/.cyrus/factory/stop_lint.py` for Cyrus installs).
 - `router_eval.py` checks the routing.
 - `bench/` compares models.
 
