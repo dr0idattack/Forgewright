@@ -60,6 +60,14 @@ class FindProblems(unittest.TestCase):
         p, _ = s.find_problems([iss(222, ["fx:plan", "owner:local"], 400)], {}, {"DR-222"}, 0, NOW)
         self.assertEqual(p, [])
 
+    def test_plan_card_waits_for_dependencies_and_counts_from_unblock(self):
+        dep = iss(5, ["fx:building", "owner:agy"], 10)
+        card = iss(6, ["fx:plan", "owner:local"], 400, body="Depends on: #5")
+        self.assertEqual(s.find_problems([card, dep], {}, set(), 0, NOW)[0], [])
+        self.assertEqual(s.find_problems([card], {}, set(), 0, NOW, closed={5: NOW - 120})[0], [])
+        p = s.find_problems([card], {}, set(), 0, NOW, closed={5: NOW - s.STAGE_STUCK})[0]
+        self.assertTrue(any("#6" in x and "fx:plan" in x for x in p))
+
     def test_needs_owner_goes_to_claude_first_then_the_owner(self):
         p, o = s.find_problems([iss(220, ["fx:needs-owner", "owner:local"], 10)], {}, set(), 0, NOW)
         self.assertTrue(p and not o)
