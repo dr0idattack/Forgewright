@@ -3873,6 +3873,16 @@ class SoundGuardTests(unittest.TestCase):
             self.assertEqual(sound_guard({"title": "t", "description": text}, ["App/Audio.swift"], v)["verdict"], "pass", text)
         self.assertEqual(sound_guard({"title": "t", "description": "No crash. Add a new hit sound."}, ["App/a.swift"], v)["verdict"], "fail")
 
+    def test_zero_new_audio_files_is_not_a_request(self):
+        # 2026-12-23: a mashup spec said "reusing existing bundled audio files; zero new or modified audio files"
+        # and still failed on "no audio file".
+        from review import sound_guard
+        v = {"verdict": "pass", "findings": []}
+        text = ("Add live **Side Mashup Audio** (reusing existing bundled audio files; zero new or modified audio files).\n"
+                "* No `.m4a` or `.wav` files are added, deleted, or modified.")
+        self.assertEqual(sound_guard({"title": "t", "description": text}, ["App/Audio.swift"], v)["verdict"], "pass")
+        self.assertEqual(sound_guard({"title": "t", "description": "Zero crashes. Add a new hit sound."}, ["App/a.swift"], v)["verdict"], "fail")
+
     def test_audio_path_is_not_a_sound_request(self):
         # Demo Game #220/#222: "add scripts/core/audio.gd" asked for code, the guard read it as "add audio".
         from review import sound_guard
