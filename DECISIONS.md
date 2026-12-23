@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-22: configurable `lane_concurrency` and `agy_auto_model` on GitHub lanes
+
+**Why:** To align linuxbox (GitHub) lane sizing and Antigravity model routing with the Mac (`silversurfer`: 2 Antigravity slots, 2 OpenCode slots, Neon for hard/plan/art, Helium for easy/medium execution) without changing Mac/Linear or unconfigured project defaults.
+**Change:** Added two opt-in `projects/<project>.toml` settings (`projectcfg.KNOWN`): `lane_concurrency` (dict of per-lane concurrent build slots on GitHub, stored with slot 0 in `st[J]` and overflow slots in `st[f"{J}_extra"]` to keep external readers backward-compatible; `ghstatus.lanes()` reports extra slots as `Name #2`, etc.; `promote_idle_lanes` promotes when active cards `< lane_concurrency(lane)`) and `agy_auto_model` (boolean; routes GitHub Antigravity cards through `label_for` + `agent_config("antigravity", ...)` for Neon vs Helium, still honoring `[model=gemini-...]` overrides and `agy_live_model` quota fallback).
+**Undo:** remove `lane_concurrency` and `agy_auto_model` from `projectcfg.py`, `projects/demogame.toml`, `github/ghstatus.py`, and `review.py`.
+
 ## 2026-12-22: extract `--` test flags in follow-up acceptance and refresh PR body on clean 0-commit fix rounds
 
 **Why:** On `dungeonring#941` (`PR #943`), the arbiter follow-up wrote `Run --picktest and --t book.` without backticks, so `followup_acceptance()` produced no `## Acceptance` block and the factory skipped both checks. When read-only review failed for missing factory logs, both Glimmer and Claude confirmed no code change was needed and printed fresh `BEGIN/END PR REPORT` blocks with 0 commits, which `run_side()` discarded and escalated.

@@ -52,6 +52,23 @@ class StatusExtras(unittest.TestCase):
         self.assertEqual(r["Plan review"], ("Claude", "opus"))
         self.assertIn("antigravity", r["PR review (cross-vendor)"][0])
 
+    def test_lanes_reports_extra_concurrent_slots(self):
+        st = {
+            "oc": None,
+            "cl": None,
+            "agy": {"pid": 111, "key": "DR-1", "model": "gemini-4-neon", "branch": "antigravity/dr-1", "tree": "/nonexistent", "log": "/nonexistent"},
+            "agy_extra": [
+                {"pid": 222, "key": "DR-2", "model": "gemini-helium", "branch": "antigravity/dr-2", "tree": "/nonexistent", "log": "/nonexistent"},
+            ],
+        }
+        with mock.patch.object(ghstatus, "alive", return_value=True):
+            rows = ghstatus.lanes(st, 1000.0)
+        agy_rows = [row for row in rows if row["lane"].startswith("Antigravity")]
+        self.assertEqual([(row["lane"], row["issue"], row["model"]) for row in agy_rows], [
+            ("Antigravity", "DR-1", "gemini-4-neon"),
+            ("Antigravity #2", "DR-2", "gemini-helium"),
+        ])
+
 
 class OwnerActions(unittest.TestCase):
     def fake_gh(self, calls, labels=("fx:needs-owner", "owner:local"), branch="opencode/dr-18", recent=()):
