@@ -34,6 +34,7 @@ import zoneinfo
 from localcfg import get
 import gate_logic
 import lanes
+import prompts
 import routing
 import head as headmod
 import leases
@@ -2526,16 +2527,13 @@ def run_reviewer(reviewer, cwd, text, builder=""):
     return r.stdout + "\n" + r.stderr[-2000:]
 
 
-BLOCKED_LINE = re.compile(r"^[\s*>-]*BLOCKED:[\s*]*(.+)", re.M)
+BLOCKED_LINE = prompts.BLOCKED_LINE
 
 
 def blocked_reason(pr_body, backend=None):
     """The builder's own `BLOCKED: <reason>` in the PR body, or "". A fix round cannot finish a card its builder
     said it could not finish, so a failed review goes straight to the arbiter (demogame PRs #308, #328, #333)."""
-    if (backend or BACKEND) != "github":
-        return ""
-    found = BLOCKED_LINE.findall(pr_body or "")
-    return found[-1].strip() if found else ""
+    return prompts.blocked_reason(pr_body, backend=backend or BACKEND)
 
 
 def arbiter_prompt(issue_key, description, pr_number, review_bodies, blocked=""):
@@ -3762,22 +3760,8 @@ GITHUB_BUILDER_RULE = (f"{TARGETED_TESTS} Every GitHub comment you post must sta
 
 
 def builder_prompt(key, text):
-    if BACKEND == "github":
-        return (f"[{LANE_MARK}] You work on GitHub issue {key} ({REPO}) in this git worktree. Follow AGENTS.md. "
-                "Stay in this folder: never cd out of it, and never read or change another repository or checkout.\n\n"
-                f"{text}{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:', key)}"
-                "\n\nCommit your work on this branch. Do not push and do not open a PR; the factory does that. "
-                f"{GITHUB_BUILDER_RULE} "
-                "Put your final summary and all requested evidence between standalone lines BEGIN PR REPORT and END PR REPORT. Keep BLOCKED inside if applicable.")
-    return (f"You work on Linear issue {key} in this git worktree. Follow AGENTS.md (red/green TDD; run "
-            f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}"
-            f"{lessons_text(('builder',), 'Lessons from earlier failed reviews in this project. Follow each one that fits:', key)}\n\n"
-            "Commit your work on this branch. Do not push and do not open a PR; the factory does that. "
-            f"{BUILDER_PR_RULE} "
-            "Put your final report between standalone lines BEGIN PR REPORT and END PR REPORT: what changed, what you "
-            "tested at which head SHA, what is not done, and the whole `## Acceptance checklist`. It becomes the whole PR "
-            "body, also after a fix round, so give all of it each time. Before you end, save it to .factory/REPORT.md, run "
-            "`python3 ~/.cyrus/factory/pr_lint.py --report .factory/REPORT.md` and fix every finding.")
+    lessons = lessons_text(("builder",), "Lessons from earlier failed reviews in this project. Follow each one that fits:", key)
+    return prompts.builder_prompt(BACKEND, key, text, REPO, LANE_MARK, lessons, GITHUB_BUILDER_RULE, BUILDER_PR_RULE)
 
 
 def save_state(st):
@@ -3835,23 +3819,12 @@ def body_fix_ready(pr, review_status):
 def report_only_fix_ready(pr, log_text, refreshed):
     """GitHub side-lane fix round with 0 commits: accept a fresh, unblocked BEGIN/END PR REPORT once per head SHA
     so evidence-only review failures refresh the PR body and factory checks instead of escalating (DR-941)."""
-    if BACKEND != "github" or not pr or pr.get("headRefOid") in refreshed:
-        return False
-    lines = clean_output(log_text or "").strip().splitlines()
-    if "BEGIN PR REPORT" not in lines:
-        return False
-    start = len(lines) - lines[::-1].index("BEGIN PR REPORT")
-    if "END PR REPORT" not in lines[start:]:
-        return False
-    report = "\n".join(lines[start:lines.index("END PR REPORT", start)]).strip()
-    return bool(report) and not re.search(r"^[\s*>-]*BLOCKED:", report, re.M)
+    return prompts.report_only_fix_ready(BACKEND, pr, log_text, refreshed, clean_fn=clean_output)
 
 
 def agy_fix_text(number, task, title, description, review):
     """The fix-round prompt. A rewritten history cannot be pushed (PR #593 sat 40 minutes after a `git reset --soft`)."""
-    return (f"Fix round for PR #{number}. {task} Add new commits on top of the branch. "
-            f"Do not reset, rebase, amend or squash: the factory pushes without force.\n\n"
-            f"Title: {title}\n\n{description or ''}\n\n{review}")
+    return prompts.agy_fix_text(number, task, title, description, review)
 
 
 def agy_round_due(pr, status, builder, fixed, fails=0, lane="antigravity", arbiter=False):
@@ -3992,12 +3965,7 @@ def push_branch(tree, branch, replace=False, lease=None):
 
 def leftover_message(key, title=""):
     """GitHub projects ask for '<card ID> (#<issue>): <summary>' (demogame AGENTS.md; demogame #130)."""
-    if BACKEND != "github" or not title.strip():
-        return f"{key}: Antigravity changes (committed by the factory)"
-    number = key.split("-")[-1]
-    m = re.match(r"^\s*([A-Z][A-Z0-9]*-[0-9]+[a-z]?):\s*(.+)$", title)
-    card, summary = (m.group(1), m.group(2)) if m else (key, title.strip())
-    return f"{card} (#{number}): {summary.strip()}"
+    return prompts.leftover_message(BACKEND, key, title)
 
 
 def commit_leftovers(tree, key, title=""):
@@ -5024,25 +4992,15 @@ def pr_checks(tree, key, desc):
     return "\n\n".join(x for x in (run_acceptance(tree, desc), evidence_images(tree, key), playtest_video(tree, key)) if x)
 
 
-AGY_NOISE = re.compile(r"^root agent idle;|\(`task-\d+`\)|Not pushed and no PR opened")
-
-
-AGY_WARNING = re.compile(r"^warning: Invalid .*?^Fix: replace [^\n]*\n?", re.S | re.M)  # its config warnings, on every run
-REPORT_MAX = 24000  # GitHub takes 65536 characters in a PR body
+AGY_NOISE = prompts.AGY_NOISE
+AGY_WARNING = prompts.AGY_WARNING
+REPORT_MAX = prompts.REPORT_MAX
 
 
 def whole_report(log):
     """The builder's report from a side lane's log (Linear). The last 2500 characters alone lost the head SHA and the
     checklist heading of long reports, and the pre-check then failed the PR for them (2026-12-21)."""
-    text = "\n".join(l for l in AGY_WARNING.sub("", log).split("\n") if not AGY_NOISE.search(l)).strip()
-    marked = re.findall(r"^BEGIN PR REPORT\s*$\n(.*?)^END PR REPORT\s*$", text, re.S | re.M)
-    if marked:
-        text = marked[-1].strip()
-    else:
-        text = re.sub(r"^(?:BEGIN|END) PR REPORT\s*$\n?", "", text, flags=re.M)
-        heading = re.search(r"^#{1,4} \S", text, re.M)  # talk about running jobs comes before the first heading
-        text = text[heading.start():] if heading else text
-    return text if len(text) <= REPORT_MAX else text[-REPORT_MAX:].split("\n", 1)[-1]
+    return prompts.whole_report(log, report_max=REPORT_MAX)
 
 
 def agy_pr_text(key, issue_title, commits, summary, model, checks=""):
