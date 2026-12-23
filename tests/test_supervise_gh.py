@@ -144,6 +144,26 @@ class FindProblems(unittest.TestCase):
             os.utime(log, (NOW - s.DEAD_GRACE - 1, NOW - s.DEAD_GRACE - 1))
             self.assertTrue(any("DR-9" in x for x in s.find_problems([], st, set(), 0, NOW)[0]))
 
+    def test_dead_lane_during_long_pass_waits_for_next_pass(self):
+        # Builder finished 29 min ago during a 55 min pass that ended 2 min ago: the next pass has not run yet.
+        with tempfile.TemporaryDirectory() as home:
+            log = os.path.join(home, "DR-9-oc.log")
+            open(log, "w").close()
+            os.utime(log, (NOW - 29 * 60, NOW - 29 * 60))
+            st = {
+                "oc": {"pid": 999999999, "key": "DR-9", "log": log},
+                "pass_started": NOW - 57 * 60,
+                "now": {"text": "between passes", "at": NOW - 120},
+            }
+            self.assertEqual(s.find_problems([], st, set(), 0, NOW)[0], [])
+            # If no next pass runs within DEAD_GRACE after the long pass ended, it alerts.
+            st["now"]["at"] = NOW - s.DEAD_GRACE - 1
+            self.assertTrue(any("DR-9" in x for x in s.find_problems([], st, set(), 0, NOW)[0]))
+            # If a newer pass started AFTER the builder ended and still left it dead, it alerts at once.
+            st["pass_started"] = NOW - 10 * 60
+            st["now"]["at"] = NOW - 60
+            self.assertTrue(any("DR-9" in x for x in s.find_problems([], st, set(), 0, NOW)[0]))
+
     def test_pass_running_reads_the_review_lock(self):
         import fcntl, subprocess, sys, tempfile
         with tempfile.TemporaryDirectory() as home:
