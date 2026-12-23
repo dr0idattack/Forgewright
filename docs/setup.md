@@ -96,7 +96,14 @@ lessons_file = "docs/lessons.md"           # recommended: turns on the learning 
 # replay_check = "uv run pytest -q {tests}" # and the command that grades them (see "Replay benchmark" below)
 # replay_show_tests = true                  # give the builder those tests too (default: hidden)
 # replay_hide = ["~/dev/app"]               # more folders a replay builder must not see
-# head = "codex"                           # optional: a different head model (head.py)
+# head = "antigravity"                     # optional: a different head model: "antigravity[:model]", "codex[:model]", or "opencode:<model>" (head.py)
+# agy_auto_model = true                    # optional: route GitHub Antigravity cards by difficulty (Neon hard/plan/art, Helium easy/med exec)
+# auto_route = true                        # optional: route untagged GitHub fx:plan issues with the shared classifier + balancer
+# lane_concurrency = { antigravity = 2, opencode = 2, claude = 1 }  # optional: concurrent build slots per GitHub lane
+# promote_idle_lanes = true                # optional: promote unblocked next-milestone cards for idle GitHub lanes
+# borrow_from_claude = 10                  # optional: daily cap for idle Antigravity borrowing queued owner:claude cards
+# prebuild_plan = true                     # optional: write a step plan before medium/hard Linear builds
+# post_gate_testflight = ""                # optional: command to upload TestFlight after a green main gate (4 h cooldown)
 ```
 
 An env var `FACTORY_<KEY>` can also set each setting. The env var overrides the file.
