@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-23: flag hidden scratch directories in `pr_lint.py` and cap scratch spam
+
+**Why:** Builders comparing branches occasionally commit hidden scratch directories (`.bench_main/`, `.baseline/`, `.worktree/`, `.tmp/`, `.godot/`). `pr_lint.py` missed non-`.log` files in those directories (spending a full LLM review round) and emitted hundreds of duplicate blocker lines when a scratch directory held hundreds of `.log` files.
+**Change:** Extended `SCRATCH` in `pr_lint.py` to match `\.(?:bench|baseline|worktree|tmp|godot)[^/]*/` (leaving `.github/`, `.vscode/`, etc. untouched) and capped per-file scratch findings at `MAX_SCRATCH_FINDINGS = 10` with a single summary line for any remainder.
+**Undo:** revert the `SCRATCH` regex and `MAX_SCRATCH_FINDINGS` cap in `pr_lint.py`.
+
 ## 2026-12-22: shared `prompts.py` and backend capability helpers (Stage 3)
 
 **Why:** Builder/fix prompts, PR report extraction, leftover commit messages, and `BLOCKED:` parsing duplicated backend branching inside `review.py`.
