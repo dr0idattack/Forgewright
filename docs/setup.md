@@ -106,6 +106,7 @@ lessons_file = "docs/lessons.md"           # recommended: turns on the learning 
 # route_specialists = { design = "claude", sound = "codex" }  # optional: override specialist kind -> vendor routing
 # agy_auto_model = true                    # optional: route GitHub Antigravity cards by difficulty (Neon hard/plan/art, Helium easy/med exec)
 # auto_route = true                        # optional: route untagged GitHub fx:plan issues with the shared classifier + balancer
+# classifier = ""                          # optional: comma-separated classifier chain: decide, gemini-api[:model], agy[:model], haiku, local, keywords (empty = decide,haiku,local,keywords; gemini-api reads GEMINI_API_KEY from env/factory.local.env)
 # lane_concurrency = { antigravity = 2, opencode = 2, claude = 1 }  # optional: concurrent build slots per GitHub lane
 # promote_idle_lanes = true                # optional: promote unblocked next-milestone cards for idle GitHub lanes
 # borrow_from_claude = 10                  # optional: daily cap for idle Antigravity borrowing queued owner:claude cards

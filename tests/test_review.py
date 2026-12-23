@@ -4097,6 +4097,154 @@ class RouterTests(unittest.TestCase):
              mock.patch.object(review, "ask_haiku", return_value=haiku):
             self.assertEqual(review.classify_issue("t", "d")["source"], "haiku")
 
+    def test_classifier_default_chain_unchanged(self):
+        from unittest import mock
+        import projectcfg, review
+        self.assertIn("classifier", projectcfg.KNOWN)
+        self.assertEqual(review.CLASSIFIER, "")
+        self.assertEqual(review.parse_classifier_chain(""), [("decide", None), ("haiku", None), ("local", None), ("keywords", None)])
+        self.assertEqual(review.parse_classifier_chain("gemini-api:gemini-2.5-flash-lite, agy:gemini-helium, keywords"),
+                         [("gemini-api", "gemini-2.5-flash-lite"), ("agy", "gemini-helium"), ("keywords", None)])
+        haiku = '{"kind":"writing","difficulty":"easy","reason":"h"}'
+        with mock.patch.object(review, "CLASSIFIER", ""), \
+             mock.patch.object(review, "ask_decide", side_effect=OSError("down")), \
+             mock.patch.object(review, "ask_haiku", return_value=haiku) as h, \
+             mock.patch.object(review, "ask_gemini_api") as g, \
+             mock.patch.object(review, "ask_agy") as a:
+            r = review.classify_issue("t", "d")
+            self.assertEqual((r["source"], r["kind"]), ("haiku", "writing"))
+            h.assert_called_once()
+            g.assert_not_called()
+            a.assert_not_called()
+
+    def test_classifier_gemini_api_structured_json_and_missing_key_fallback(self):
+        import io, json
+        from unittest import mock
+        import review
+        captured = {}
+
+        def fake_urlopen(req, timeout=30):
+            captured["url"] = req.full_url
+            captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+            captured["body"] = json.loads(req.data.decode())
+            payload = {"candidates": [{"content": {"parts": [{"text": '{"kind":"art","difficulty":"hard","reason":"rig"}'}]}}]}
+            return io.BytesIO(json.dumps(payload).encode())
+
+        secret = "test-secret-gemini-key-xyz"
+        with mock.patch.object(review, "CLASSIFIER", "gemini-api:gemini-2.5-flash-lite,agy:gemini-helium,keywords"), \
+             mock.patch.object(review, "get", return_value=secret), \
+             mock.patch.object(review.urllib.request, "urlopen", side_effect=fake_urlopen), \
+             mock.patch.object(review, "ask_agy") as a:
+            r = review.classify_issue("Hero sprite", "Draw hero")
+            self.assertEqual((r["source"], r["kind"], r["difficulty"], r["reason"]), ("gemini-api", "art", "hard", "rig"))
+            a.assert_not_called()
+            self.assertIn("generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent", captured["url"])
+            self.assertNotIn(secret, captured["url"])
+            self.assertEqual(captured["headers"].get("x-goog-api-key"), secret)
+            gen_cfg = captured["body"]["generationConfig"]
+            self.assertEqual(gen_cfg["responseMimeType"], "application/json")
+            self.assertEqual(gen_cfg["responseSchema"]["required"], ["kind", "difficulty", "reason"])
+
+        # Missing GEMINI_API_KEY falls through to next tier and never prints any key
+        stderr = io.StringIO()
+        with mock.patch.object(review, "CLASSIFIER", "gemini-api,keywords"), \
+             mock.patch.object(review, "get", return_value=""), \
+             mock.patch("sys.stderr", stderr):
+            r = review.classify_issue("the oil up sound is gone", "")
+            self.assertEqual((r["source"], r["kind"]), ("keywords", "sound"))
+            self.assertIn("gemini-api failed", stderr.getvalue())
+
+        # Error text containing the key is never logged for gemini-api (type + HTTP status only)
+        stderr = io.StringIO()
+        with mock.patch.object(review, "CLASSIFIER", "gemini-api,keywords"), \
+             mock.patch.object(review, "get", return_value=secret), \
+             mock.patch.object(review, "ask_gemini_api", side_effect=OSError(f"boom {secret}")), \
+             mock.patch("sys.stderr", stderr):
+            r = review.classify_issue("the oil up sound is gone", "")
+            self.assertEqual(r["source"], "keywords")
+            self.assertNotIn(secret, stderr.getvalue())
+            self.assertNotIn("boom", stderr.getvalue())
+            self.assertIn("OSError", stderr.getvalue())
+
+        # Real ask_gemini_api with embedded CR/LF in GEMINI_API_KEY rejects before urlopen and never leaks key
+        import urllib.error
+        for bad_key in (f"part1\r{secret}", f"part1\n{secret}"):
+            stderr = io.StringIO()
+            with mock.patch.object(review, "CLASSIFIER", "gemini-api,keywords"), \
+                 mock.patch.object(review, "get", return_value=bad_key), \
+                 mock.patch("sys.stderr", stderr):
+                r = review.classify_issue("the oil up sound is gone", "")
+                self.assertEqual(r["source"], "keywords")
+                self.assertNotIn(secret, stderr.getvalue())
+                self.assertNotIn("part1", stderr.getvalue())
+                self.assertIn("gemini-api failed", stderr.getvalue())
+
+        # Trailing whitespace on a valid key is stripped before calling urlopen
+        captured.clear()
+        with mock.patch.object(review, "CLASSIFIER", "gemini-api,keywords"), \
+             mock.patch.object(review, "get", return_value=f"{secret}\r\n"), \
+             mock.patch.object(review.urllib.request, "urlopen", side_effect=fake_urlopen):
+            r = review.classify_issue("Hero sprite", "Draw hero")
+            self.assertEqual(r["source"], "gemini-api")
+            self.assertEqual(captured["headers"].get("x-goog-api-key"), secret)
+
+        # HTTPError logs status code only
+        stderr = io.StringIO()
+        http_err = urllib.error.HTTPError("https://example.invalid", 403, f"bad {secret}", {}, io.BytesIO(b""))
+        with mock.patch.object(review, "CLASSIFIER", "gemini-api,keywords"), \
+             mock.patch.object(review, "get", return_value=secret), \
+             mock.patch.object(review, "ask_gemini_api", side_effect=http_err), \
+             mock.patch("sys.stderr", stderr):
+            r = review.classify_issue("the oil up sound is gone", "")
+            self.assertEqual(r["source"], "keywords")
+            self.assertNotIn(secret, stderr.getvalue())
+            self.assertIn("HTTPError 403", stderr.getvalue())
+
+    def test_classifier_agy_model(self):
+        import subprocess
+        from unittest import mock
+        import review
+        ans = '{"kind":"code","difficulty":"medium","reason":"bug fix"}'
+        proc = subprocess.CompletedProcess(args=[], returncode=0, stdout=ans, stderr="")
+        with mock.patch.object(review, "CLASSIFIER", "agy:gemini-helium,decide"), \
+             mock.patch.object(review, "sh", return_value=proc) as mock_sh, \
+             mock.patch.object(review, "ask_decide") as d, \
+             mock.patch.object(review, "ask_haiku") as h:
+            r = review.classify_issue("Fix pause", "Menu bug")
+            self.assertEqual((r["source"], r["kind"], r["difficulty"]), ("agy", "code", "medium"))
+            d.assert_not_called()
+            h.assert_not_called()
+            args = mock_sh.call_args[0]
+            self.assertEqual(args[:6], ("agy", "--model", "gemini-helium", "--output-format", "text", "-p"))
+            self.assertIn("Fix pause", args[6])
+
+        # Default agy model when omitted, and fallback to decide when agy fails
+        fail_proc = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="err")
+        sure = {"decisions": {"kind": "sound", "difficulty": "easy"}, "confidence": {"kind": 0.95, "difficulty": 0.9}}
+        with mock.patch.object(review, "CLASSIFIER", "agy,decide"), \
+             mock.patch.object(review, "sh", return_value=fail_proc) as mock_sh, \
+             mock.patch.object(review, "ask_decide", return_value=sure):
+            r = review.classify_issue("sfx", "missing")
+            self.assertEqual((r["source"], r["kind"]), ("decide", "sound"))
+            self.assertEqual(mock_sh.call_args[0][:3], ("agy", "--model", "gemini-helium"))
+
+        # Even without trailing keywords, failing all configured tiers falls back to keywords
+        with mock.patch.object(review, "CLASSIFIER", "agy:gemini-helium"), \
+             mock.patch.object(review, "sh", return_value=fail_proc):
+            r = review.classify_issue("the oil up sound is gone", "")
+            self.assertEqual((r["source"], r["kind"]), ("keywords", "sound"))
+
+    def test_classifier_unknown_entry_falls_through(self):
+        import io
+        from unittest import mock
+        import review
+        stderr = io.StringIO()
+        with mock.patch.object(review, "CLASSIFIER", "bogus,keywords"), \
+             mock.patch("sys.stderr", stderr):
+            r = review.classify_issue("the oil up sound is gone", "")
+            self.assertEqual((r["source"], r["kind"]), ("keywords", "sound"))
+            self.assertIn("unknown classifier: bogus", stderr.getvalue())
+
     def test_label_is_cached_until_text_changes(self):
         from unittest import mock
         import review

@@ -30,6 +30,7 @@ escalate_to = "antigravity"
 # lane_concurrency = { antigravity = 2, opencode = 2, claude = 1 }  # optional concurrent build slots per GitHub lane (default 1)
 # agy_auto_model = true     # route GitHub Antigravity cards by difficulty: Neon for hard/plan/art, Helium for easy/medium exec
 # auto_route = true         # route untagged fx:plan issues with the shared classifier + balancer instead of defaulting to owner:local
+# classifier = "gemini-api:gemini-2.5-flash-lite,agy:gemini-helium,keywords"  # optional fallback chain (default: decide,haiku,local,keywords); GEMINI_API_KEY goes in factory.local.env
 # Host (plan step 4)
 reviewers = ["claude", "antigravity"]   # cross-vendor: Antigravity reviews Claude builds, the least-used reviewer takes the rest
 gate_command = ""                      # no main gate until the Godot project exists (M0-03); then the Godot checks

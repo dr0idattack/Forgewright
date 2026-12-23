@@ -63,13 +63,11 @@ builder and model tier. Thus a wrong label sends only one issue to the wrong bui
 test.
 
 **Step 1: Label the issue (a model).** The label has a kind (art, sound, writing, design or code) and a difficulty
-(easy, medium or hard). `classify_issue` uses the first answer from this list:
-
-1. The `/decide` endpoint of the local model. The factory uses the answer only if the model is 80% sure or more
-   of the kind (`DECIDE_SURE`).
-2. Haiku, through the `claude` CLI.
-3. The local model in chat mode.
-4. Keywords. This step uses no model, so the label step always gives an answer.
+(easy, medium or hard). `classify_issue` follows the project's `classifier` chain (default `""` ->
+`decide,haiku,local,keywords`). Supported entries are `decide` (the local `/decide` endpoint, used when kind
+confidence is at least `DECIDE_SURE`, 80%), `gemini-api[:model]` (default `gemini-2.5-flash-lite`, structured JSON
+via `GEMINI_API_KEY`), `agy[:model]` (default `gemini-helium`), `haiku` (through the `claude` CLI), `local` (chat
+mode), and `keywords` (always-available deterministic fallback).
 
 The factory keeps each label. It labels the issue again only when the title or the description changes.
 

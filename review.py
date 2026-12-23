@@ -52,6 +52,7 @@ _SUFFIX = "" if PROJECT == localcfg.PRIMARY else "-" + PROJECT.lower()
 BACKEND = projectcfg.get("backend", "linear", local=False)  # "linear" (Cyrus) or "github" (docs/archive/backends-plan.md)
 HOST = projectcfg.get("host", "mac", local=False)  # "mac" or "linux"
 HEAD = projectcfg.get("head", "claude", local=False)  # planner, plan checker, arbiter: claude, codex[:m], opencode:<m> (head.py)
+CLASSIFIER = projectcfg.get("classifier", "", local=False)  # empty = decide,haiku,local,keywords
 HOME = projectcfg.path("home", "~/.cyrus/factory")  # lock, state and review worktrees
 REPO = projectcfg.get("repo", "owner/repo")
 KEY_PREFIX = projectcfg.get("key_prefix", "PLA" if BACKEND != "github" else PROJECT.upper()[:3], local=False)
@@ -405,16 +406,97 @@ def decide_label(title, description):
     return {"kind": dec["kind"], "difficulty": dec["difficulty"], "reason": f"confidence {conf['kind']:.2f}", "source": "decide"}
 
 
-def classify_issue(title, description):
-    """{kind, difficulty, reason, source}: linuxbox decide when sure, then Haiku, then linuxbox chat, then keywords."""
-    label = decide_label(title, description)
-    if label:
-        return label
-    for source, ask in (("haiku", ask_haiku), (localcfg.BOX, ask_linuxbox)):
+DEFAULT_CLASSIFIER = "decide,haiku,local,keywords"
+GEMINI_API_MODEL = "gemini-2.5-flash-lite"
+AGY_CLASSIFIER_MODEL = "gemini-helium"
+
+
+def ask_gemini_api(title, description, model=GEMINI_API_MODEL):
+    """Classify via Gemini REST API structured JSON (x-goog-api-key header, never logged)."""
+    api_key = get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY not set")
+    if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in api_key):
+        raise RuntimeError("GEMINI_API_KEY contains invalid characters")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model, safe='')}:generateContent"
+    schema = {
+        "type": "OBJECT",
+        "properties": {
+            "kind": {"type": "STRING", "enum": list(KINDS)},
+            "difficulty": {"type": "STRING", "enum": list(DIFFICULTIES)},
+            "reason": {"type": "STRING"},
+        },
+        "required": ["kind", "difficulty", "reason"],
+    }
+    body = json.dumps({
+        "contents": [{"parts": [{"text": router_prompt(title, description)}]}],
+        "generationConfig": {
+            "temperature": 0,
+            "responseMimeType": "application/json",
+            "responseSchema": schema,
+        },
+    }).encode()
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "x-goog-api-key": api_key})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = json.load(r)
+    return data["candidates"][0]["content"]["parts"][0]["text"]
+
+
+def ask_agy(title, description, model=AGY_CLASSIFIER_MODEL):
+    """Classify via the Antigravity CLI with no repo cwd."""
+    r = sh("agy", "--model", model, "--output-format", "text", "-p", router_prompt(title, description),
+           cwd=tempfile.gettempdir(), timeout=45)
+    if r.returncode != 0:
+        raise OSError(r.stderr[-200:])
+    return r.stdout
+
+
+def parse_classifier_chain(spec):
+    """Parse a comma-separated classifier spec into [(name, model_or_none), ...]."""
+    raw = (spec or "").strip() or DEFAULT_CLASSIFIER
+    chain = []
+    for item in raw.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        name, sep, model = item.partition(":")
+        name = name.strip().lower()
+        model = model.strip() if sep else None
+        if name:
+            chain.append((name, model or None))
+    return chain or parse_classifier_chain(DEFAULT_CLASSIFIER)
+
+
+def classify_issue(title, description, classifier=None):
+    """{kind, difficulty, reason, source}: follow configured classifier chain (default: decide, haiku, local, keywords)."""
+    spec = CLASSIFIER if classifier is None else classifier
+    for name, model in parse_classifier_chain(spec):
+        if name == "keywords":
+            return keyword_label(title, description)
+        if name == "decide":
+            label = decide_label(title, description)
+            if label:
+                return label
+            continue
+        if name == "haiku":
+            source, fn = "haiku", lambda: ask_haiku(title, description)
+        elif name == "local":
+            source, fn = localcfg.BOX, lambda: ask_linuxbox(title, description)
+        elif name == "gemini-api":
+            source, fn = "gemini-api", lambda m=model or GEMINI_API_MODEL: ask_gemini_api(title, description, model=m)
+        elif name == "agy":
+            source, fn = "agy", lambda m=model or AGY_CLASSIFIER_MODEL: ask_agy(title, description, model=m)
+        else:
+            print(f"router: unknown classifier: {name}", file=sys.stderr)
+            continue
         try:
-            label = parse_label(ask(title, description))
-        except Exception as e:  # CLI missing, timeout, network down: next tier
-            print(f"router: {source} failed: {str(e)[:100]}", file=sys.stderr)
+            label = parse_label(fn())
+        except Exception as e:  # CLI missing, missing key, timeout, network down: next tier
+            if source == "gemini-api":
+                detail = f"HTTPError {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+            else:
+                detail = str(e)[:100]
+            print(f"router: {source} failed: {detail}", file=sys.stderr)
             continue
         if label:
             return {**label, "source": source}

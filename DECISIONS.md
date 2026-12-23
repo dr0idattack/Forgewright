@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-23: configurable `classifier` chain (FW-157)
+**Why:** Projects using Antigravity or Gemini API should be able to classify issues without burning Claude Haiku quota.
+**Change:** Added `classifier` to `projectcfg.KNOWN` (default `""`, preserving `decide,haiku,local,keywords`). Accepts a single entry or comma-separated chain of `decide`, `gemini-api[:model]` (default `gemini-2.5-flash-lite`, structured JSON, key stripped/validated and errors logged as type + HTTP status only), `agy[:model]` (default `gemini-helium`), `haiku`, `local`, and `keywords`.
+**Undo:** remove `classifier` from `projectcfg.KNOWN` and restore the fixed loop in `review.classify_issue`.
+
 ## 2026-12-23: `agy_auto_model` picks the model for borrowed Claude cards (FW-154)
 **Why:** `borrow_from_claude` pinned `gemini-4-neon` on every borrowed card, spending Neon quota on easy/medium work
 Helium handles.
