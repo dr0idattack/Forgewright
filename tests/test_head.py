@@ -29,6 +29,18 @@ class Command(unittest.TestCase):
                          (["/agy", "--dangerously-skip-permissions", "--model", "gemini-helium",
                            "--effort", "medium", "--output-format", "text", "-p", "P"], None))
 
+    def test_custom_cmd_head_supports_stdin_and_prompt_placeholder(self):
+        self.assertEqual(head.command("cmd:mycli --model xyz", "P", "opus", CL),
+                         (["mycli", "--model", "xyz"], "P"))
+        self.assertEqual(head.command("cmd:mycli run -p {prompt}", "P", "opus", CL),
+                         (["mycli", "run", "-p", "P"], None))
+        self.assertEqual(head.command("cmd:mycli --mode {mode}", "P", "opus", CL, write=True),
+                         (["mycli", "--mode", "write"], "P"))
+        self.assertEqual(head.command("cmd:mycli --mode {mode}", "P", "opus", CL, write=False),
+                         (["mycli", "--mode", "read"], "P"))
+        with self.assertRaises(ValueError):
+            head.command("cmd:   ", "P", "opus", CL)
+
     def test_unknown_head_fails_loud(self):
         with self.assertRaises(ValueError):
             head.command("gemini", "P", "opus", CL)

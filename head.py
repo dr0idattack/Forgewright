@@ -1,8 +1,11 @@
 """The head model: planner, plan checker, arbiter and supervisor (docs/how-it-works.md).
 
-`head` setting: "claude" (default), "codex[:model]", "opencode:<model>" or "antigravity[:model]".
+`head` setting: "claude" (default), "codex[:model]", "opencode:<model>", "antigravity[:model]",
+or "cmd:<command>" (split with shlex; supports optional {prompt} and {mode} placeholders, passing
+the prompt on stdin when {prompt} is omitted).
 OpenCode has no read-only switch; the head's read-only jobs run in throwaway worktrees.
 """
+import shlex
 
 
 def command(spec, prompt, claude_model, claude_flags, write=False, claude="claude", opencode="opencode", agy="agy"):
@@ -18,4 +21,12 @@ def command(spec, prompt, claude_model, claude_flags, write=False, claude="claud
     if kind == "antigravity":
         return [agy, "--dangerously-skip-permissions", "--model", model or "gemini-4-neon",
                 "--effort", "medium", "--output-format", "text", "-p", prompt], None
-    raise ValueError(f"unknown head {spec!r}: use claude, codex[:model], opencode:<model> or antigravity[:model]")
+    if kind == "cmd":
+        tokens = shlex.split(model)
+        if not tokens:
+            raise ValueError(f"unknown head {spec!r}: empty cmd template")
+        mode = "write" if write else "read"
+        uses_prompt = any("{prompt}" in t for t in tokens)
+        argv = [t.replace("{prompt}", prompt).replace("{mode}", mode) for t in tokens]
+        return argv, (None if uses_prompt else prompt)
+    raise ValueError(f"unknown head {spec!r}: use claude, codex[:model], opencode:<model>, antigravity[:model] or cmd:<command>")

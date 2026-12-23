@@ -57,7 +57,7 @@ borrow_min_backlog borrow_per_day bot_id claude_bin claude_model dashboard_url d
 head home host key_prefix lane_concurrency lane_timeout lessons_file lessons_holdout local_attempts max_active opencode_backup_model
 opencode_bin opencode_model owner_id owner_login owner_name plan_review_model playtest_record post_gate_testflight
 prebuild_plan promote_idle_lanes replay_check replay_hide replay_show_tests replay_tests repo
-review_notes reviewers secondary source targeted_tests app_test_script
+review_notes reviewers route_pool route_specialists secondary source targeted_tests tiers vendor_caps app_test_script
 """.split())
 
 

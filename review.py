@@ -141,6 +141,9 @@ TIERS = {
         "free": "opencode-go/kimi-k3.1-pro",  # the fallback while Ember is down (name kept: fallback_model reads it)
     },
 }
+TIERS = routing.merge_tiers(TIERS, projectcfg.get("tiers", {}, local=False))
+ROUTE_POOL = tuple(projectcfg.get("route_pool", (), local=False) or ()) or None
+ROUTE_SPECIALISTS = dict(projectcfg.get("route_specialists", {}, local=False) or {}) or None
 CODEX_MODEL = TIERS["codex"]["exec"]
 AGY_MODEL = TIERS["antigravity"]["exec"][0]
 GROK_MODEL = TIERS["grok"]["exec"][0]
@@ -450,13 +453,15 @@ TAG_RE = routing.TAG_RE
 
 
 def route_agent(title, description, label=None):
-    return routing.route_agent(title, description, label=label, builder_fn=builder_for, keyword_fn=keyword_label)
+    return routing.route_agent(title, description, label=label, builder_fn=builder_for,
+                               keyword_fn=keyword_label, specialists=ROUTE_SPECIALISTS)
 
 
 def balance(agent, art, codex_ok, loads, opencode_ok=True, agy_ok=True, grok_ok=False, pool=None):
     """Spread general work over the least busy builder. Specialists keep their builder. Art never goes to
     opencode. Ties prefer antigravity (owner 2026-12-22: expanded Neon capacity), then opencode, then codex."""
-    return routing.balance(agent, art, codex_ok, loads, opencode_ok=opencode_ok, agy_ok=agy_ok, grok_ok=grok_ok, pool=pool)
+    return routing.balance(agent, art, codex_ok, loads, opencode_ok=opencode_ok, agy_ok=agy_ok,
+                           grok_ok=grok_ok, pool=ROUTE_POOL if pool is None else pool)
 
 
 def agent_loads(issues):
@@ -3436,6 +3441,11 @@ def dispatch_order(i):
 
 # Owner 2026-12-22: favor expanded Antigravity Neon capacity (2 parallel when load allows) and trim Claude cap.
 VENDOR_CAPS = {"claude": 2, "codex": 1, "antigravity": 2, "opencode": 2}
+for _k, _v in (projectcfg.get("vendor_caps", {}, local=False) or {}).items():
+    try:
+        VENDOR_CAPS[str(_k)] = max(1, int(_v))
+    except (TypeError, ValueError):
+        pass
 AGY_CONCURRENCY_LOAD = 25
 
 

@@ -72,6 +72,39 @@ class SharedRoutingModuleTests(unittest.TestCase):
         self.assertEqual(hard["model"], "gemini-4-neon")
         self.assertEqual(plan_med["model"], "gemini-4-neon")
 
+    def test_merge_tiers_and_configurable_specialists_and_pool(self):
+        base = {
+            "claude": {"plan": "opus", "exec": "sonnet", "easy": "haiku"},
+            "antigravity": {"plan": ("gemini-4-neon", "medium"), "exec": ("gemini-helium", "medium")},
+        }
+        merged = routing.merge_tiers(base, {
+            "claude": {"exec": "claude-custom"},
+            "antigravity": {"exec": ["gemini-next", "high"]},
+            "xyz": {"exec": "xyz-1"},
+        })
+        self.assertEqual(merged["claude"]["exec"], "claude-custom")
+        self.assertEqual(merged["claude"]["plan"], "opus")
+        self.assertEqual(merged["antigravity"]["exec"], ("gemini-next", "high"))
+        self.assertEqual(merged["xyz"]["exec"], "xyz-1")
+        # Original base untouched
+        self.assertEqual(base["claude"]["exec"], "sonnet")
+
+        # Configurable specialists override hardcoded design/sound/writing routing
+        specs = {"design": "codex", "sound": "claude"}
+        self.assertEqual(
+            routing.route_agent("Design level flow", "Open question", {"kind": "design", "difficulty": "medium"}, specialists=specs),
+            "codex",
+        )
+        self.assertEqual(
+            routing.route_agent("Add chime", "Audio cue", {"kind": "sound", "difficulty": "easy"}, specialists=specs),
+            "claude",
+        )
+        # Configurable tie-break pool
+        self.assertEqual(
+            routing.balance("codex", False, True, {"codex": 0, "antigravity": 0}, pool=("codex", "antigravity")),
+            "codex",
+        )
+
 
 class PlanGithubAutoRouteTests(unittest.TestCase):
     def test_plan_github_auto_route_picks_shared_lane_when_enabled(self):

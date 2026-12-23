@@ -12,6 +12,19 @@ DIFFICULTY_TIER = {"easy": "easy", "medium": "exec", "hard": "plan"}
 NEVER_MODELS = re.compile(r"astra|sol\b|argon", re.I)  # owner: never Astra or Sol; never Argon (2026-11-27)
 TAG_RE = re.compile(r"(?:agent|builder)=[a-z]+")
 DEFAULT_POOL = ("antigravity", "opencode", "codex", "grok")
+DEFAULT_SPECIALISTS = {"design": "antigravity", "sound": "antigravity"}
+
+
+def merge_tiers(base, overrides):
+    """Deep-merge projectcfg `tiers` overrides over default TIERS (lists become (model, effort) tuples)."""
+    merged = {v: dict(t) for v, t in (base or {}).items()}
+    for vendor, tbl in (overrides or {}).items():
+        if not isinstance(tbl, dict):
+            continue
+        dst = merged.setdefault(vendor, {})
+        for tier, val in tbl.items():
+            dst[tier] = tuple(val) if isinstance(val, list) else val
+    return merged
 
 PLANNING_WORDS = re.compile(
     r"\b(architect(ure)?|design|plan|planning|spec(ification)?|rfc|proposal|audit|"
@@ -106,7 +119,7 @@ def no_opencode(label):
     return bool(label) and (label["kind"] == "art" or label["difficulty"] == "hard")
 
 
-def route_agent(title, description, label=None, builder_fn=None, keyword_fn=None):
+def route_agent(title, description, label=None, builder_fn=None, keyword_fn=None, specialists=None):
     """Pick the specialist agent for an issue, or 'codex' for general work to be load-balanced."""
     desc = (description or "").replace("\\", "")
     if TAG_RE.search(desc):
@@ -115,8 +128,11 @@ def route_agent(title, description, label=None, builder_fn=None, keyword_fn=None
         return "claude"  # PLA-1052: a Claude model tag is Claude work; balance() must not move it to another vendor
     label = label or (keyword_fn(title, description) if keyword_fn else {"kind": "code", "difficulty": "medium"})
     kind = label["kind"]
-    if kind in ("design", "sound"):
-        return "antigravity"
+    specs = dict(DEFAULT_SPECIALISTS)
+    if specialists:
+        specs.update(specialists)
+    if kind in specs and not (kind == "writing" and label["difficulty"] == "hard" and "writing" not in (specialists or {})):
+        return specs[kind]
     if kind == "writing" and label["difficulty"] != "hard":
         return "opencode"
     return "codex"
