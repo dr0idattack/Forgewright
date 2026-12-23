@@ -4920,7 +4920,8 @@ def run_acceptance(tree, desc, runner=None):
             runner(ACCEPTANCE_SETUP)
         except Exception as e:  # a failed setup shows up in the checks themselves
             parts += [f"Setup `{ACCEPTANCE_SETUP}` failed: {e}", ""]
-    for c in cmds:
+    for idx, c in enumerate(cmds, 1):
+        doing(f"acceptance {idx}/{len(cmds)} in {os.path.basename(tree)}: `{c[:60]}`")
         parts += run_check(c, runner, tree)[1]
     return "\n".join(parts).strip()
 
