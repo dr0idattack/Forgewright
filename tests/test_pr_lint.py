@@ -452,6 +452,12 @@ class AcceptanceChecklistTests(unittest.TestCase):
         body = "## Acceptance checklist\n- [x] Failing test first — evidence: `StormTests.testSeeded` red then green\n"
         self.assertEqual(pr_lint.acceptance_findings(self.FULL_GATE_SPEC, body), [])
 
+    def test_full_test_suites_items_are_not_builder_items(self):
+        # 2026-12-23: "Full `Core` and `App` test suites pass." failed two reviews as unverified.
+        spec = ("## Acceptance\n\n* Legacy save test passes.\n* Full `Core` and `App` test suites pass.\n"
+                "* All Core and App unit tests pass.\n")
+        self.assertEqual(pr_lint.without_full_gate(spec), "## Acceptance\n\n* Legacy save test passes.\n")
+
     def test_unchecked_full_gate_item_in_the_checklist_is_no_finding(self):
         body = ("## Acceptance checklist\n- [x] Failing test first — evidence: `StormTests.testSeeded` red then green\n"
                 "- [ ] Full `scripts/gate.sh` passes — evidence: not run, the main gate runs it\n")
