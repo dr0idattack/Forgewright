@@ -572,6 +572,47 @@ class BorrowFromLocal(unittest.TestCase):
         self.assertEqual(st["agy"]["model"], "gemini-4-neon")
         self.assertEqual(st["borrowed_claude"], {"day": r.time.strftime("%Y-%m-%d"), "antigravity": 1})
 
+    def borrow_and_start(self, auto, desc, difficulty):
+        r = self.r
+        building = gh_issue(882, ["fx:building", "owner:claude"], desc="[agent=claude]\n\nHarder fights.")
+        target = gh_issue(915, ["fx:ready", "owner:claude"], desc=desc)
+        tracker, st, started = mock.Mock(), {"cl": {"key": "DR-882", "pid": 123}}, []
+        label = {"kind": "code", "difficulty": difficulty, "reason": "test", "source": "test"}
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.object(r, "BORROW_FROM_CLAUDE", 5), \
+             mock.patch.object(r, "AGY_AUTO_MODEL", auto), \
+             mock.patch.object(r, "issue_label", return_value=label), \
+             mock.patch.object(r, "lane_ok", return_value=True), \
+             mock.patch.dict(r.GITHUB_LANES["antigravity"], {"dir": d, "model": "gemini-helium"}), \
+             mock.patch.object(r, "sh", lambda *a, **k: Done()), \
+             mock.patch.object(r.subprocess, "Popen", lambda cmd, **k: started.append(cmd) or mock.Mock(pid=99)):
+            r.start_github_work("antigravity", [building, target], st)
+        tracker.swap_label.assert_called_once_with("DR-915", "owner:claude", "owner:agy")
+        self.assertIn("[agent=antigravity]", target["description"])
+        comments = " ".join(str(c) for c in tracker.comment.call_args_list)
+        return st["agy"]["model"], target["description"], comments
+
+    def test_borrow_with_agy_auto_model_picks_the_model_by_difficulty(self):
+        for tags in ("[agent=claude]", "[agent=claude] [model=sonnet]", "[agent=claude] [model=claude-opus-5-6]"):
+            for difficulty, want in (("medium", "gemini-helium"), ("hard", "gemini-4-neon")):
+                with self.subTest(tags=tags, difficulty=difficulty):
+                    model, desc, comments = self.borrow_and_start(True, f"{tags}\n\nCapture logs.", difficulty)
+                    self.assertEqual(model, want)
+                    self.assertNotIn("[model=gemini-", desc)
+                    self.assertIn("was idle while Claude was busy", comments)
+                    self.assertNotIn("Antigravity (gemini-4-neon) was idle", comments)
+
+    def test_borrow_with_agy_auto_model_keeps_an_explicit_gemini_model(self):
+        model, _, _ = self.borrow_and_start(True, "[agent=claude] [model=gemini-4-neon]\n\nCapture logs.", "medium")
+        self.assertEqual(model, "gemini-4-neon")
+
+    def test_borrow_without_agy_auto_model_pins_neon(self):
+        model, desc, comments = self.borrow_and_start(False, "[agent=claude]\n\nCapture logs.", "medium")
+        self.assertEqual(model, "gemini-4-neon")
+        self.assertIn("[model=gemini-4-neon]", desc)
+        self.assertIn("(gemini-4-neon) was idle", comments)
+
 
 class AcceptanceGate(unittest.TestCase):
     """A PR whose factory-run acceptance checks fail at its head goes back to the builder before any LLM review,

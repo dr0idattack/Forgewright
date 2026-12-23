@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-23: `agy_auto_model` picks the model for borrowed Claude cards (FW-154)
+**Why:** `borrow_from_claude` pinned `gemini-4-neon` on every borrowed card, spending Neon quota on easy/medium work
+Helium handles.
+**Change:** with `agy_auto_model` on, borrowing adds no model pin, and `lane_model` ignores Claude model tags so they
+neither skip the difficulty label nor reach `agy`. Off (default): the Neon pin stays.
+**Undo:** make `neon` in `borrow_from_claude` unconditional and remove `CLAUDE_MODEL_TAG`.
+
 ## 2026-12-23: re-review fixes for specialist routing, leading-tag retag, and tuple-tier normalization
 
 **Why:** Adversarial re-review of #148 caught two majors (body-wide `[agent=]` replacement could mutate quoted prose; `route_specialists = { sound = "codex" }` was still sent through `balance()`) plus tuple-tier edge cases, silent bad-JSON env parsing, `route_pool` backend mismatch, and `*.toml.example` coverage.

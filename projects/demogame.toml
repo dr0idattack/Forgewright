@@ -25,7 +25,7 @@ escalate_to = "antigravity"
 # only while the local queue holds borrow_min_backlog ready issues. The local model's next build is never taken.
 # borrow_per_day = { claude = 3, antigravity = 5 }
 # borrow_min_backlog = 6
-# borrow_from_claude = 10   # idle Antigravity (gemini-4-neon) borrows queued owner:claude cards while Claude is busy
+# borrow_from_claude = 10   # idle Antigravity borrows queued owner:claude cards while Claude is busy (Neon unless agy_auto_model)
 # promote_idle_lanes = true # promote unblocked next-milestone cards for any lane with zero active work in the current milestone
 # lane_concurrency = { antigravity = 2, opencode = 2, claude = 1 }  # optional concurrent build slots per GitHub lane (default 1)
 # agy_auto_model = true     # route GitHub Antigravity cards by difficulty: Neon for hard/plan/art, Helium for easy/medium exec

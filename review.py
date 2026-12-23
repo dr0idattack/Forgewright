@@ -3710,6 +3710,9 @@ def opencode_lane_model(st):
     return None
 
 
+CLAUDE_MODEL_TAG = re.compile(r"\[?\bmodel=(?:opus|sonnet|haiku|fable|claude-[\w.-]+)\]?[ \t]*")
+
+
 def lane_model(lane, st, desc="", title="", issue=None):
     """The model a GitHub lane builds or fixes with now."""
     if lane == "opencode":
@@ -3719,11 +3722,13 @@ def lane_model(lane, st, desc="", title="", issue=None):
     if lane == "antigravity":
         picked = next((m for m in reversed(overrides) if m.startswith("gemini-")), None)
         if not picked and AGY_AUTO_MODEL and (issue is not None or title):
-            iss = issue or {"id": title, "title": title, "description": desc}
-            label = label_for(iss, st) if issue is not None else keyword_label(title, desc)
+            # A Claude model tag (a borrowed card) is not an agy model: it must not skip the label or reach agy.
+            own = CLAUDE_MODEL_TAG.sub("", (desc or "").replace("\\", ""))
+            iss = {**(issue or {"id": title, "title": title}), "description": own}
+            label = label_for(iss, st) if issue is not None else keyword_label(title, own)
             art = bool(label and label.get("kind") == "art")
             diff = label.get("difficulty") if label else None
-            picked = agent_config("antigravity", title or iss.get("title") or "", desc, art=art, difficulty=diff)["model"]
+            picked = agent_config("antigravity", title or iss.get("title") or "", own, art=art, difficulty=diff)["model"]
         picked = picked or GITHUB_LANES[lane]["model"]
         return agy_live_model(st, picked)
     if lane == "claude":
@@ -4633,7 +4638,8 @@ CLAUDE_PINNED = re.compile(r"\bseparate claude session\b|\bclaude only\b", re.I)
 
 def borrow_from_claude(lane, issues, st, today=None):
     """When configured (`borrow_from_claude > 0`), an idle Antigravity lane borrows one queued `owner:claude` fx:ready
-    issue onto `gemini-4-neon` while Claude is busy (or holds >= 2 ready issues), skipping Claude-pinned cards."""
+    issue while Claude is busy (or holds >= 2 ready issues), skipping Claude-pinned cards. With `agy_auto_model`,
+    lane_model() picks Helium or Neon; without it the card is pinned to `gemini-4-neon`."""
     cap = int(BORROW_FROM_CLAUDE)
     if lane != "antigravity" or cap <= 0 or lane not in OWNER_FOR_LANE:
         return None
@@ -4651,10 +4657,10 @@ def borrow_from_claude(lane, issues, st, today=None):
     if not ready or (not claude_busy and len(ready) < 2):
         return None
     i = ready[0] if claude_busy else ready[1]
-    neon = TIERS["antigravity"]["plan"][0]
+    neon = None if AGY_AUTO_MODEL else TIERS["antigravity"]["plan"][0]
     raw_desc = i.get("description") or ""
     desc = re.sub(r"\[agent=claude\]", "[agent=antigravity]", raw_desc)
-    if "model=gemini-" not in desc:
+    if neon and "model=gemini-" not in desc:
         desc = f"[model={neon}]\n{desc}" if desc.startswith("[agent=") else f"[agent=antigravity] [model={neon}]\n\n{desc}"
     set_description(i["id"], desc)
     i["description"] = desc
@@ -4663,7 +4669,8 @@ def borrow_from_claude(lane, issues, st, today=None):
     used[lane] = used.get(lane, 0) + 1
     st["borrowed_claude"] = used
     name = SIDE_LANES[lane]["name"]
-    comment(i["id"], f"{name} ({neon}) was idle while Claude was busy, so {name} builds this one ({used[lane]} of {cap} today).")
+    who = f"{name} ({neon})" if neon else name
+    comment(i["id"], f"{who} was idle while Claude was busy, so {name} builds this one ({used[lane]} of {cap} today).")
     print(f"{i['identifier']}: borrowed from the Claude queue by {name} ({used[lane]}/{cap} today)")
     return i
 
