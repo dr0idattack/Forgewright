@@ -27,6 +27,6 @@ def command(spec, prompt, claude_model, claude_flags, write=False, claude="claud
             raise ValueError(f"unknown head {spec!r}: empty cmd template")
         mode = "write" if write else "read"
         uses_prompt = any("{prompt}" in t for t in tokens)
-        argv = [t.replace("{prompt}", prompt).replace("{mode}", mode) for t in tokens]
+        argv = [t.replace("{mode}", mode).replace("{prompt}", prompt) for t in tokens]
         return argv, (None if uses_prompt else prompt)
     raise ValueError(f"unknown head {spec!r}: use claude, codex[:model], opencode:<model>, antigravity[:model] or cmd:<command>")

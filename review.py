@@ -142,8 +142,9 @@ TIERS = {
     },
 }
 TIERS = routing.merge_tiers(TIERS, projectcfg.get("tiers", {}, local=False))
-ROUTE_POOL = tuple(projectcfg.get("route_pool", (), local=False) or ()) or None
-ROUTE_SPECIALISTS = dict(projectcfg.get("route_specialists", {}, local=False) or {}) or None
+ROUTE_POOL = routing.parse_list_setting(projectcfg.get("route_pool", (), local=False)) or None
+ROUTE_SPECIALISTS = {k: routing.canonical_vendor(v)
+                     for k, v in routing.parse_dict_setting(projectcfg.get("route_specialists", {}, local=False)).items()} or None
 CODEX_MODEL = TIERS["codex"]["exec"]
 AGY_MODEL = TIERS["antigravity"]["exec"][0]
 GROK_MODEL = TIERS["grok"]["exec"][0]
@@ -3441,9 +3442,9 @@ def dispatch_order(i):
 
 # Owner 2026-12-22: favor expanded Antigravity Neon capacity (2 parallel when load allows) and trim Claude cap.
 VENDOR_CAPS = {"claude": 2, "codex": 1, "antigravity": 2, "opencode": 2}
-for _k, _v in (projectcfg.get("vendor_caps", {}, local=False) or {}).items():
+for _k, _v in routing.parse_dict_setting(projectcfg.get("vendor_caps", {}, local=False)).items():
     try:
-        VENDOR_CAPS[str(_k)] = max(1, int(_v))
+        VENDOR_CAPS[routing.canonical_vendor(_k)] = max(1, int(_v))
     except (TypeError, ValueError):
         pass
 AGY_CONCURRENCY_LOAD = 25
@@ -4447,6 +4448,7 @@ def plan_github(issues, st):
                 picked = routing.route_github_issue(
                     i, label, tuple(GITHUB_LANES), loads, ok_map,
                     builder_fn=builder_for, keyword_fn=keyword_label,
+                    specialists=ROUTE_SPECIALISTS, pool=ROUTE_POOL,
                 )
                 log_label(i, label, picked)
                 owner_lb = OWNER_FOR_LANE.get(picked, "owner:local")
@@ -4458,7 +4460,10 @@ def plan_github(issues, st):
             lane = github_lane(i)
             if lane is None:
                 continue
-        desc = tag_agent(i["description"] or "", lane)
+        raw_desc = i["description"] or ""
+        if AUTO_ROUTE and re.search(r"\\?\[(?:agent|builder)=[a-z]+\\?\]", raw_desc):
+            raw_desc = re.sub(r"\\?\[(?:agent|builder)=[a-z]+\\?\]", f"[agent={lane}]", raw_desc)
+        desc = tag_agent(raw_desc, lane)
         model = GITHUB_LANES[lane]["model"]
         if is_local_model(model) and PLAN_MARK not in desc:
             set_state(i["id"], "fx:plan-review")

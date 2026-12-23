@@ -38,6 +38,9 @@ class Command(unittest.TestCase):
                          (["mycli", "--mode", "write"], "P"))
         self.assertEqual(head.command("cmd:mycli --mode {mode}", "P", "opus", CL, write=False),
                          (["mycli", "--mode", "read"], "P"))
+        # {mode} inside the prompt text must not be rewritten
+        self.assertEqual(head.command("cmd:mycli --mode {mode} -p {prompt}", "diff with {mode}", "opus", CL, write=True),
+                         (["mycli", "--mode", "write", "-p", "diff with {mode}"], None))
         with self.assertRaises(ValueError):
             head.command("cmd:   ", "P", "opus", CL)
 

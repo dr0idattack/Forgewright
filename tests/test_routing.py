@@ -105,6 +105,33 @@ class SharedRoutingModuleTests(unittest.TestCase):
             "codex",
         )
 
+    def test_string_tier_override_for_tuple_vendor_preserves_effort(self):
+        base = {"antigravity": {"plan": ("gemini-4-neon", "medium"), "exec": ("gemini-helium", "medium")}}
+        merged = routing.merge_tiers(base, {"antigravity": {"exec": "gemini-next"}})
+        self.assertEqual(merged["antigravity"]["exec"], ("gemini-next", "medium"))
+
+    def test_route_github_issue_honors_specialists_and_pool(self):
+        lanes = ("opencode", "antigravity", "claude")
+        ok = {"opencode": True, "antigravity": True, "claude": True}
+        iss = {"title": "Design menu", "description": "Open question.", "labels": ["fx:plan"]}
+        self.assertEqual(
+            routing.route_github_issue(iss, {"kind": "design", "difficulty": "medium"}, lanes, {}, ok,
+                                       specialists={"design": "claude"}),
+            "claude",
+        )
+        code = {"title": "Add helper", "description": "Small helper.", "labels": ["fx:plan"]}
+        self.assertEqual(
+            routing.route_github_issue(code, {"kind": "code", "difficulty": "medium"}, lanes, {}, ok,
+                                       pool=("claude", "antigravity")),
+            "claude",
+        )
+
+    def test_env_parsers_handle_json_and_csv_safely(self):
+        self.assertEqual(routing.parse_dict_setting('{"claude": 3}'), {"claude": 3})
+        self.assertEqual(routing.parse_dict_setting("not-json"), {})
+        self.assertEqual(routing.parse_list_setting("agy,claude"), ("antigravity", "claude"))
+        self.assertEqual(routing.parse_list_setting(["oc", "cl"]), ("opencode", "claude"))
+
 
 class PlanGithubAutoRouteTests(unittest.TestCase):
     def test_plan_github_auto_route_picks_shared_lane_when_enabled(self):
@@ -138,6 +165,37 @@ class PlanGithubAutoRouteTests(unittest.TestCase):
         self.assertEqual(swapped, [("42", "", "owner:agy")])
         self.assertEqual(states, [("42", "fx:ready")])
         self.assertIn("owner:agy", issue["labels"])
+
+    def test_plan_github_auto_route_replaces_stale_agent_tag(self):
+        issue = {
+            "id": "44",
+            "identifier": "DR-44",
+            "title": "Fix crash",
+            "description": "[agent=codex]\n\nFix crash in parser.",
+            "labels": ["fx:plan"],
+            "state": {"type": "unstarted"},
+            "priority": 2,
+        }
+        swapped, descs = [], []
+        gh_lanes = {
+            "opencode": {"job": "oc", "model": "linuxbox/qwen4-35b-a3b"},
+            "claude": {"job": "cl", "model": "sonnet"},
+            "antigravity": {"job": "agy", "model": "gemini-4-neon"},
+        }
+        owner_map = {"owner:local": "opencode", "owner:claude": "claude", "owner:agy": "antigravity"}
+        lane_owner = {v: k for k, v in owner_map.items()}
+        with patch.object(review, "AUTO_ROUTE", True), \
+             patch.object(review, "GITHUB_LANES", gh_lanes), \
+             patch.object(review, "LANE_FOR_OWNER", owner_map), \
+             patch.object(review, "OWNER_FOR_LANE", lane_owner), \
+             patch.object(review, "label_for", return_value={"kind": "code", "difficulty": "hard", "source": "test", "reason": "hard"}), \
+             patch.object(review, "lane_ok", return_value=True), \
+             patch.object(review, "swap_owner", side_effect=lambda iid, old, new: swapped.append((iid, old, new))), \
+             patch.object(review, "set_description", side_effect=lambda iid, d: descs.append((iid, d))), \
+             patch.object(review, "set_state"):
+            review.plan_github([issue], {})
+        self.assertEqual(swapped, [("44", "", "owner:agy")])
+        self.assertTrue(descs and "[agent=antigravity]" in descs[-1][1] and "[agent=codex]" not in descs[-1][1])
 
     def test_plan_github_default_auto_route_off_keeps_owner_local(self):
         issue = {

@@ -67,7 +67,7 @@ To check it, run `opencode run -m lmstudio/local-model "say ok"`. Before each jo
 
 ## 5. Write the project file
 
-Copy `projects/demoapp.toml` to `projects/<project>.toml` (see `projects/demogame.toml` for a game-engine example). Then change these settings:
+Copy `projects/demoapp.toml.example` to `projects/<project>.toml` (see `projects/demogame.toml` for a game-engine example). Then change these settings:
 
 ```toml
 repo = "<you>/<product>"
