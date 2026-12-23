@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-23: config-driven `head` (`cmd:<command>`), `tiers`, `vendor_caps`, `route_pool` and `route_specialists`
+
+**Why:** External users and future model switches (Codex-only, Claude-only, OpenCode-only, or a new CLI) should not require editing Python in `head.py`, `routing.py`, or `review.py`.
+**Change:** Added generic `head = "cmd:<command>"` support in `head.py` (using `shlex.split`, with optional `{prompt}` and `{mode}` placeholders and stdin fallback). Added 4 opt-in `projectcfg.KNOWN` keys (`tiers`, `vendor_caps`, `route_pool`, `route_specialists`) that deep-merge over current defaults in `review.py` / `routing.py`, leaving all Mac/Linear and `demogame.toml` defaults unchanged when unset.
+**Undo:** remove `cmd:` from `head.py` and the 4 keys from `projectcfg.py`, `routing.py`, and `review.py`.
+
 ## 2026-12-23: flag hidden scratch directories in `pr_lint.py` and cap scratch spam
 
 **Why:** Builders comparing branches occasionally commit hidden scratch directories (`.bench_main/`, `.baseline/`, `.worktree/`, `.tmp/`, `.godot/`). `pr_lint.py` missed non-`.log` files in those directories (spending a full LLM review round) and emitted hundreds of duplicate blocker lines when a scratch directory held hundreds of `.log` files.

@@ -45,8 +45,10 @@ Then it saves `state.json` and stops.
   but one. This stops the shared jobs (cleanup, mail and archive) in those instances.
 - **A supervisor timer** runs every 15 minutes. It examines the passes from the outside (see section 3).
 - **The head model** writes plans, checks plans, decides stalled reviews and supervises. The default is Claude.
-  To use a different model, set `head` to `antigravity[:model]` (default `gemini-4-neon`), `codex[:model]` or
-  `opencode:<model>` (see `head.py`).
+  To use a different model or CLI, set `head` to `antigravity[:model]` (default `gemini-4-neon`), `codex[:model]`,
+  `opencode:<model>`, or `cmd:<command>` (split with `shlex`, supporting `{prompt}` and `{mode}`, see `head.py`).
+  You can also override `tiers`, `vendor_caps`, `route_pool`, and `route_specialists` in `projects/<project>.toml`
+  without editing Python.
 
 ## Routing
 

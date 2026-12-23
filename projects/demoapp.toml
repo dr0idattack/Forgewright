@@ -1,0 +1,41 @@
+# Example app template: generic GitHub Issues project on Linux (or Mac).
+# Copy this file to projects/<project>.toml and adjust for your repo and models.
+# Every setting can also be overridden by FACTORY_<KEY> in the environment or factory.local.env.
+repo = "example-owner/demoapp"
+source = "~/.forgewright/demoapp/repo"    # the factory's own clone (main() clones it); never your working copy
+home = "~/.forgewright/demoapp"           # lock, state, logs and worktrees
+backend = "github"                        # "github" (direct lanes) or "linear" (Cyrus)
+host = "linux"                            # "linux" or "mac"
+key_prefix = "APP"                        # issue keys APP-12; branches task/APP-12-...
+owner_id = "example-owner"                # GitHub login whose comments count as the owner's
+owner_login = "example-owner"
+bot_id = "factory"                        # comments carrying <!-- factory --> count as the factory's
+display_name = "Demo App"
+
+# Head model (planner, plan checker, arbiter, supervisor).
+# Built-ins: "claude", "codex[:model]", "opencode:<model>", "antigravity[:model]".
+# Or any custom CLI: head = "cmd:mycli --model xyz --mode {mode}" (passes prompt on stdin unless {prompt} is used).
+head = "claude"
+
+# Builders and model tiers (override any vendor/tier here without editing Python):
+opencode_bin = "~/.local/bin/opencode"
+opencode_model = "lmstudio/local-model"   # local OpenAI-compatible server; set opencode_backup_model for cloud fallback
+claude_model = "sonnet"
+lane_timeout = "90m"
+reviewers = ["claude"]                    # add "codex", "antigravity", etc. for cross-vendor reviews
+
+# Optional flexible routing & model-tier overrides (uncomment and customize for your stack):
+# agy_build_lane = true
+# agy_auto_model = true                   # route Antigravity cards by difficulty (Neon hard/plan/art, Helium easy/med)
+# auto_route = true                       # route untagged fx:plan issues with the shared classifier + balancer
+# lane_concurrency = { antigravity = 2, opencode = 2, claude = 1 }
+# tiers = { claude = { exec = "sonnet", plan = "opus" }, codex = { exec = "gpt-5" } }
+# vendor_caps = { claude = 2, codex = 2, opencode = 2 }
+# route_pool = ["codex", "opencode", "claude"]
+# route_specialists = { design = "claude", sound = "codex" }
+
+# Checks and learning:
+targeted_tests = "Run the checks in the issue's Acceptance section and `pytest -q`."
+acceptance_default = ["pytest -q"]
+gate_command = ""                         # main gate command on each new main (empty = off)
+lessons_file = "docs/lessons.md"          # daily retro turns repeated review failures into lessons

@@ -67,7 +67,7 @@ To check it, run `opencode run -m lmstudio/local-model "say ok"`. Before each jo
 
 ## 5. Write the project file
 
-Copy `projects/demogame.toml` to `projects/<project>.toml`. Then change these settings:
+Copy `projects/demoapp.toml` to `projects/<project>.toml` (see `projects/demogame.toml` for a game-engine example). Then change these settings:
 
 ```toml
 repo = "<you>/<product>"
@@ -96,7 +96,11 @@ lessons_file = "docs/lessons.md"           # recommended: turns on the learning 
 # replay_check = "uv run pytest -q {tests}" # and the command that grades them (see "Replay benchmark" below)
 # replay_show_tests = true                  # give the builder those tests too (default: hidden)
 # replay_hide = ["~/dev/app"]               # more folders a replay builder must not see
-# head = "antigravity"                     # optional: a different head model: "antigravity[:model]", "codex[:model]", or "opencode:<model>" (head.py)
+# head = "antigravity"                     # optional: "claude", "codex[:model]", "opencode:<model>", "antigravity[:model]", or "cmd:<command>" (head.py)
+# tiers = { claude = { exec = "sonnet", plan = "opus" }, codex = { exec = "gpt-5" } }  # optional: override model names per vendor/tier without editing Python
+# vendor_caps = { claude = 2, codex = 2, opencode = 2 }   # optional: override per-vendor concurrency caps
+# route_pool = ["codex", "opencode", "claude"]            # optional: override general-work tie-break order
+# route_specialists = { design = "claude", sound = "codex" }  # optional: override specialist kind -> vendor routing
 # agy_auto_model = true                    # optional: route GitHub Antigravity cards by difficulty (Neon hard/plan/art, Helium easy/med exec)
 # auto_route = true                        # optional: route untagged GitHub fx:plan issues with the shared classifier + balancer
 # lane_concurrency = { antigravity = 2, opencode = 2, claude = 1 }  # optional: concurrent build slots per GitHub lane
