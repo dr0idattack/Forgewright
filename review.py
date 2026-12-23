@@ -2170,8 +2170,8 @@ SOUND_WORDS = re.compile(r"\b(sound|sounds|audio|music|sfx)\b", re.I)  # not AGY
 # The sound word must be a word, not a path segment: "add scripts/core/audio.gd" asks for code (DR #220, #222).
 ASKS_FOR_SOUND = re.compile(r"\b(?:new|add|adds|need|needs|signature|replace|make)\b(?:\W+\w+){0,3}?\W+(?<![/_])(?<!--)(?:sound|sounds|audio|music|sfx)\b(?![/_]|\.\w)", re.I)
 # "add `--sfx` to the check list" names a command flag, not a sound (DR #259).
-# Cards that play or wire sounds that are already in the repo ask for no new file (DR #223).
-WIRES_EXISTING_SOUND = re.compile(r"\b(?:already imported|imported (?:sfx|sounds?|audio)|existing (?:sfx|sounds?|audio files?))\b", re.I)
+# Cards that play or wire sounds that are already in the repo ask for no new file (DR #223, "existing bundled audio").
+WIRES_EXISTING_SOUND = re.compile(r"\b(?:already imported|imported (?:sfx|sounds?|audio)|existing (?:\w+ )?(?:sfx|sounds?|audio files?))\b", re.I)
 OUT_OF_SCOPE = re.compile(r"\b(?:out of scope|not in scope|non-goals?)\b[^\n]*", re.I)
 # "No new or changed sound file", "without adding new audio", "Do not add a second sound": one sentence forbids one.
 NO_SOUND = re.compile(r"\b(?:no|without|not any|do not|don't|never)\b[^.\n]{0,40}?\b(?:sound|sounds|audio|music|sfx)\b", re.I)
