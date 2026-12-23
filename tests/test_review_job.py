@@ -161,6 +161,25 @@ class CollectTests(unittest.TestCase):
         sha, state, _ = status.call_args[0]
         self.assertEqual((sha, state), ("abc123", "error"))  # reviewed_recently: an error retries
 
+    def test_external_sigterm_on_review_job_retries_instead_of_leaving_pending(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "review-job.json")
+        with open(path, "w") as f:
+            json.dump({"pr": PR, "st": {}}, f)
+
+        def killed_review(pr, st):
+            raise SystemExit(143)  # external SIGTERM (e.g. memory watchdog)
+
+        with mock.patch.object(r, "STATE", os.path.join(d, "state.json")), \
+             mock.patch.object(r, "review", killed_review), mock.patch.object(r, "CURRENT", {}):
+            with self.assertRaises(SystemExit):
+                r.review_job(path)
+        st = {"review_job": a_job(path)}
+        _, status, owner = self.step(st, 1200, alive_start="")
+        self.assertIsNone(st["review_job"])
+        self.assertEqual(status.call_args[0][:2], ("abc123", "error"))
+        owner.assert_not_called()
+
     def test_hung_job_gets_sigterm_and_the_next_pass_collects_it(self):
         path = os.path.join(tempfile.mkdtemp(), "job.json")
         st = {"review_job": a_job(path)}

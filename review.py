@@ -5464,8 +5464,10 @@ def review_job_step(st, now=None):
             print(f"review job for PR #{job['pr']} stopped after {REVIEW_JOB_LIMIT // 60} minutes", file=sys.stderr)
         return
     done = os.path.exists(path + ".done")
+    interrupted = False
     if done:
         result = json.load(open(path + ".done"))
+        interrupted = bool(result.get("interrupted"))
         for k, (base, new) in result["changes"].items():
             st[k] = merge3(base, st.get(k), new)
         KICKED.update(result.get("kicked", []))
@@ -5473,7 +5475,7 @@ def review_job_step(st, now=None):
         if os.path.exists(p):
             os.remove(p)
     st["review_job"] = None
-    if done and not job.get("stopped"):
+    if done and not job.get("stopped") and not interrupted:
         return
     if st.get("review_stops", {}).get(job["sha"], 0) >= REVIEW_JOB_STOPS:
         set_status(job["sha"], "failure", f"review job stopped {REVIEW_JOB_STOPS} times; the owner decides")
@@ -5504,15 +5506,18 @@ def review_job(path):
     base, lane_state = json.loads(json.dumps(st)), STATE
     STATE, LANE_STATE = path + ".scratch", lane_state  # doing() saves the state on GitHub projects: never the lane's file
     CURRENT["st"] = st
+    completed = False
     try:
         review(pr, st)
+        completed = True
     except Exception as e:  # as the inline review: report on the PR, review again later
+        completed = True
         set_status(pr["headRefOid"], "error", f"review crashed: {e}")
         print(f"PR {pr['number']}: {e}", file=sys.stderr)
     finally:
         changes = {k: [base.get(k), st.get(k)] for k in set(base) | set(st) if k != "now" and base.get(k) != st.get(k)}
         with open(path + ".tmp", "w") as f:
-            json.dump({"changes": changes, "kicked": sorted(KICKED)}, f)
+            json.dump({"changes": changes, "kicked": sorted(KICKED), "interrupted": not completed}, f)
         os.replace(path + ".tmp", path + ".done")
         if os.path.exists(STATE):
             os.remove(STATE)
