@@ -33,6 +33,7 @@ import zoneinfo
 
 from localcfg import get
 import gate_logic
+import lanes
 import routing
 import head as headmod
 import leases
@@ -3645,30 +3646,19 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
 
 AGY_DIR = os.path.expanduser("~/.cyrus/agy-worktrees")  # never inside Cyrus's own worktree folder
 GROK_DIR = os.path.expanduser("~/.cyrus/grok-worktrees")
-# Builders Cyrus cannot run: the factory runs one job at a time for each, outside Cyrus.
-LINEAR_LANES = {
-    "antigravity": {"job": "agy", "dir": AGY_DIR, "name": "Antigravity", "pgrep": "^agy --dangerously-skip-permissions"},
-    "grok": {"job": "grok", "dir": GROK_DIR, "name": "Grok", "pgrep": "^grok -m .* You work on"},
-}
 # GitHub projects have no Cyrus: every builder is a lane the factory runs itself (docs/archive/backends-plan.md step 3).
 # The lane mark in the prompt lets pgrep find this project's job.
 LANE_MARK = f"forgewright-lane:{PROJECT.lower()}"
-GITHUB_LANES = {
-    "opencode": {"job": "oc", "dir": os.path.join(HOME, "opencode-worktrees"), "name": "OpenCode (local)",
-                 "pgrep": f"opencode.* run .*{LANE_MARK}", "model": projectcfg.get("opencode_model", f"{localcfg.BOX}/{localcfg.BOX}-model", local=False)},
-    "claude": {"job": "cl", "dir": os.path.join(HOME, "claude-worktrees"), "name": "Claude",
-               "pgrep": f"claude -p .*{LANE_MARK}", "model": projectcfg.get("claude_model", TIERS["claude"]["exec"], local=False)},
-}
 # An Antigravity build lane for owner:agy issues, when the project asks for it (Demo Game, owner 2026-12-05:
 # Claude for the hard work, Antigravity for the middle, local for the rest).
 AGY_BUILD_LANE = bool(projectcfg.get("agy_build_lane", False, local=False))
-if AGY_BUILD_LANE:
-    GITHUB_LANES["antigravity"] = {"job": "agy", "dir": os.path.join(HOME, "agy-worktrees"), "name": "Antigravity",
-                                   "pgrep": f"^agy --dangerously-skip-permissions .*{LANE_MARK}",
-                                   "model": projectcfg.get("agy_model", AGY_MODEL, local=False)}
-SIDE_LANES = GITHUB_LANES if BACKEND == "github" else LINEAR_LANES
+LINEAR_LANES, GITHUB_LANES, SIDE_LANES, LANE_FOR_OWNER, _OWNER_FOR_LANE = lanes.build_lanes(
+    BACKEND, HOME, PROJECT, AGY_DIR, GROK_DIR, AGY_BUILD_LANE,
+    opencode_model=projectcfg.get("opencode_model", f"{localcfg.BOX}/{localcfg.BOX}-model", local=False),
+    claude_model=projectcfg.get("claude_model", TIERS["claude"]["exec"], local=False),
+    agy_model=projectcfg.get("agy_model", AGY_MODEL, local=False),
+)
 LANE_TIMEOUT = projectcfg.get("lane_timeout", "90m", local=False)
-LANE_FOR_OWNER = {"owner:local": "opencode", "owner:claude": "claude"} | ({"owner:agy": "antigravity"} if AGY_BUILD_LANE else {})
 
 
 # An optional cloud OpenCode model for the local lane while the local model is down. Empty: off. It never replaces
@@ -3677,44 +3667,27 @@ OPENCODE_BACKUP = projectcfg.get("opencode_backup_model", "", local=False) or ""
 LANE_CONCURRENCY = dict(projectcfg.get("lane_concurrency", {}, local=False) or {})
 AGY_AUTO_MODEL = projectcfg.flag("agy_auto_model")
 AUTO_ROUTE = projectcfg.flag("auto_route")
-LANE_CONCURRENCY_ALIASES = {
-    "agy": "antigravity", "antigravity": "antigravity",
-    "local": "opencode", "oc": "opencode", "opencode": "opencode",
-    "cl": "claude", "claude": "claude",
-}
+LANE_CONCURRENCY_ALIASES = lanes.LANE_CONCURRENCY_ALIASES
 
 
 def lane_concurrency(lane):
     """Max concurrent build jobs for a GitHub lane (default 1; Mac/Linear stays unchanged)."""
-    if BACKEND != "github":
-        return 1
-    for k, v in (LANE_CONCURRENCY or {}).items():
-        if LANE_CONCURRENCY_ALIASES.get(str(k).lower()) == lane:
-            try:
-                return max(1, int(v))
-            except (TypeError, ValueError):
-                return 1
-    return 1
+    return lanes.lane_concurrency(lane, BACKEND, LANE_CONCURRENCY)
 
 
 def lane_jobs(st, job_key):
     """Active job dicts for a side lane: slot 0 in st[job_key], overflow slots in st[f'{job_key}_extra']."""
-    return [j for j in ([st.get(job_key)] + list(st.get(f"{job_key}_extra") or [])) if isinstance(j, dict)]
+    return lanes.lane_jobs(st, job_key)
 
 
 def set_lane_jobs(st, job_key, jobs):
     """Write active jobs preserving the single-slot st[job_key] invariant for external readers."""
-    jobs = [j for j in jobs if isinstance(j, dict)]
-    st[job_key] = jobs[0] if jobs else None
-    if len(jobs) > 1:
-        st[f"{job_key}_extra"] = jobs[1:]
-    else:
-        st.pop(f"{job_key}_extra", None)
+    lanes.set_lane_jobs(st, job_key, jobs)
 
 
 def active_lane_keys(st):
     """Issue identifiers currently building across all side lanes and concurrent slots."""
-    return {j["key"] for l in SIDE_LANES.values() for j in lane_jobs(st, l["job"]) if j.get("key")}
+    return lanes.active_lane_keys(st, SIDE_LANES)
 
 
 def opencode_lane_model(st):
@@ -3846,20 +3819,17 @@ def set_state(issue_id, state):
 def fix_status(statuses, last_review):
     """Head status, or the last review verdict when a merge from main moved the head. The factory pending mark is
     no verdict: a merge pushed during a review left the FAIL on the old head (PR #308, 2026-12-22)."""
-    if statuses and statuses[0].get("description") != PENDING_MARK:
-        return statuses[0]["state"]
-    return "failure" if ": FAIL" in last_review.split("\n", 1)[0] else None
+    return lanes.fix_status(statuses, last_review, PENDING_MARK)
 
 
 def needs_agy_fix(pr, status, builder, fixed, fails=0, lane="antigravity"):
-    return (builder == lane and pr["isDraft"] and status == "failure"
-            and pr["headRefOid"] not in fixed and fails <= MAX_ROUNDS)
+    return lanes.needs_agy_fix(pr, status, builder, fixed, fails=fails, lane=lane, max_rounds=MAX_ROUNDS)
 
 
 def body_fix_ready(pr, review_status):
     """A pre-check blocker can sit in the PR body only: the fix round edits the body and makes no commit.
     Mark that PR ready, so the body re-review runs (a PR sat as a draft and asked the owner)."""
-    return bool(pr) and (review_status or "").startswith("pre-check")
+    return lanes.body_fix_ready(pr, review_status)
 
 
 def report_only_fix_ready(pr, log_text, refreshed):
@@ -3889,15 +3859,7 @@ def agy_round_due(pr, status, builder, fixed, fails=0, lane="antigravity", arbit
     A conflict needs its own round: rebase requests only go to running Cyrus sessions.
     arbiter: the arbiter sent this head back with a fix plan, which runs even past MAX_ROUNDS.
     A conflict round is marked "<sha>:conflict", so a fixed head that passed and then conflicts still gets one (PR #418)."""
-    if builder != lane:
-        return None
-    if pr["headRefOid"] not in fixed:
-        if arbiter and pr["isDraft"]:
-            return "fix"
-        if needs_agy_fix(pr, status, builder, fixed, fails, lane):
-            return "fix"
-    conflicted = pr.get("mergeable") == "CONFLICTING" and f"{pr['headRefOid']}:conflict" not in fixed
-    return "conflict" if conflicted else None
+    return lanes.agy_round_due(pr, status, builder, fixed, fails=fails, lane=lane, arbiter=arbiter, max_rounds=MAX_ROUNDS)
 
 
 def fix_round_order(prs):
@@ -4053,11 +4015,11 @@ def commit_leftovers(tree, key, title=""):
     return True if status.returncode == 0 and not status.stdout.strip() else None
 
 
-AGY_HUNG = 20 * 60  # agy can wait up to 90 min on its own `tail -f` background tasks after it is done
+AGY_HUNG = lanes.AGY_HUNG
 
 
 def agy_hung(last_change, now):
-    return now - last_change > AGY_HUNG
+    return lanes.agy_hung(last_change, now, limit=AGY_HUNG)
 
 
 def agy_last_change(job, home=None):
@@ -4080,16 +4042,12 @@ def agy_queue(issues):
 
 def agy_finish_action(job, open_pr):
     """A fix round (based on a PR branch) whose PR merged or closed meanwhile must not open a new PR."""
-    if open_pr:
-        return "ready"
-    return "create" if job.get("base", "origin/main") == "origin/main" else "drop"
+    return lanes.agy_finish_action(job, open_pr)
 
 
 def agy_elsewhere(pgrep_out, own, limit=1):
     """True when at least `limit` other Antigravity jobs run that this instance did not start."""
-    own_pids = set(own) if isinstance(own, (set, list, tuple)) else ({own} if own is not None else set())
-    others = [p for p in pgrep_out.splitlines() if p.strip() and int(p) not in own_pids]
-    return len(others) >= limit
+    return lanes.agy_elsewhere(pgrep_out, own, limit=limit)
 
 
 def stop_job(pid, tree, lsof_text=None, killpg=os.killpg, kill=os.kill):
@@ -4205,15 +4163,17 @@ def _reap_side_job(lane, job, st, prs):
         sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
         comment(iid, f"{NAME} refreshed PR #{pr['number']} report and checks with no code change; review runs again.\n\n```\n{log}\n```")
         set_state(iid, "fx:review")
-    elif BACKEND == "github" and lane == "opencode" and job.get("base", "origin/main") == "origin/main":
-        local_failed(st, key, iid, log)  # new work: plan finer and try again
-    elif BACKEND == "github" and lane == "antigravity" and job.get("base", "origin/main") == "origin/main":
-        agy_failed(key, iid, log)  # new work: the last rung of the ladder is Claude
-    elif BACKEND == "github" and lane != "claude":
-        fix_round_to_claude(key, iid, NAME, log)
     else:
-        comment(iid, f"{NAME} made no commit. @{OWNER} please check.\n\n```\n{log}\n```")
-        set_state(iid, "fx:needs-owner")
+        esc = lanes.no_commit_escalation(BACKEND, lane, job.get("base", "origin/main") == "origin/main")
+        if esc == "local_replan":
+            local_failed(st, key, iid, log)  # new work: plan finer and try again
+        elif esc == "agy_to_claude":
+            agy_failed(key, iid, log)  # new work: the last rung of the ladder is Claude
+        elif esc == "fix_to_claude":
+            fix_round_to_claude(key, iid, NAME, log)
+        else:
+            comment(iid, f"{NAME} made no commit. @{OWNER} please check.\n\n```\n{log}\n```")
+            set_state(iid, "fx:needs-owner")
     if action and action != "drop" and BACKEND != "github":
         post_clips(iid, tree)
     sh("git", "worktree", "remove", "--force", tree, cwd=SOURCE)
