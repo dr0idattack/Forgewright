@@ -2181,7 +2181,7 @@ SOUND_WORDS = re.compile(r"\b(sound|sounds|audio|music|sfx)\b", re.I)  # not AGY
 # A make-a-sound phrase: "new sound", "need bell signature sound", "add sfx" (up to 3 words between).
 # Separate "music" and "new" words in one issue are not a request (PR #441).
 # The sound word must be a word, not a path segment: "add scripts/core/audio.gd" asks for code (DR #220, #222).
-ASKS_FOR_SOUND = re.compile(r"\b(?:new|add|adds|need|needs|signature|replace|make)\b(?:\W+\w+){0,3}?\W+(?<![/_])(?<!--)(?:sound|sounds|audio|music|sfx)\b(?![/_]|\.\w)", re.I)
+ASKS_FOR_SOUND = re.compile(r"\b(?:new|add|adds|need|needs|signature|replace|make)\b(?:\W+\w+){0,3}?\W+(?<![/_])(?<!--)(?:sound|sounds|audio|music|sfx)\b(?![/_]|\.\w)(?!\s+(?:tests?|coverage)\b)", re.I)  # "new music tests" (2026-12-23)
 # "add `--sfx` to the check list" names a command flag, not a sound (DR #259).
 # Cards that play or wire sounds that are already in the repo ask for no new file (DR #223, "existing bundled audio").
 WIRES_EXISTING_SOUND = re.compile(r"\b(?:already imported|imported (?:sfx|sounds?|audio)|existing (?:\w+ )?(?:sfx|sounds?|audio files?))\b", re.I)
