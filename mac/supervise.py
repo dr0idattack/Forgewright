@@ -375,6 +375,11 @@ def queued_only(lines, now, with_process):
     return set(queued_sessions(lines, now)) - set(with_process)
 
 
+def held_builders(states):
+    """{issue key: 0} for builders review.py still holds in state["agy"]: done but not yet pushed counts as live."""
+    return {a["key"]: 0 for a in (st.get("agy") for st in states) if isinstance(a, dict) and a.get("key")}
+
+
 def live_issues(now, lines):
     """{issue key: seconds since its Cyrus session started} for worktrees with any live process in them.
     Builders such as the Codex app-server run outside the worktree, but their tools and tests run inside it."""
@@ -391,10 +396,11 @@ def main():
     except OSError:
         return  # a woken supervisor is still at work
     now = time.time()
-    red = {}
+    red, states = {}, []
     for repo, path in REPOS.items():
         try:
-            red[repo] = json.load(open(os.path.join(HERE, path))).get("main_red")
+            states.append(json.load(open(os.path.join(HERE, path))))
+            red[repo] = states[-1].get("main_red")
         except (OSError, ValueError):
             pass
     prs = [p for repo in REPOS for p in gh_prs(repo)]
@@ -410,7 +416,7 @@ def main():
         if reviewed_lately(lane_lines, now):
             moving.add(repo)
     cyrus = cyrus_lines()
-    live = live_issues(now, cyrus)
+    live = {**held_builders(states), **live_issues(now, cyrus)}
     problems = find_problems(red, prs, live, log_age, now, no_pr_counts(lines, now), quiet_issues(live, cyrus, now, worktree_process_starts(now)),
                              queued_only(cyrus, now, process_issues()),
                              review_issues(subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True,

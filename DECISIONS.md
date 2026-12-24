@@ -1133,3 +1133,9 @@ skipped `plan_github()` and went straight to the local model with no step plan (
 **Change:** `gh_issues.create_issue` uses `fx:plan` for normal issues and keeps `fx:ready` only for `priority == 1`
 (urgent red-main fixes).
 **Undo:** revert `state` to `"fx:ready"` in `gh_issues.create_issue`.
+
+## 2026-12-24: supervise counts a held Antigravity builder as live
+**Why:** an Antigravity fix round ended at 10:29:48 and review.py pushed it at 10:31:24. A supervise tick between
+saw no worktree process and woke a supervisor for "draft untouched, no live builder" (false alarm).
+**Change:** `held_builders(states)` adds each lane's `state["agy"]` key to `live` in `mac/supervise.py`.
+**Undo:** drop `held_builders(states)` from the `live` line in `main()`.
