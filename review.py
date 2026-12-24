@@ -1536,16 +1536,23 @@ def owner_intent(text):
     return "forward"
 
 
-def fallback_reviewer(builder, reviewer, output, agy_up=True, tried=()):
+def fallback_reviewer(builder, reviewer, output, agy_up=True, tried=(), up=None):
     """When the reviewer is out of quota, pick the next provider that did not build the PR and was not tried.
     Last resort: the builder's own provider reviews. A weaker check beats a PR that never merges."""
     if not re.search(r"usage limit|rate limit|quota|5-hour limit|free-limit|reviewer timed out", output, re.I):
         return None
     skip = {reviewer, *tried}
     for cand in ["antigravity" if agy_up else None, "codex", "claude", "opencode"]:
-        if cand and cand != builder and cand not in skip and (cand in REVIEWER_POOL or cand == "opencode" and BACKEND != "github"):
+        if not cand or cand == builder or cand in skip:
+            continue
+        if up is not None and cand not in up and cand != "opencode":
+            continue
+        if cand in REVIEWER_POOL or cand == "opencode" and BACKEND != "github":
             return cand
-    return builder if builder in ("codex", "claude") and builder in REVIEWER_POOL and builder not in skip else None
+    if builder in REVIEWER_POOL and builder not in skip and (up is None or builder in up):
+        if builder in ("codex", "claude") or (builder == "antigravity" and agy_up):
+            return builder
+    return None
 
 
 def hung_tests(ps_text, max_minutes=25):
@@ -2762,6 +2769,7 @@ def review(pr, st=None):
     builder = builder_for(iss["description"])
     small = fast_track_issue(iss, key, st) and not OWNER_MERGES.search(iss["description"] or "") and small_pr(pr_files(pr["number"]),  # one quick review, then merge
                                                         sh("gh", "pr", "diff", str(pr["number"]), "--repo", REPO).stdout)
+    up = None
     if st is not None:
         up = {r for r, ok in (("antigravity", agy_ok), ("codex", codex_ok), ("claude", claude_ok)) if r in REVIEWER_POOL and ok(st)}
         if BACKEND != "github" and not small and linuxbox_may_review(builder, todays_reviews(st)) and check_model(st, oc_local_model()):
@@ -2796,7 +2804,7 @@ def review(pr, st=None):
             out = run_reviewer(reviewer, tree, text, builder)
             tried = set()
             agy_up = "antigravity" in REVIEWER_POOL and (agy_ok(st) if st is not None else True)  # no probe where it is not a reviewer
-            while alt := fallback_reviewer(builder, reviewer, out, agy_up, tried):
+            while alt := fallback_reviewer(builder, reviewer, out, agy_up, tried, up=up):
                 tried.add(reviewer)
                 reviewer = alt
                 out = run_reviewer(reviewer, tree, text, builder)
