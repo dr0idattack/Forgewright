@@ -24,10 +24,10 @@ class Command(unittest.TestCase):
     def test_antigravity_defaults_to_neon_and_allows_model_override(self):
         self.assertEqual(head.command("antigravity", "P", "opus", CL, agy="/agy"),
                          (["/agy", "--dangerously-skip-permissions", "--model", "gemini-4-neon",
-                           "--effort", "medium", "--output-format", "text", "-p", "P"], None))
+                           "--effort", "medium", "--output-format", "text", "--print-timeout", "15m", "-p", "P"], None))
         self.assertEqual(head.command("antigravity:gemini-helium", "P", "opus", CL, agy="/agy"),
                          (["/agy", "--dangerously-skip-permissions", "--model", "gemini-helium",
-                           "--effort", "medium", "--output-format", "text", "-p", "P"], None))
+                           "--effort", "medium", "--output-format", "text", "--print-timeout", "15m", "-p", "P"], None))
 
     def test_custom_cmd_head_supports_stdin_and_prompt_placeholder(self):
         self.assertEqual(head.command("cmd:mycli --model xyz", "P", "opus", CL),
