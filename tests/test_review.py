@@ -2519,6 +2519,19 @@ class CrashTest(unittest.TestCase):
         mark_crashed(st, [(1000, None), (1000, "PLA-9")], {"PLA-9": "[model=sonnet] x"})
         self.assertEqual(st["model_down"], {FLINT: 1600})
 
+    def test_second_crash_in_12_hours_keeps_the_model_down_6_hours(self):
+        # a tool-schema crash kills every session but passes the plain probe (3 crashes in 9 h on one day)
+        from review import mark_crashed
+        st, d = {}, {"PLA-1": f"[model={LOCAL}] x", "PLA-2": f"[model={LOCAL}] x"}
+        mark_crashed(st, [(1000, "PLA-1")], d)
+        mark_crashed(st, [(1000, "PLA-1")], d)  # the same crash seen again on the next pass
+        self.assertEqual(st["model_down"][LOCAL], 1600)
+        mark_crashed(st, [(10000, "PLA-2")], d)
+        self.assertEqual(st["model_down"][LOCAL], 10000 + 6 * 3600)
+        st2 = {"oc_crashes": {LOCAL: [1000]}}
+        mark_crashed(st2, [(1000 + 13 * 3600, "PLA-2")], d)  # older than 12 h: a single crash again
+        self.assertEqual(st2["model_down"][LOCAL], 1000 + 13 * 3600 + 600)
+
     def test_crash_never_shortens_a_longer_quota_mark(self):
         from review import mark_crashed
         st = {"model_down": {FLINT: 90000}}
