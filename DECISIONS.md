@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-23: move GitHub issue to `fx:needs-owner` when a passing PR cannot auto-merge
+**Why:** When a passing PR touched audio or risky files (or had a no-auto-merge spec), `review()` labeled the PR `needs-owner` via `ask_owner()` but left the GitHub issue in `fx:review`. The supervisor then woke after 3 hours thinking the card was stuck in review, and the owner push never fired. The same gap existed when a hung review job escalated to the owner.
+**Change:** Call `set_state(iss["id"], "fx:needs-owner")` in `review()` before `ask_owner()` on non-auto-mergeable passes, and `set_state(key, "fx:needs-owner")` in `review_job_step()` when hung reviews escalate to the owner. No-op on Linear (`TRACKER` is `None`).
+**Undo:** remove those two `set_state(..., "fx:needs-owner")` calls in `review.py`.
+
 ## 2026-12-23: configurable `classifier` chain (FW-157)
 **Why:** Projects using Antigravity or Gemini API should be able to classify issues without burning Claude Haiku quota.
 **Change:** Added `classifier` to `projectcfg.KNOWN` (default `""`, preserving `decide,haiku,local,keywords`). Accepts a single entry or comma-separated chain of `decide`, `gemini-api[:model]` (default `gemini-2.5-flash-lite`, structured JSON, key stripped/validated and errors logged as type + HTTP status only), `agy[:model]` (default `gemini-helium`), `haiku`, `local`, and `keywords`.

@@ -2828,6 +2828,7 @@ def review(pr, st=None):
     failures = pr_fail_rounds(pr["number"])
     if ok:
         if not small and not auto_merge_ok(pr_files(pr["number"]), iss["description"]):
+            set_state(iss["id"], "fx:needs-owner")
             ask_owner(pr, f"Review passed, but PR #{pr['number']} touches risky files or its issue says not to merge, so you must merge it.")
             comment(iss["id"], f"{body}\n\nPR #{pr['number']} passed review. It touches risky files or its issue says not to merge, so @{OWNER} must merge it "
                                f"(or reply `approved`).", as_owner=False)
@@ -5495,6 +5496,8 @@ def review_job_step(st, now=None):
         set_status(job["sha"], "failure", f"review job stopped {REVIEW_JOB_STOPS} times; the owner decides")
         pr = json.loads(sh("gh", "pr", "view", str(job["pr"]), "--repo", REPO, "--json",
                            "number,title,labels,headRefName,headRefOid").stdout or "{}")
+        if key := pr_key(pr):
+            set_state(key, "fx:needs-owner")
         ask_owner(pr, f"The review of PR #{job['pr']} hung {REVIEW_JOB_STOPS} times on the same head, so it was "
                       "stopped. Review and merge it yourself, or comment what to change.")
         print(f"review job for PR #{job['pr']}: stopped {REVIEW_JOB_STOPS} times, sent to the owner", file=sys.stderr)
