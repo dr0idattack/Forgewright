@@ -63,6 +63,14 @@ class SharedPromptsTests(unittest.TestCase):
         blocked_log = "BEGIN PR REPORT\nBLOCKED: missing asset\nEND PR REPORT"
         self.assertFalse(prompts.report_only_fix_ready("github", pr, blocked_log, []))
 
+    def test_whole_report_of_an_interrupted_run_is_empty(self):
+        # A side-lane job stopped as hung left only its talk and exit noise; the PR body showed it as the summary.
+        log = ("Now running the tests, waiting on the simulator lock.\n"
+               "terminating 1 background task(s) on exit\nerror: interrupted\n")
+        self.assertEqual(prompts.whole_report(log), "")
+        marked = "BEGIN PR REPORT\n## Summary\nDone.\nEND PR REPORT\nterminating 1 background task(s) on exit\nerror: interrupted"
+        self.assertEqual(prompts.whole_report(marked), "## Summary\nDone.")
+
     def test_blocked_reason(self):
         self.assertEqual(prompts.blocked_reason("Notes\nBLOCKED: needs key", "github"), "needs key")
         self.assertEqual(prompts.blocked_reason("Notes\nBLOCKED: needs key", "linear"), "")
