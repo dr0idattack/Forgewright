@@ -1139,3 +1139,11 @@ skipped `plan_github()` and went straight to the local model with no step plan (
 saw no worktree process and woke a supervisor for "draft untouched, no live builder" (false alarm).
 **Change:** `held_builders(states)` adds each lane's `state["agy"]` key to `live` in `mac/supervise.py`.
 **Undo:** drop `held_builders(states)` from the `live` line in `main()`.
+
+## 2026-12-24: a second OpenCode crash in 12 hours holds the model 6 hours
+**Why:** the free OpenCode model crashed every real session ("Recursive JSON schemas are not currently supported", a
+tool-schema error) but passed the plain "Reply with: ok" probe, so after each 10-minute hold the factory routed to it
+again: 3 builder starts lost in 9 hours on one lane, more on others.
+**Change:** `mark_crashed` keeps crash times per model in `state["oc_crashes"]`; a second crash within 12 hours sets
+`model_down` to 6 hours.
+**Undo:** use `DOWN_SECS` for every crash in `mark_crashed`.

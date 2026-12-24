@@ -1144,13 +1144,16 @@ def desc_model(desc):
 
 
 def mark_crashed(st, crashes, descs):
-    """A crash takes the model of its issue (else the cloud exec model) down for 10 minutes from the crash."""
-    down = st.setdefault("model_down", {})
+    """A crash takes the model of its issue (else the cloud exec model) down for 10 minutes from the crash.
+    A second crash within 12 hours holds it 6 hours: a tool-schema crash passes the plain probe (Dec 24)."""
+    down, seen = st.setdefault("model_down", {}), st.setdefault("oc_crashes", {})
     for ts, key in crashes:
         model = desc_model(descs.get(key)) if key else None
         if not model or "/" not in model:
             model = oc_exec_model()
-        down[model] = max(down.get(model, 0), ts + DOWN_SECS)
+        times = sorted({t for t in seen.get(model, []) if ts - t < 12 * 3600} | {ts})
+        seen[model] = times
+        down[model] = max(down.get(model, 0), ts + (6 * 3600 if len(times) > 1 else DOWN_SECS))
 
 
 def errored_sessions(log_text, now, window=6 * 3600):
