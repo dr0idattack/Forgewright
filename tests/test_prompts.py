@@ -27,6 +27,8 @@ class SharedPromptsTests(unittest.TestCase):
         self.assertIn("GitHub issue DR-12 (owner/repo)", gh)
         self.assertIn("GH_RULE", gh)
         self.assertIn("BEGIN PR REPORT", gh)
+        self.assertIn("pr_lint.py", gh)
+        self.assertIn("verbatim", gh)
 
         lin = prompts.builder_prompt(
             "linear", "PLA-12", "Fix crash", repo="owner/repo",
