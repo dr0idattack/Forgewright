@@ -124,6 +124,22 @@ def deps_open(i, open_numbers):
     return [int(n) for n in re.findall(r"#(\d+)", m.group(1))] if m else []
 
 
+def _review_busy(st, now, pass_running=False):
+    """True while the single-slot reviewer is working through a queue (active job, just-finished job, or recent review)."""
+    job = st.get("review_job")
+    if job:
+        if pass_running or not job.get("pid") or pid_alive(job["pid"]):
+            return True
+        done = (job.get("file") or "") + ".done"
+        try:
+            if os.path.exists(done) and now - os.path.getmtime(done) < DEAD_GRACE:
+                return True
+        except OSError:
+            pass
+    last_rev = max((r[0] for r in (st.get("reviews") or []) if isinstance(r, (list, tuple)) and r), default=0)
+    return now - last_rev < READY_STUCK
+
+
 def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=False, closed=None, resumed=0):
     """(problems for Claude, holdups for the owner). issues: gh issue list JSON (number,title,labels,updatedAt,body).
     closed: {number: closedAt epoch} of recently closed issues; a ready card waits from when its last dependency closed.
@@ -138,6 +154,7 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
     # on the next pass (demogame Dec 8: ten ready cards woke Claude minutes after #398 went to review).
     working = {LANE_JOB[x] for i in issues for x in labels(i) if x in LANE_JOB
                and LANE_MOVED & set(labels(i)) and now - epoch(i["updatedAt"]) < READY_STUCK}
+    review_busy = _review_busy(st, now, pass_running=pass_running)
     pass_started = st.get("pass_started") or 0
     pass_ended = (st.get("now") or {}).get("at") or 0
     for i in issues:
@@ -172,6 +189,8 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
         elif any(s in lb for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review")) and f"{prefix}-{n}" not in live:
             stage = next(s for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review") if s in lb)
             if stage == "fx:plan" and blocked:
+                continue
+            if stage == "fx:review" and review_busy:
                 continue
             stage_age = ready_age if stage == "fx:plan" else min(age, now - resumed)
             if stage_age >= STAGE_STUCK:
