@@ -6,7 +6,9 @@ label/comment/owner-answer semantics and Mac/Linear defaults untouched.
 import re
 
 BLOCKED_LINE = re.compile(r"^[\s*>-]*BLOCKED:[\s*]*(.+)", re.M)
-AGY_NOISE = re.compile(r"^root agent idle;|\(`task-\d+`\)|Not pushed and no PR opened")
+AGY_NOISE = re.compile(r"^root agent idle;|\(`task-\d+`\)|Not pushed and no PR opened"
+                       r"|^terminating \d+ background task\(s\) on exit|^error: interrupted")
+AGY_INTERRUPTED = re.compile(r"^error: interrupted\s*$", re.M)  # the job was stopped: its talk is not a report
 AGY_WARNING = re.compile(r"^warning: Invalid .*?^Fix: replace [^\n]*\n?", re.S | re.M)
 REPORT_MAX = 24000  # GitHub takes 65536 characters in a PR body
 
@@ -69,6 +71,8 @@ def whole_report(log, report_max=REPORT_MAX):
     marked = re.findall(r"^BEGIN PR REPORT\s*$\n(.*?)^END PR REPORT\s*$", text, re.S | re.M)
     if marked:
         text = marked[-1].strip()
+    elif AGY_INTERRUPTED.search(log or ""):
+        return ""  # a stopped job's narration became the PR summary (2026-12-24)
     else:
         text = re.sub(r"^(?:BEGIN|END) PR REPORT\s*$\n?", "", text, flags=re.M)
         heading = re.search(r"^#{1,4} \S", text, re.M)  # talk about running jobs comes before the first heading
