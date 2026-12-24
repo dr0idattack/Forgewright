@@ -20,7 +20,7 @@ def command(spec, prompt, claude_model, claude_flags, write=False, claude="claud
         return [opencode, "run", "-m", model, "--format", "default", prompt], None
     if kind == "antigravity":
         return [agy, "--dangerously-skip-permissions", "--model", model or "gemini-4-neon",
-                "--effort", "medium", "--output-format", "text", "-p", prompt], None
+                "--effort", "medium", "--output-format", "text", "--print-timeout", "15m", "-p", prompt], None
     if kind == "cmd":
         tokens = shlex.split(model)
         if not tokens:
