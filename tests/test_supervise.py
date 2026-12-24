@@ -5,7 +5,7 @@ import tempfile
 import time
 import calendar
 
-from supervise import (find_problems, last_events, loop_age, new_problems, newest_process_starts, no_pr_counts,
+from supervise import (find_problems, held_builders, last_events, loop_age, new_problems, newest_process_starts, no_pr_counts,
                        queued_only, queued_sessions, review_issues, reviewed_lately, session_starts)
 
 NOW = 1_000_000.0
@@ -304,3 +304,15 @@ class SupervisorDirTests(unittest.TestCase):
     def test_without_the_setting_it_is_the_app_repo(self):
         import supervise, localcfg
         self.assertEqual(supervise.workdir({}.get), os.path.expanduser(f"~/dev/{localcfg.APP.lower()}"))
+
+
+class HeldBuildersTests(unittest.TestCase):
+    """2026-12-24: an Antigravity fix round ended at 10:29:48; review.py pushed it at 10:31:24. A tick between
+    saw no worktree process and woke a supervisor for a draft that review.py still held in state["agy"]."""
+
+    def test_agy_record_counts_as_live(self):
+        self.assertEqual(held_builders([{"agy": {"key": "PLA-7", "pid": 1}}, {}, {"agy": None}]), {"PLA-7": 0})
+
+    def test_held_draft_is_silent(self):
+        prs = [pr(7, 48, draft=True)]
+        self.assertEqual(find_problems({}, prs, live=held_builders([{"agy": {"key": "PLA-7"}}]), log_age=0, now=NOW), [])
