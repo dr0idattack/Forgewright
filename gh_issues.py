@@ -319,8 +319,9 @@ class GitHubTracker:
             self.set_description(key, new)
 
     def create_issue(self, title, description, priority=None):
+        state = "fx:ready" if priority == 1 else "fx:plan"
         args = ["issue", "create", "--repo", self.repo, "--title", title, "--body-file", "-",
-                "--label", "fx:ready", "--label", "owner:local"]
+                "--label", state, "--label", "owner:local"]
         if priority:
             args += ["--label", f"priority:{priority}"]
         url = self.gh(*args, input=description).strip()

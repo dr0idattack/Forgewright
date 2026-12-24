@@ -155,6 +155,11 @@ class GitHubTrackerTests(unittest.TestCase):
         self.assertEqual(t.create_issue("t", "d", priority=1), "DR-77")
         create = self.gh.calls[-1][0]
         self.assertIn("priority:1", create)
+        self.assertIn("fx:ready", create)
+        t.create_issue("followup", "details")
+        followup_create = self.gh.calls[-1][0]
+        self.assertIn("fx:plan", followup_create)
+        self.assertNotIn("fx:ready", followup_create)
         t.close_issue("DR-77", "done")
         self.assertEqual(self.gh.calls[-1][0][:3], ("issue", "close", "77"))
         self.assertEqual([lb["name"] for lb in self.gh.issues[77]["labels"]], ["fx:merged"])

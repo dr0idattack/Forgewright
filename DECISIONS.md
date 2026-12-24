@@ -1125,3 +1125,11 @@ runner from the description. Codex ran again, waited on the simulator lock and s
 between, failed on "no screen recording", and cost a fix round (PR #139; the same on PR #126).
 **Change:** `needs_review` gets `busy=builder_busy(...)`: a live Cyrus session or an active side-lane job on the key.
 **Undo:** pass `session_running(live, pr_key(pr))` again in the review loop.
+
+## 2026-12-23: GitHub follow-ups start in `fx:plan` so local builders get a step plan
+**Why:** `gh_issues.create_issue` labeled every new issue `fx:ready` + `owner:local`, so arbiter-filed follow-ups
+skipped `plan_github()` and went straight to the local model with no step plan (2/3 first-try pass with step plans vs
+0/2 without).
+**Change:** `gh_issues.create_issue` uses `fx:plan` for normal issues and keeps `fx:ready` only for `priority == 1`
+(urgent red-main fixes).
+**Undo:** revert `state` to `"fx:ready"` in `gh_issues.create_issue`.
