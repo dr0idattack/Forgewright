@@ -3913,6 +3913,14 @@ class SoundGuardTests(unittest.TestCase):
         self.assertEqual(sound_guard({"title": "t", "description": text}, ["App/Audio.swift"], v)["verdict"], "pass")
         self.assertEqual(sound_guard({"title": "t", "description": "Zero crashes. Add a new hit sound."}, ["App/a.swift"], v)["verdict"], "fail")
 
+    def test_music_tests_are_not_a_sound_request(self):
+        # 2026-12-23: an echo bug fix said "passes all existing + new music tests" and failed 3 reviews on "no audio file".
+        from review import sound_guard
+        v = {"verdict": "pass", "findings": []}
+        for text in ("`xcodebuild test` passes all existing + new music tests cleanly.", "Add audio test coverage."):
+            self.assertEqual(sound_guard({"title": "t", "description": text}, ["App/Music.swift"], v)["verdict"], "pass", text)
+        self.assertEqual(sound_guard({"title": "t", "description": "Add new music for the boss."}, ["App/a.swift"], v)["verdict"], "fail")
+
     def test_audio_path_is_not_a_sound_request(self):
         # Demo Game #220/#222: "add scripts/core/audio.gd" asked for code, the guard read it as "add audio".
         from review import sound_guard
