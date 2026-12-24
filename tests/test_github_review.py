@@ -105,6 +105,47 @@ class GitHubReview(unittest.TestCase):
         tracker.set_state.assert_not_called()
         self.assertIn("Merge of PR #9 failed", tracker.comment.call_args.args[1])
 
+    def test_passing_risky_pr_moves_issue_to_needs_owner(self):
+        import contextlib
+        r = self.r
+        tracker = mock.Mock()
+        pr = {"number": 42, "headRefName": "opencode/dr-14", "headRefOid": "abc1234", "title": "DR-14: add sound", "labels": []}
+        iss = {"id": "DR-14", "title": "DR-14: add sound", "description": "Spec"}
+        verdict = {"verdict": "pass", "criteria": [], "findings": []}
+        tree_ctx = mock.MagicMock()
+        tree_ctx.__enter__.return_value = "/tmp"
+        with contextlib.ExitStack() as stack:
+            for attr, kw in (
+                ("TRACKER", {"new": tracker}),
+                ("issue", {"return_value": iss}),
+                ("fast_track_issue", {"return_value": False}),
+                ("set_status", {}),
+                ("doing", {}),
+                ("pr_tree", {"return_value": tree_ctx}),
+                ("sh", {"side_effect": lambda *a, **k: Done("")}),
+                ("scan_pr", {"return_value": {"block": [], "warn": [], "missing": ()}}),
+                ("self_check", {"return_value": ([], "body")}),
+                ("acceptance_gate", {"return_value": []}),
+                ("make_previews", {"return_value": ""}),
+                ("screenshot_previews", {"return_value": ""}),
+                ("run_reviewer", {"return_value": "ok"}),
+                ("fallback_reviewer", {"return_value": None}),
+                ("parse_verdict", {"return_value": verdict}),
+                ("ui_guard", {"side_effect": lambda names, shots, v, diff_text: v}),
+                ("sound_guard", {"side_effect": lambda iss, names, v: v}),
+                ("motion_guard", {"side_effect": lambda diff_text, shots, v: v}),
+                ("pr_open", {"return_value": True}),
+                ("pr_fail_rounds", {"return_value": 0}),
+                ("pr_files", {"return_value": [{"path": "assets/audio/hit.wav", "changeType": "ADDED"}]}),
+                ("auto_merge_ok", {"return_value": False}),
+                ("comment", {}),
+            ):
+                stack.enter_context(mock.patch.object(r, attr, **kw))
+            asked = stack.enter_context(mock.patch.object(r, "ask_owner"))
+            r.review(pr)
+        asked.assert_called_once()
+        tracker.set_state.assert_called_once_with("DR-14", "fx:needs-owner")
+
 
 if __name__ == "__main__":
     unittest.main()
