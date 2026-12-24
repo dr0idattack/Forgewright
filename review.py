@@ -4064,7 +4064,14 @@ def push_branch(tree, branch, replace=False, lease=None):
     None when the remote cannot be reached, so the caller retries instead of calling the owner (Dec 9).
     replace: new work with no open PR overwrites a branch a closed PR left behind (Dec 14).
     lease: the branch head the fix round started from; a round that rewrote its branch (an arbiter reset) replaces it
-    while nobody else has moved it (Dec 14)."""
+    while nobody else has moved it (Dec 14). A hung push is None too: retry, not a failed step (2026-12-23)."""
+    try:
+        return _push_branch(tree, branch, replace, lease)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def _push_branch(tree, branch, replace, lease):
     if sh("git", "push", "origin", f"HEAD:refs/heads/{branch}", cwd=tree).returncode == 0:
         return True
     if replace:  # replace only the head we just saw, never a branch that moved since

@@ -5070,6 +5070,13 @@ class AgyPushBehindTests(unittest.TestCase):
         self.run("git", "remote", "set-url", "origin", "/nonexistent/origin.git", cwd=self.b)
         self.assertIsNone(review.push_branch(self.b, "fix"))
 
+    def test_hung_push_is_retried_not_a_crash(self):
+        """2026-12-23: a git push hung 30 minutes, timed out and failed the whole Linear step."""
+        import review, subprocess
+        hung = subprocess.TimeoutExpired(("git", "push"), 600)
+        with mock.patch.object(review, "sh", side_effect=hung):
+            self.assertIsNone(review.push_branch(self.b, "fix"))
+
     def test_new_work_replaces_a_branch_left_by_a_closed_pr(self):
         """Dec 14: a card restarted from main after its PR closed; the old branch blocked the push and it went to the owner."""
         import review
