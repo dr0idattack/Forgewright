@@ -82,6 +82,32 @@ class FindProblems(unittest.TestCase):
         p, _ = s.find_problems([iss(222, ["fx:plan", "owner:local"], 400)], {}, {"DR-222"}, 0, NOW)
         self.assertEqual(p, [])
 
+    def test_review_card_waits_while_review_lane_is_busy(self):
+        card = iss(505, ["fx:review", "owner:agy"], 240)
+        # Active review job with a live PID: queued cards in fx:review are waiting their turn, not stuck.
+        st_live = {"review_job": {"pr": 499, "pid": os.getpid()}}
+        self.assertEqual(s.find_problems([card], st_live, set(), 0, NOW)[0], [])
+        # Between jobs, a review completed within READY_STUCK still means the review queue is moving.
+        st_recent = {"review_job": None, "reviews": [[NOW - 300, "DR-499", "pass"]]}
+        self.assertEqual(s.find_problems([card], st_recent, set(), 0, NOW)[0], [])
+        # A review job that just finished and wrote .done is waiting for the next pass to collect it.
+        with tempfile.TemporaryDirectory() as home:
+            job_file = os.path.join(home, "review-job-499.json")
+            done_file = job_file + ".done"
+            open(done_file, "w").close()
+            os.utime(done_file, (NOW - 60, NOW - 60))
+            st_done = {"review_job": {"pr": 499, "pid": 999999999, "file": job_file}}
+            self.assertEqual(s.find_problems([card], st_done, set(), 0, NOW)[0], [])
+            # Once the .done file is stale past DEAD_GRACE with no recent reviews, alert.
+            os.utime(done_file, (NOW - s.DEAD_GRACE - 60, NOW - s.DEAD_GRACE - 60))
+            self.assertTrue(any("#505" in x and "fx:review" in x for x in s.find_problems([card], st_done, set(), 0, NOW)[0]))
+        # Idle review lane (no live job and last review older than READY_STUCK): alert.
+        st_idle = {"review_job": None, "reviews": [[NOW - s.READY_STUCK - 60, "DR-499", "pass"]]}
+        self.assertTrue(any("#505" in x and "fx:review" in x for x in s.find_problems([card], st_idle, set(), 0, NOW)[0]))
+        # Dead review job PID with no .done file and no recent review: alert.
+        st_dead = {"review_job": {"pr": 499, "pid": 999999999}}
+        self.assertTrue(any("#505" in x and "fx:review" in x for x in s.find_problems([card], st_dead, set(), 0, NOW)[0]))
+
     def test_plan_card_waits_for_dependencies_and_counts_from_unblock(self):
         dep = iss(5, ["fx:building", "owner:agy"], 10)
         card = iss(6, ["fx:plan", "owner:local"], 400, body="Depends on: #5")
