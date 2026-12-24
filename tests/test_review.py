@@ -284,6 +284,27 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(fallback_reviewer("codex", "claude", out, agy_up=False), "opencode")
         self.assertIsNone(fallback_reviewer("claude", "claude", out, agy_up=False, tried={"codex", "opencode"}))
 
+    def test_antigravity_builder_reviews_as_last_resort_and_skips_down_providers(self):
+        out = "ERROR: You've hit your usage limit."
+        # On Mac/Linear, down codex is skipped when `up` is given -> opencode before self-review.
+        self.assertEqual(
+            fallback_reviewer("antigravity", "claude", out, agy_up=True, up={"antigravity", "claude"}),
+            "opencode",
+        )
+        # On GitHub (no opencode reviewer), down codex is skipped and antigravity reviews last-resort.
+        with mock.patch.object(_review, "BACKEND", "github"):
+            self.assertEqual(
+                fallback_reviewer("antigravity", "claude", out, agy_up=True, up={"antigravity", "claude"}),
+                "antigravity",
+            )
+            self.assertEqual(
+                fallback_reviewer("antigravity", "codex", out, agy_up=True, tried={"claude"}),
+                "antigravity",
+            )
+            self.assertIsNone(
+                fallback_reviewer("antigravity", "codex", out, agy_up=False, tried={"claude"}),
+            )
+
 
 class BalanceTests(unittest.TestCase):
     def test_least_busy_agent_gets_codex_work(self):
