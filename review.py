@@ -3506,12 +3506,14 @@ def lessons_version():
 
 def local_plan(title, desc, key=""):
     """A short step plan from Claude (read-only tools) for a small local model."""
-    last = ("Last step: commit on the current branch. Do not push and do not open a PR; the factory does that. "
+    lint_cmd = "python3 ~/.forgewright/factory/pr_lint.py" if BACKEND == "github" else "python3 ~/.cyrus/factory/pr_lint.py"
+    last = (f"Last step: run `{lint_cmd}`, fix every finding, commit on the current branch, and report each check's verbatim pass output. "
+            "Do not push and do not open a PR; the factory does that. "
             if BACKEND == "github" else "Last step: commit, push and open the PR. " + PLAN_PUSH_RULE + " ")
     ask = (f"Write a step plan for a small local open-weight coding model that will do this {TRACKER_NAME} issue in this repository.\n\n"
            f"Title: {title}\n\n{desc}{lessons_text(key=key)}\n\nRead only the files you need. Then reply with ONLY a numbered list of at most "
-           f"{15 if FAILED_MARK in (desc or '') else 8} steps. Each step names the exact file and lines, the exact edit, and one exact check command with the "
-           "expected result. Stay on the current git branch; never create or switch branches. "
+           f"{15 if FAILED_MARK in (desc or '') else 8} steps. Cover every acceptance item in the issue 1-to-1; each step names the exact file and lines, "
+           "the exact edit, and one exact check command with the expected result. Stay on the current git branch; never create or switch branches. "
            f"The model has no {TRACKER_NAME} access: to report something, it writes it in its final answer. " + last + "Use the test commands from AGENTS.md. "
            f"{GITHUB_BUILDER_RULE if BACKEND == 'github' else BUILDER_PR_RULE} No preamble.")
     sh("git", "fetch", "-q", "origin", cwd=SOURCE)

@@ -61,6 +61,17 @@ class Wiring(unittest.TestCase):
         heads = [(a, k) for a, k in calls if a[0] == "codex"]
         self.assertEqual(len(heads), 2)
         self.assertTrue(all(k["input"] in ("ARB",) or "step plan" in k["input"] for a, k in heads))
+        plan_prompt = next(k["input"] for _, k in heads if "step plan" in k["input"])
+        self.assertIn("1-to-1", plan_prompt)
+        self.assertIn("pr_lint.py", plan_prompt)
+        calls.clear()
+        with mock.patch.object(review, "HEAD", "codex:gpt-x"), \
+                mock.patch.object(review, "BACKEND", "github"), \
+                mock.patch.object(review, "sh", side_effect=lambda *a, **k: calls.append((a, k)) or ok):
+            review.local_plan("T", "D")
+        gh_plan = next(k["input"] for a, k in calls if a[0] == "codex")
+        self.assertIn("1-to-1", gh_plan)
+        self.assertIn("~/.forgewright/factory/pr_lint.py", gh_plan)
 
     def test_supervisor_wakes_the_head_with_full_access(self):
         import supervise_gh

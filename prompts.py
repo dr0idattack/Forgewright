@@ -24,7 +24,8 @@ def capabilities(backend):
     }
 
 
-def builder_prompt(backend, key, text, repo, lane_mark, lessons, github_rule, linear_rule):
+def builder_prompt(backend, key, text, repo, lane_mark, lessons, github_rule, linear_rule,
+                   pr_lint_path="~/.forgewright/factory/pr_lint.py"):
     """Build the side-lane builder prompt for either GitHub or Linear."""
     if backend == "github":
         return (f"[{lane_mark}] You work on GitHub issue {key} ({repo}) in this git worktree. Follow AGENTS.md. "
@@ -32,7 +33,8 @@ def builder_prompt(backend, key, text, repo, lane_mark, lessons, github_rule, li
                 f"{text}{lessons}"
                 "\n\nCommit your work on this branch. Do not push and do not open a PR; the factory does that. "
                 f"{github_rule} "
-                "Put your final summary and all requested evidence between standalone lines BEGIN PR REPORT and END PR REPORT. Keep BLOCKED inside if applicable.")
+                f"Before you end, run `python3 {pr_lint_path}` in this worktree and fix every finding (no scratch files or stray sidecars). "
+                "Put your final summary and each acceptance command's verbatim pass output between standalone lines BEGIN PR REPORT and END PR REPORT. Keep BLOCKED inside if applicable.")
     return (f"You work on Linear issue {key} in this git worktree. Follow AGENTS.md (red/green TDD; run "
             f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}"
             f"{lessons}\n\n"
