@@ -6066,16 +6066,16 @@ def test_arbiter_fix_pending_waits_longer_while_the_fix_session_still_runs():
 
 
 def test_arbiter_fix_pending_holds_while_queued_behind_busy_github_claude_lane():
-    st = {"claude": {"issue": "EX-9", "pid": 123}}
+    st = {"cl": {"issue": "EX-9", "pid": 123}}
     _review.mark_arbiter_fix(st, "abc", now=1000)
     _review.queue_arbiter_fix(st, "abc", "merge main")
     with mock.patch.object(_review, "BACKEND", "github"):
         assert _review.arbiter_fix_pending(st, "abc", now=1000 + 9000, running=False)
-        # Once Claude starts the fix (sha recorded in claude_fixed), normal timeout resumes
-        st["claude_fixed"] = ["abc"]
+        # Once Claude starts the fix (sha recorded in cl_fixed), normal timeout resumes
+        st["cl_fixed"] = ["abc"]
         assert not _review.arbiter_fix_pending(st, "abc", now=1000 + 9000, running=False)
     # Mac/Linear default is unchanged
-    st.pop("claude_fixed", None)
+    st.pop("cl_fixed", None)
     with mock.patch.object(_review, "BACKEND", "linear"):
         assert not _review.arbiter_fix_pending(st, "abc", now=1000 + 9000, running=False)
 
