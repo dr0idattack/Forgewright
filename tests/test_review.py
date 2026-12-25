@@ -447,6 +447,37 @@ class AgyFixTests(unittest.TestCase):
             self.assertFalse(review.commit_leftovers("/tree", "PLA-337"))
         self.assertFalse(any(c[0][:2] == ("git", "commit") for c in sh.call_args_list))
 
+    def test_commit_leftovers_drops_stray_sidecars_without_committing(self):
+        import review
+        calls = []
+        def fake(*a, **k):
+            calls.append(a)
+            if a[:2] == ("git", "status"):
+                return mock.Mock(stdout="?? scripts/unrelated.gd.uid\n?? shaders/other.gdshader.uid\n", stderr="", returncode=0)
+            if a[:3] == ("git", "diff", "--name-only"):
+                return mock.Mock(stdout="scripts/changed.gd\n", stderr="", returncode=0)
+            return mock.Mock(stdout="", stderr="", returncode=0)
+        with mock.patch.object(review, "sh", side_effect=fake):
+            self.assertFalse(review.commit_leftovers("/tree", "PRJ-10"))
+        self.assertIn(("git", "clean", "-f", "--", "scripts/unrelated.gd.uid", "shaders/other.gdshader.uid"), calls)
+        self.assertFalse(any(c[:2] == ("git", "commit") for c in calls))
+
+    def test_commit_leftovers_keeps_sidecar_for_changed_source_and_drops_stray(self):
+        import review
+        calls = []
+        def fake(*a, **k):
+            calls.append(a)
+            if a[:2] == ("git", "status") and sum(c[:2] == ("git", "status") for c in calls) == 1:
+                return mock.Mock(stdout=" M scripts/edited.gd\n?? scripts/edited.gd.uid\n?? scripts/committed.gd.uid\n?? scripts/stray.gd.uid\n",
+                                 stderr="", returncode=0)
+            if a[:3] == ("git", "diff", "--name-only"):
+                return mock.Mock(stdout="scripts/committed.gd\n", stderr="", returncode=0)
+            return mock.Mock(stdout="", stderr="", returncode=0)
+        with mock.patch.object(review, "sh", side_effect=fake):
+            self.assertTrue(review.commit_leftovers("/tree", "PRJ-11"))
+        self.assertIn(("git", "clean", "-f", "--", "scripts/stray.gd.uid"), calls)
+        self.assertTrue(any(c[:2] == ("git", "commit") for c in calls))
+
     def test_failed_antigravity_draft_needs_fix_once_per_head(self):
         pr = {"isDraft": True, "headRefOid": "abc"}
         self.assertTrue(needs_agy_fix(pr, "failure", "antigravity", fixed=[]))

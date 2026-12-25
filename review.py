@@ -3518,7 +3518,8 @@ def lessons_version():
 def local_plan(title, desc, key=""):
     """A short step plan from Claude (read-only tools) for a small local model."""
     lint_cmd = "python3 ~/.forgewright/factory/pr_lint.py" if BACKEND == "github" else "python3 ~/.cyrus/factory/pr_lint.py"
-    last = (f"Last step: run `{lint_cmd}`, fix every finding, commit on the current branch, and report each check's verbatim pass output. "
+    last = (f"Last step: commit on the current branch, then run `{lint_cmd}` (it inspects committed `origin/main...HEAD`) "
+            "and the final acceptance checks at HEAD, fix any finding and commit again, and report each check's verbatim pass output. "
             "Do not push and do not open a PR; the factory does that. "
             if BACKEND == "github" else "Last step: commit, push and open the PR. " + PLAN_PUSH_RULE + " ")
     ask = (f"Write a step plan for a small local open-weight coding model that will do this {TRACKER_NAME} issue in this repository.\n\n"
@@ -4099,13 +4100,33 @@ def leftover_message(key, title=""):
     return prompts.leftover_message(BACKEND, key, title)
 
 
+def _porcelain_path(line):
+    path = line[3:].split(" -> ")[-1].strip()
+    return path[1:-1] if len(path) >= 2 and path[0] == path[-1] == '"' else path
+
+
 def commit_leftovers(tree, key, title=""):
     """Commit edits an Antigravity run left uncommitted, so cleanup never deletes finished work (PR #302)."""
     status = sh("git", "status", "--porcelain", cwd=tree)
     if status.returncode != 0:
         return None
-    if not status.stdout.strip():
+    lines = [l for l in status.stdout.splitlines() if l.strip()]
+    if not lines:
         return False
+    untracked_sidecars = [(_porcelain_path(l), l) for l in lines
+                          if l.startswith("?? ") and _porcelain_path(l).endswith((".uid", ".import"))]
+    if untracked_sidecars:
+        diff = sh("git", "diff", "--name-only", "origin/main...HEAD", cwd=tree)
+        if diff.returncode == 0:
+            sources = set(diff.stdout.splitlines()) | {_porcelain_path(l) for l in lines}
+            strays = [p for p, _ in untracked_sidecars if p.rsplit(".", 1)[0] not in sources]
+            if strays:
+                if sh("git", "clean", "-f", "--", *strays, cwd=tree).returncode != 0:
+                    return None
+                stray_set = set(strays)
+                lines = [l for l in lines if not (l.startswith("?? ") and _porcelain_path(l) in stray_set)]
+                if not lines:
+                    return False
     if sh("git", "add", "-A", cwd=tree).returncode != 0:
         return None
     if sh("git", "commit", "-q", "-m", leftover_message(key, title), cwd=tree).returncode != 0:
