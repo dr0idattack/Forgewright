@@ -108,6 +108,23 @@ class FindProblems(unittest.TestCase):
         st_dead = {"review_job": {"pr": 499, "pid": 999999999}}
         self.assertTrue(any("#505" in x and "fx:review" in x for x in s.find_problems([card], st_dead, set(), 0, NOW)[0]))
 
+    def test_review_card_waits_while_owner_builder_lane_is_busy(self):
+        card = iss(506, ["fx:review", "owner:claude"], 240)
+        # Idle review lane, but the card's own builder lane is actively running a fix/build job: queued, not stuck.
+        st_cl_live = {"review_job": None, "cl": {"pid": os.getpid(), "key": "DR-500"}}
+        self.assertEqual(s.find_problems([card], st_cl_live, set(), 0, NOW)[0], [])
+        # Between jobs in the card's own builder lane (another card of that lane moved within READY_STUCK): not stuck.
+        sibling = iss(500, ["fx:building", "owner:claude"], 2)
+        self.assertEqual(s.find_problems([card, sibling], {"review_job": None, "cl": None}, set(), 0, NOW)[0], [])
+        # A different builder lane being busy does not excuse this card.
+        st_other = {"review_job": None, "cl": None, "agy": {"pid": os.getpid(), "key": "DR-501"}}
+        self.assertTrue(any("#506" in x and "fx:review" in x for x in s.find_problems([card], st_other, set(), 0, NOW)[0]))
+        # A dead PID on the card's builder lane (outside a running pass) still alerts.
+        st_cl_dead = {"review_job": None, "cl": {"pid": 999999999, "key": "DR-500"}}
+        self.assertTrue(any("#506" in x and "fx:review" in x for x in s.find_problems([card], st_cl_dead, set(), 0, NOW)[0]))
+        # While a pass is running, a just-ended builder lane job is being collected and does not alert.
+        self.assertEqual(s.find_problems([card], st_cl_dead, set(), 0, NOW, pass_running=True)[0], [])
+
     def test_plan_card_waits_for_dependencies_and_counts_from_unblock(self):
         dep = iss(5, ["fx:building", "owner:agy"], 10)
         card = iss(6, ["fx:plan", "owner:local"], 400, body="Depends on: #5")

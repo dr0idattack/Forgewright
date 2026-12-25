@@ -140,6 +140,18 @@ def _review_busy(st, now, pass_running=False):
     return now - last_rev < READY_STUCK
 
 
+def _lane_busy(st, job, working, pass_running=False):
+    """True while a builder lane is actively working (live job or recent card move), so queued fix rounds wait."""
+    if not job:
+        return False
+    if job in working:
+        return True
+    active = st.get(job)
+    if not active:
+        return False
+    return pass_running or not active.get("pid") or pid_alive(active["pid"])
+
+
 def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=False, closed=None, resumed=0):
     """(problems for Claude, holdups for the owner). issues: gh issue list JSON (number,title,labels,updatedAt,body).
     closed: {number: closedAt epoch} of recently closed issues; a ready card waits from when its last dependency closed.
@@ -190,7 +202,7 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
             stage = next(s for s in ("fx:plan", "fx:plan-review", "fx:building", "fx:review") if s in lb)
             if stage == "fx:plan" and blocked:
                 continue
-            if stage == "fx:review" and review_busy:
+            if stage == "fx:review" and (review_busy or _lane_busy(st, job, working, pass_running=pass_running)):
                 continue
             stage_age = ready_age if stage == "fx:plan" else min(age, now - resumed)
             if stage_age >= STAGE_STUCK:
