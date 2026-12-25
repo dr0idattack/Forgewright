@@ -4267,7 +4267,7 @@ def _reap_side_job(lane, job, st, prs):
         if esc == "local_replan":
             local_failed(st, key, iid, log)  # new work: plan finer and try again
         elif esc == "agy_to_claude":
-            agy_failed(key, iid, log)  # new work: the last rung of the ladder is Claude
+            agy_failed(key, iid, log, st=st)  # new work: the last rung of the ladder is Claude
         elif esc == "fix_to_claude":
             fix_round_to_claude(key, iid, NAME, log)
         else:
@@ -4686,12 +4686,14 @@ def fix_round_to_claude(key, iid, name, log):
     print(f"{key}: {name} fix round made no commit; Claude runs it")
 
 
-def agy_failed(key, iid, log):
+def agy_failed(key, iid, log, st=None):
     """GitHub: an Antigravity build of new work made no commit, so Claude builds it."""
     desc = issue(key)["description"] or ""
     set_description(iid, re.sub(r"\[agent=antigravity\]", "[agent=claude]", desc))
     swap_owner(iid, "owner:agy", "owner:claude")
     set_state(iid, "fx:ready")
+    if st is not None:
+        st.setdefault("agy_failed_keys", {})[key] = time.time()
     comment(iid, f"Antigravity made no commit, so Claude builds this one.\n\n```\n{log}\n```")
     print(f"{key}: Antigravity made no commit; Claude builds it")
 
@@ -4768,8 +4770,10 @@ def borrow_from_claude(lane, issues, st, today=None):
         return None
     claude_busy = bool(lane_jobs(st, "cl")) or any("fx:building" in i.get("labels", []) and github_lane(i) == "claude" for i in issues)
     active_keys = active_lane_keys(st)
+    agy_failed_keys = st.get("agy_failed_keys") or {}
     ready = [i for i in github_queue(issues) if github_lane(i) == "claude" and not is_blocked(i)
              and i["identifier"] not in active_keys
+             and i["identifier"] not in agy_failed_keys
              and not CLAUDE_PINNED.search(i.get("description") or "")]
     if not ready or (not claude_busy and len(ready) < 2):
         return None
