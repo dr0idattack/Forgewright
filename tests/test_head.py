@@ -72,6 +72,7 @@ class Wiring(unittest.TestCase):
         gh_plan = next(k["input"] for a, k in calls if a[0] == "codex")
         self.assertIn("1-to-1", gh_plan)
         self.assertIn("~/.forgewright/factory/pr_lint.py", gh_plan)
+        self.assertLess(gh_plan.index("commit on the current branch"), gh_plan.index("pr_lint.py"))
 
     def test_supervisor_wakes_the_head_with_full_access(self):
         import supervise_gh
