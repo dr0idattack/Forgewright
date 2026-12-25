@@ -2960,7 +2960,7 @@ def arbiter_fix_pending(st, sha, now=None, running=False):
     if at is None:
         return False
     if (BACKEND == "github" and arbiter_fix_text(st, sha)
-            and sha not in ((st or {}).get("claude_fixed") or []) and lane_jobs(st, "claude")):
+            and sha not in ((st or {}).get("cl_fixed") or []) and lane_jobs(st, "cl")):
         return True
     return (now or time.time()) - at < ARBITER_FIX_WAIT * (2 if running else 1)
 
