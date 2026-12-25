@@ -572,6 +572,22 @@ class BorrowFromLocal(unittest.TestCase):
         self.assertEqual(st["agy"]["model"], "gemini-4-neon")
         self.assertEqual(st["borrowed_claude"], {"day": r.time.strftime("%Y-%m-%d"), "antigravity": 1})
 
+    def test_borrow_from_claude_skips_issue_that_agy_already_failed(self):
+        r = self.r
+        building = gh_issue(882, ["fx:building", "owner:claude"], desc="[agent=claude]\n\nHarder fights.")
+        target = gh_issue(915, ["fx:ready", "owner:claude"], desc="[agent=claude]\n\nFix test.")
+        tracker, st = mock.Mock(), {"cl": {"key": "DR-882", "pid": 123}}
+        with mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.object(r, "issue", return_value={"description": "[agent=antigravity]\n\nFix test."}), \
+             mock.patch.object(r, "set_description"), \
+             mock.patch.object(r, "swap_owner"), \
+             mock.patch.object(r, "set_state"), \
+             mock.patch.object(r, "comment"):
+            r.agy_failed("DR-915", "DR-915", "no commit", st=st)
+        with mock.patch.object(r, "TRACKER", tracker), \
+             mock.patch.object(r, "BORROW_FROM_CLAUDE", 5):
+            self.assertIsNone(r.borrow_from_claude("antigravity", [building, target], st, today="2026-12-24"))
+
     def borrow_and_start(self, auto, desc, difficulty):
         r = self.r
         building = gh_issue(882, ["fx:building", "owner:claude"], desc="[agent=claude]\n\nHarder fights.")
