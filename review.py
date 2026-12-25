@@ -5750,7 +5750,8 @@ def owner_held(i):
     decide = re.match(r"^(?:[a-z]+-\d+\s*[—-]\s*)?decide\b", t) is not None
     # "Android (paused): ..." waits for the owner to lift a pause (PLA-1137).
     # A "Human play-test" needs a person on a real phone; a builder can only stop with no PR (2026-12-12).
-    human = re.search(r"\bhuman play-?test", t) is not None
+    # Anchor at the title start (like "Decide ...") so coding tasks about playtest telemetry are not held.
+    human = re.match(r"^(?:[a-z]+-\d+\s*[—-]\s*)?human play-?test\b", t) is not None
     # A check "on a real device" / "Device check: ..." needs the owner's phone: an agent has none (PLA-1459, PLA-1466).
     device = re.search(r"\b(on|real)[ -](a )?(real )?device\b|^(?:[a-z]+-\d+\s*[—-]\s*)?device check\b", t) is not None
     return decide or human or device

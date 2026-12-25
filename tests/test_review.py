@@ -1747,7 +1747,9 @@ class HealTest(unittest.TestCase):
         import review
         self.assertTrue(review.owner_held({"title": "Human play-test: win rate and minutes per level"}))
         self.assertTrue(review.owner_held({"title": "Human playtest of level 3"}))
+        self.assertTrue(review.owner_held({"title": "REP-100 — Human play-test: level 3"}))
         self.assertFalse(review.owner_held({"title": "Add a play-test button to the debug menu"}))
+        self.assertFalse(review.owner_held({"title": "Log human playtest win/loss stats for balance tuning"}))
 
     def test_real_device_check_is_owner_held(self):
         """2026-12-16: "Verify Encore on a real device" (PLA-1459) and "Device check: level song continuity"
