@@ -274,6 +274,26 @@ def screen_findings(spec, body, changed_files):
             "part too. If the screen needs no change, write `No screen change: <reason>` in the PR body."]
 
 
+# The review fails a changed screen with no screenshot in the PR body (review.ui_guard); builders missed it on two PRs
+# in one day (2026-12-26). The same rule here lets the builder fix it before the push.
+UI_FILE = re.compile("^" + re.escape(localcfg.APP) + r"/(?!.*Tests/).*(View|Screen|Strip|Panel|Layout|Scene|Overlay|Card)\w*\.swift$")
+IMAGE_URL = re.compile(r"https://[^\s)\"'<>]+?(?:\.(?:png|jpe?g|gif)\b|/user-attachments/assets/[0-9a-f-]+)")
+
+
+def screenshot_findings(changed_files, body, diff_text):
+    if body is None or IMAGE_URL.search(body) or NO_SCREEN_CHANGE.search(body):
+        return []
+    ui = {f for f in changed_files if UI_FILE.search(f)}
+    path = ""
+    for line in (diff_text or "").splitlines():
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else ""
+        elif line.startswith("+") and path in ui:
+            return [f"The diff changes a screen ({path}), but the PR body has no screenshot. Attach a screenshot of each "
+                    "changed screen from the iPhone 17 Pro test simulator, or write `No screen change: <reason>`."]
+    return []
+
+
 TEST_PATH = re.compile(r"(?:^|/)(?:test_[^/]+\.py|[^/]+_test\.(?:py|gd)|[^/]+Tests?\.swift|[^/]+Tests?\.kt)$")
 TEST_SKIP = re.compile(r"@pytest\.mark\.skip\b|pytest\.skip\(|@unittest\.skip\b|\bXCTSkip\(")
 SPEC_ASKS_SKIP = re.compile(r"\b(?:skip|xfail|disable\s+test)\b", re.I)
@@ -383,7 +403,7 @@ def main(argv=None):
         with open(os.path.join(".factory", "ISSUE.md"), encoding="utf-8", errors="replace") as fh:
             spec = fh.read()
     findings = lint(body, sha, files, diff, mergeable, images, sources, strict_swift_gate(), has_android_gate(), spec)
-    findings += lessons_findings(files)
+    findings += lessons_findings(files) + screenshot_findings(files, body, diff)
     import scanners  # the same free scanners the review runs, so the builder fixes their findings first (2026-12-15)
     found = scanners.scan(".", [f for f in files if os.path.isfile(f)], diff)
     findings += found["block"]

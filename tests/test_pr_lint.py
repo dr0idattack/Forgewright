@@ -536,3 +536,27 @@ class TestSkipGuardTests(unittest.TestCase):
                            "diff --git a/tests/test_foo.py b/tests/test_foo.py\n+++ b/tests/test_foo.py\n@@ -1 +1,2 @@\n+pytest.skip('nope')\n",
                            "MERGEABLE", spec="Fix test_x.")
         self.assertTrue(any("skip" in f.lower() for f in out))
+
+
+class ScreenshotFindingsTests(unittest.TestCase):
+    """The review fails a changed screen with no screenshot in the PR body (ui_guard); builders missed it on two PRs in
+    one day (2026-12-26), each costing a review round. pr_lint says so before the push."""
+    DIFF = "diff --git a/Appone/BoardScene.swift b/Appone/BoardScene.swift\n+++ b/Appone/BoardScene.swift\n+let x = 1\n"
+
+    def test_changed_screen_without_screenshot_is_flagged(self):
+        out = pr_lint.screenshot_findings(["Appone/BoardScene.swift"], "Tests pass.", self.DIFF)
+        self.assertEqual(1, len(out))
+        self.assertIn("screenshot", out[0])
+
+    def test_image_link_or_stated_reason_passes(self):
+        files = ["Appone/BoardScene.swift"]
+        self.assertEqual([], pr_lint.screenshot_findings(
+            files, "![shot](https://github.com/user-attachments/assets/04be043f-c3ec-46c4-babe-728cc294dedf)", self.DIFF))
+        self.assertEqual([], pr_lint.screenshot_findings(files, "No screen change: logic only.", self.DIFF))
+
+    def test_tests_no_body_and_non_screen_files_pass(self):
+        diff = "+++ b/ApponeTests/BoardSceneTests.swift\n+let x = 1\n"
+        self.assertEqual([], pr_lint.screenshot_findings(["ApponeTests/BoardSceneTests.swift"], "Tests pass.", diff))
+        self.assertEqual([], pr_lint.screenshot_findings(["Appone/BoardScene.swift"], None, self.DIFF))
+        self.assertEqual([], pr_lint.screenshot_findings(["Sources/GameCore/Map.swift"], "Tests pass.",
+                                                         "+++ b/Sources/GameCore/Map.swift\n+let x = 1\n"))
