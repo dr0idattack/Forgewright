@@ -1147,15 +1147,18 @@ def desc_model(desc):
 
 def mark_crashed(st, crashes, descs):
     """A crash takes the model of its issue (else the cloud exec model) down for 10 minutes from the crash.
-    A second crash within 12 hours holds it 6 hours: a tool-schema crash passes the plain probe (Dec 24)."""
+    A second crash within 12 hours holds it 6 hours: a tool-schema crash passes the plain probe (Dec 24).
+    A third crash within 24 hours holds it 24 hours: the crash came back after each 6-hour hold (Dec 26)."""
     down, seen = st.setdefault("model_down", {}), st.setdefault("oc_crashes", {})
     for ts, key in crashes:
         model = desc_model(descs.get(key)) if key else None
         if not model or "/" not in model:
             model = oc_exec_model()
-        times = sorted({t for t in seen.get(model, []) if ts - t < 12 * 3600} | {ts})
+        times = sorted({t for t in seen.get(model, []) if ts - t < 24 * 3600} | {ts})
         seen[model] = times
-        down[model] = max(down.get(model, 0), ts + (6 * 3600 if len(times) > 1 else DOWN_SECS))
+        recent = sum(ts - t < 12 * 3600 for t in times)
+        hold = 24 * 3600 if len(times) > 2 else 6 * 3600 if recent > 1 else DOWN_SECS
+        down[model] = max(down.get(model, 0), ts + hold)
 
 
 def errored_sessions(log_text, now, window=6 * 3600):
@@ -1175,8 +1178,8 @@ def read_cyrus_log(size=1_000_000):
 
 def refresh_crashes(st, issues, now=None):
     now = now or time.time()
-    # 12 h, the hold span: a new lane (empty state) must see crashes that hold the model on the other lanes
-    mark_crashed(st, opencode_crashes(read_cyrus_log(), now, window=12 * 3600),
+    # 24 h, the span mark_crashed counts: a new lane (empty state) must see crashes that hold the model elsewhere
+    mark_crashed(st, opencode_crashes(read_cyrus_log(), now, window=24 * 3600),
                  {i["identifier"]: i["description"] for i in issues})
 
 

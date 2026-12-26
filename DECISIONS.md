@@ -1159,3 +1159,10 @@ outages: routing pauses for the 30-minute probe cache without alarming the owner
 window) that held the model 6 hours on every other lane, so its first issue crashed and lost a builder start.
 **Change:** `refresh_crashes` calls `opencode_crashes(..., window=12 * 3600)`, the span `mark_crashed` counts.
 **Undo:** drop the `window` argument in `refresh_crashes`.
+
+## 2026-12-26: a third OpenCode crash in 24 hours holds the model 24 hours
+**Why:** the free model's tool-schema crash ("Recursive JSON schemas are not currently supported") came back after
+each 6-hour hold: crashes at 22:35, 07:36 and 11:25 lost three builder starts on three lanes.
+**Change:** `mark_crashed` keeps crash times for 24 hours; three in 24 hours set `model_down` to 24 hours.
+`refresh_crashes` reads the last 24 hours of the Cyrus log.
+**Undo:** use the 12-hour window and drop the 24-hour hold in `mark_crashed`.
