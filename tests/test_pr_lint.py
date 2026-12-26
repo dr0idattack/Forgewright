@@ -452,6 +452,13 @@ class AcceptanceChecklistTests(unittest.TestCase):
         body = "## Acceptance checklist\n- [x] Failing test first — evidence: `StormTests.testSeeded` red then green\n"
         self.assertEqual(pr_lint.acceptance_findings(self.FULL_GATE_SPEC, body), [])
 
+    def test_suite_and_gate_pass_items_are_not_builder_items(self):
+        # 2026-12-26: "The full JukeCore suite and scripts/gate.sh pass with zero failures." failed a review.
+        spec = ("## Acceptance\n\n* Tiles show.\n* The full JukeCore suite and scripts/gate.sh pass with zero failures.\n"
+                "* swift test in Packages/JukeCore and `scripts/gate.sh` pass with 0 failures.\n"
+                "* scripts/gate.sh passes with 0 failures\n")
+        self.assertEqual(pr_lint.without_full_gate(spec), "## Acceptance\n\n* Tiles show.\n")
+
     def test_full_test_suites_items_are_not_builder_items(self):
         # 2026-12-23: "Full `Core` and `App` test suites pass." failed two reviews as unverified.
         spec = ("## Acceptance\n\n* Legacy save test passes.\n* Full `Core` and `App` test suites pass.\n"
