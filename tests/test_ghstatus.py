@@ -184,6 +184,24 @@ class GateInbox(unittest.TestCase):
         self.assertNotIn("Depends on", it["why"])
         self.assertNotIn("**M0-12**", it["why"])
 
+    def test_inbox_hides_issue_already_covered_by_needs_owner_pr(self):
+        pr_rows = [{"number": 1226, "title": "DR-1165: boost swing SFX", "url": "u-pr",
+                    "headRefName": "antigravity/dr-1165",
+                    "comments": [{"body": "waits for the owner to listen\n```bash\norigin/antigravity/dr-1165:assets/a.wav\n```"}]}]
+        iss_rows = [
+            {"number": 1165, "title": "Boost swing SFX", "url": "u-iss", "comments": [],
+             "labels": [{"name": "fx:needs-owner"}], "body": ""},
+            {"number": 1166, "title": "Unrelated question", "url": "u-iss2", "comments": [],
+             "labels": [{"name": "fx:needs-owner"}], "body": ""},
+        ]
+        def fake_gh(*a, **k):
+            if "pr" in a:
+                return pr_rows
+            return iss_rows if "fx:needs-owner" in a else []
+        with mock.patch.object(ghstatus, "gh_json", fake_gh):
+            items = ghstatus.inbox("o/r")
+        self.assertEqual([(it["kind"], it["number"]) for it in items], [("pr", 1226), ("issue", 1166)])
+
 
 if __name__ == "__main__":
     unittest.main()

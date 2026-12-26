@@ -266,10 +266,13 @@ def inbox(repo):
         items.append({"kind": "pr", "number": p["number"], "issue": int(m.group(1)) if m else None, "title": p["title"],
                       "url": p["url"], "why": "Waits for your approval" + (" (it adds sound: listen first)" if play else "."),
                       "play": play, "branch": p["headRefName"], "sounds": sounds})
+    pr_issues = {it["issue"] for it in items if it.get("issue") is not None}
     for st in OWNER_STATES:
         for i in gh_json("issue", "list", "--repo", repo, "--state", "open", "--label", st, "--json",
                          "number,title,url,comments,labels,body", ttl=30) or []:
             gate = any(lb.get("name") == "gate:owner" for lb in i.get("labels") or [])
+            if not gate and i["number"] in pr_issues:
+                continue  # already shown as a needs-owner PR card (avoids duplicate dashboard prompt)
             if gate:  # an owner gate: the issue body says what to check, and may name review images on main
                 body = i.get("body") or ""
                 why = re.sub(r"^\*\*M\d+-\d+\*\*.*\n+|^Depends on:.*$|^_Seeded from.*$", "", body, flags=re.M).strip()
