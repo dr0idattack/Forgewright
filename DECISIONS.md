@@ -1153,3 +1153,9 @@ again: 3 builder starts lost in 9 hours on one lane, more on others.
 **Change:** `probe()` in `review.py` returns `(False, None)` on `subprocess.TimeoutExpired`, matching DNS/network
 outages: routing pauses for the 30-minute probe cache without alarming the owner. `OSError` still raises an alarm.
 **Undo:** catch `(OSError, subprocess.TimeoutExpired)` together and return `(False, str(e))` in `probe()`.
+
+## 2026-12-26: a lane reads OpenCode crashes from the last 12 hours
+**Why:** a new lane started with empty state and missed a free-model crash 4 hours old (outside the 1-hour read
+window) that held the model 6 hours on every other lane, so its first issue crashed and lost a builder start.
+**Change:** `refresh_crashes` calls `opencode_crashes(..., window=12 * 3600)`, the span `mark_crashed` counts.
+**Undo:** drop the `window` argument in `refresh_crashes`.

@@ -1175,7 +1175,9 @@ def read_cyrus_log(size=1_000_000):
 
 def refresh_crashes(st, issues, now=None):
     now = now or time.time()
-    mark_crashed(st, opencode_crashes(read_cyrus_log(), now), {i["identifier"]: i["description"] for i in issues})
+    # 12 h, the hold span: a new lane (empty state) must see crashes that hold the model on the other lanes
+    mark_crashed(st, opencode_crashes(read_cyrus_log(), now, window=12 * 3600),
+                 {i["identifier"]: i["description"] for i in issues})
 
 
 def retag_model(desc, model):
