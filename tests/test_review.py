@@ -2571,6 +2571,14 @@ class CrashTest(unittest.TestCase):
         mark_crashed(st2, [(1000 + 13 * 3600, "PLA-2")], d)  # older than 12 h: a single crash again
         self.assertEqual(st2["model_down"][LOCAL], 1000 + 13 * 3600 + 600)
 
+    def test_third_crash_in_24_hours_keeps_the_model_down_24_hours(self):
+        # Dec 25-26: the tool-schema crash came back after each 6 h hold (crashes at 22:35, 07:36, 11:25)
+        from review import mark_crashed
+        st, d = {"oc_crashes": {LOCAL: [1000, 1000 + 9 * 3600]}}, {"PLA-3": f"[model={LOCAL}] x"}
+        t = 1000 + 13 * 3600
+        mark_crashed(st, [(t, "PLA-3")], d)
+        self.assertEqual(st["model_down"][LOCAL], t + 24 * 3600)
+
     def test_new_lane_sees_crashes_from_the_last_12_hours(self):
         # a new lane started with empty state, missed a crash 4 h old that held the model on every other lane,
         # and sent its first issue into the broken model (Dec 26)
