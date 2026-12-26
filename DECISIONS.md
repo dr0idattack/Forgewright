@@ -1147,3 +1147,9 @@ again: 3 builder starts lost in 9 hours on one lane, more on others.
 **Change:** `mark_crashed` keeps crash times per model in `state["oc_crashes"]`; a second crash within 12 hours sets
 `model_down` to 6 hours.
 **Undo:** use `DOWN_SECS` for every crash in `mark_crashed`.
+
+## 2026-12-26: probe timeout pauses routing without a "CLI is broken" alarm
+**Why:** a one-off 180s Codex API timeout emailed "codex CLI is broken" even though the CLI worked immediately after.
+**Change:** `probe()` in `review.py` returns `(False, None)` on `subprocess.TimeoutExpired`, matching DNS/network
+outages: routing pauses for the 30-minute probe cache without alarming the owner. `OSError` still raises an alarm.
+**Undo:** catch `(OSError, subprocess.TimeoutExpired)` together and return `(False, str(e))` in `probe()`.

@@ -6551,6 +6551,20 @@ class ProbeNetworkTests(unittest.TestCase):
         ok, problem = probe_result(subprocess.CompletedProcess([], 1, "", "unknown flag --sandbox"))
         self.assertIsNotNone(problem)
 
+    def test_timeout_is_not_a_problem(self):
+        """2026-12-26: a 180s codex probe timeout emailed "codex CLI is broken" even though codex worked fine."""
+        import review
+        err = subprocess.TimeoutExpired(("codex", "exec"), 180)
+        with mock.patch.object(review, "sh", side_effect=err):
+            self.assertEqual(review.probe(["codex", "exec"], cwd="."), (False, None))
+
+    def test_oserror_is_still_a_problem(self):
+        import review
+        with mock.patch.object(review, "sh", side_effect=FileNotFoundError("no codex")):
+            ok, problem = review.probe(["codex", "exec"], cwd=".")
+            self.assertFalse(ok)
+            self.assertIsNotNone(problem)
+
 
 class GrokRetiredTests(unittest.TestCase):
     """Owner 2026-12-01: cancelled the Grok plan and removed Grok from the factory."""
