@@ -2191,6 +2191,11 @@ WIRES_EXISTING_SOUND = re.compile(r"\b(?:already imported|imported (?:sfx|sounds
 OUT_OF_SCOPE = re.compile(r"\b(?:out of scope|not in scope|non-goals?)\b[^\n]*", re.I)
 # "No new or changed sound file", "without adding new audio", "Do not add a second sound": one sentence forbids one.
 NO_SOUND = re.compile(r"\b(?:no|without|not any|do not|don't|never)\b[^.\n]{0,40}?\b(?:sound|sounds|audio|music|sfx)\b", re.I)
+# "Add separate Music, Environment, and Attack/SFX volume sliders" asks for UI controls, not an audio file.
+SOUND_UI_SUFFIX = re.compile(
+    r"^(?:(?:\s*[,/&+-]\s*|\s+(?:and|or)\s+|\s+)(?!for\b|when\b|on\b|to\b|in\b|during\b|with\b)[\w-]+){0,5}"
+    r"\s+(?:volume|sliders?|settings?|controls?|bus(?:es)?|channels?|mute)\b", re.I,
+)
 
 
 def sound_guard(iss, names, v):
@@ -2199,7 +2204,7 @@ def sound_guard(iss, names, v):
     text = f"{iss.get('title') or ''} {desc}".replace("\\", "")
     text = NO_SOUND.sub(" ", text)  # "No sound." forbids a sound; it does not ask for one (PR #390)
     text = OUT_OF_SCOPE.sub(" ", text)  # "Out of scope: ... sound" does not ask for one either (PR #440)
-    if not ASKS_FOR_SOUND.search(text) or any(AUDIO_FILE.search(n) for n in names):
+    if not any(not SOUND_UI_SUFFIX.match(text[m.end():]) for m in ASKS_FOR_SOUND.finditer(text)) or any(AUDIO_FILE.search(n) for n in names):
         return v
     if WIRES_EXISTING_SOUND.search(text):
         return v
@@ -2468,7 +2473,7 @@ FOLLOWUP_SKIP_FLAGS = {
     "--repo", "--json", "--jq", "--state", "--base", "--head", "--body", "--draft", "--path",
     "--headless", "--fixed-fps", "--stat", "--check", "--no-renames", "--squash", "--delete-branch",
     "--force", "--quiet", "--verbose", "--help", "--version", "--numstat", "--short", "--oneline",
-    "--cached", "--staged", "--name-only", "--name-status",
+    "--cached", "--staged", "--name-only", "--name-status", "--all",
 }
 
 
@@ -2476,17 +2481,21 @@ def followup_acceptance(text):
     """An Acceptance section from the commands the follow-up names, so the factory runs them on the new PR."""
     t = text or ""
     cmds = []
+    headless_alias = "--headless" in ACCEPTANCE_ALIASES.get("--", "")
     for raw in re.findall(r"`([^`\n]+)`", t):
         c = raw.strip()
-        if ACCEPTANCE_COMMANDS.match(c) or c in ACCEPTANCE_ALIASES or (
-            c.startswith("--") and "--" in ACCEPTANCE_ALIASES and c.split()[0] not in FOLLOWUP_SKIP_FLAGS
-        ):
+        if ACCEPTANCE_COMMANDS.match(c) or (c != "--" and c in ACCEPTANCE_ALIASES):
             cmds.append(c)
+        elif c.startswith("--") and "--" in ACCEPTANCE_ALIASES:
+            arg = re.sub(r"^--\s+", "", c)
+            if arg and arg != "--" and arg.split()[0] not in FOLLOWUP_SKIP_FLAGS and not (headless_alias and arg.split()[0] == "--shot"):
+                cmds.append(arg)
     if "--" in ACCEPTANCE_ALIASES:
         plain = re.sub(r"`[^`\n]+`", " ", t)
         for m in re.finditer(r"(?<!\S)(--(?:t|shot|skilltest|playthrough|mission)\s+[a-z0-9_.-]+|--[a-z][a-z0-9_-]{2,})\b", plain):
             c = m.group(1).strip()
-            if c.split()[0] not in FOLLOWUP_SKIP_FLAGS:
+            flag = c.split()[0]
+            if flag not in FOLLOWUP_SKIP_FLAGS and not (headless_alias and flag == "--shot"):
                 cmds.append(c)
     cmds = list(dict.fromkeys(cmds))
     return ("\n\n## Acceptance\n" + "\n".join(f"- `{c}`" for c in cmds)) if cmds else ""
@@ -4952,10 +4961,15 @@ def acceptance_commands(desc):
             span = span.strip()
             if re.search(r"<[\w-]+>", span):  # unresolved argument, unsafe as shell redirection
                 continue
-            if span in ACCEPTANCE_ALIASES:
+            if span != "--" and span in ACCEPTANCE_ALIASES:
                 cmd = ACCEPTANCE_ALIASES[span]
             elif span.startswith("--") and "--" in ACCEPTANCE_ALIASES:
-                cmd = ACCEPTANCE_ALIASES["--"] + span
+                arg = re.sub(r"^--\s+", "", span)
+                if not arg or arg == "--":
+                    continue
+                if arg.split()[0] == "--shot" and "--headless" in ACCEPTANCE_ALIASES["--"]:
+                    continue
+                cmd = ACCEPTANCE_ALIASES["--"] + arg
             elif ACCEPTANCE_COMMANDS.match(span):
                 cmd = span
             else:
