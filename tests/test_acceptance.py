@@ -97,6 +97,22 @@ class Commands(unittest.TestCase):
             "timeout 120 ~/tools/godot --headless --path . -- --t book",
         ])
 
+    def test_leading_double_dash_is_not_doubled_and_headless_skips_shot(self):
+        card = "## Acceptance\n- `-- --t autosave`\n- `-- --picktest`\n- `--`\n- `--shot creatures`\n"
+        self.assertEqual(self.r.acceptance_commands(card), [
+            "timeout 120 ~/tools/godot --headless --path . -- --t autosave",
+            "timeout 120 ~/tools/godot --headless --path . -- --picktest",
+        ])
+
+    def test_followup_acceptance_skips_all_and_headless_shot(self):
+        sec = self.r.followup_acceptance(
+            "Fix suites so tools/run_tests.sh --all passes. Verify `-- --t autosave` and `--shot party`."
+        )
+        self.assertNotIn("--all", sec)
+        self.assertNotIn("--shot", sec)
+        cmds = self.r.acceptance_commands("PR #10 is merged.\n\nFollow-up from PR #10" + sec)
+        self.assertEqual(cmds, ["timeout 120 ~/tools/godot --headless --path . -- --t autosave"])
+
     def test_section_block(self):
         r = self.r
         ran = []

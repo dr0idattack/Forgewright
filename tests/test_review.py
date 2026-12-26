@@ -4079,6 +4079,19 @@ class SoundGuardTests(unittest.TestCase):
         }
         self.assertEqual(sound_guard(iss, ["scripts/audio/audio_settings.gd"], v)["verdict"], "pass")
 
+    def test_volume_slider_settings_are_not_a_sound_request(self):
+        from review import sound_guard
+        v = {"verdict": "pass", "findings": []}
+        sliders = {
+            "title": "Add separate Music, Environment, and Attack/SFX volume sliders in Pause Menu settings",
+            "description": "Add clean Music, Environment, and Attack / SFX sliders (0%-100%) that persist in settings.",
+        }
+        self.assertEqual(sound_guard(sliders, ["scripts/ui/pause_menu.gd"], v)["verdict"], "pass")
+        mute = {"title": "Add audio settings and SFX mute toggle", "description": ""}
+        self.assertEqual(sound_guard(mute, ["scripts/ui/pause_menu.gd"], v)["verdict"], "pass")
+        real = {"title": "Add a click sound for the volume slider", "description": ""}
+        self.assertEqual(sound_guard(real, ["scripts/ui/pause_menu.gd"], v)["verdict"], "fail")
+
 
 class GateCheckoutTests(unittest.TestCase):
     def test_checkout_moves_a_dirty_gate_tree_to_the_new_commit(self):
