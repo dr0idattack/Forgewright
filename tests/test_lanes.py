@@ -815,5 +815,35 @@ class HumanToBuilderRouting(unittest.TestCase):
             moved = r.promote_backlog([m6_busy, m7_agy])
         self.assertEqual(moved, ["DR-2"])
 
+    def test_reaped_fix_round_removes_stale_pr_from_callers_list(self):
+        """Reaping a finished fix round must drop its stale PR from the caller's `prs` list in place,
+        so heal_prs() in the same pass does not escalate the pre-push headRefOid to the arbiter."""
+        r = self.r
+        tracker = mock.Mock()
+        tracker.issue.return_value = {"title": "Fix pacing", "description": "d"}
+        stale_pr = {"number": 42, "headRefName": "opencode/dr-5", "headRefOid": "oldsha", "isDraft": True}
+        other_pr = {"number": 43, "headRefName": "opencode/dr-6", "headRefOid": "othersha", "isDraft": False}
+        prs = [stale_pr, other_pr]
+
+        def sh(*a, **k):
+            if a[:3] == ("git", "rev-list", "--count"):
+                return Done("1\n")
+            return Done("")
+
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "DR-5-cl.log")
+            open(log, "w").write("Pushed fix.")
+            st = {"cl": {"pid": 999999, "tree": d, "key": "DR-5", "issue": "DR-5", "log": log,
+                         "base": "origin/opencode/dr-5", "branch": "opencode/dr-5",
+                         "model": "sonnet", "effort": "", "base_sha": "oldsha"}}
+            with mock.patch.object(r, "TRACKER", tracker), mock.patch.object(r, "sh", sh), \
+                 mock.patch.object(r, "open_pr_for", lambda key: stale_pr if key == "DR-5" else None), \
+                 mock.patch.object(r, "agy_refresh_pr", lambda *a, **k: None), \
+                 mock.patch.object(r, "lane_ok", return_value=False), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)):
+                r.run_side("claude", [], st, prs)
+        self.assertEqual([p["number"] for p in prs], [43])
+
+
 
 
