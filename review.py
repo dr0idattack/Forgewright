@@ -4297,7 +4297,7 @@ def _reap_side_job(lane, job, st, prs):
     if action and action != "drop" and BACKEND != "github":
         post_clips(iid, tree)
     sh("git", "worktree", "remove", "--force", tree, cwd=SOURCE)
-    prs = [p for p in prs if pr_key(p) != key]  # its PR was just pushed: the next pass reviews it, no fix round yet
+    prs[:] = [p for p in prs if pr_key(p) != key]  # its PR was just pushed: the next pass reviews it, no fix round yet
     return False, prs
 
 
