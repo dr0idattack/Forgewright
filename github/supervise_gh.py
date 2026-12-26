@@ -152,6 +152,29 @@ def _lane_busy(st, job, working, pass_running=False):
     return pass_running or not active.get("pid") or pid_alive(active["pid"])
 
 
+def _job_ended(job, home=None):
+    """Newest mtime of the job log and any Claude session transcript for its worktree, or None if none exist.
+    `claude -p` buffers its log until clean exit, so a killed or timed-out session leaves the log at startup."""
+    times = []
+    log = job.get("log") or ""
+    if log:
+        try:
+            times.append(os.path.getmtime(log))
+        except OSError:
+            pass
+    tree = job.get("tree") or ""
+    if tree:
+        import re
+        sessions = os.path.join(home or os.path.expanduser("~"), ".claude", "projects",
+                                re.sub(r"[^A-Za-z0-9]", "-", tree))
+        try:
+            if os.path.isdir(sessions):
+                times += [e.stat().st_mtime for e in os.scandir(sessions) if e.name.endswith(".jsonl")]
+        except OSError:
+            pass
+    return max(times) if times else None
+
+
 def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=False, closed=None, resumed=0):
     """(problems for Claude, holdups for the owner). issues: gh issue list JSON (number,title,labels,updatedAt,body).
     closed: {number: closedAt epoch} of recently closed issues; a ready card waits from when its last dependency closed.
@@ -209,16 +232,14 @@ def find_problems(issues, st, live, log_age, now, prefix="DR", pass_running=Fals
                 problems.append(f"{name} sits in {stage} untouched {int(stage_age // 3600)} h with no live builder")
     for key, job in (("oc", st.get("oc")), ("cl", st.get("cl")), ("agy", st.get("agy"))):
         if job and job.get("pid") and not pass_running and not pid_alive(job['pid']):
-            try:  # its log's last write is about when it ended; no log: no grace
-                ended = os.path.getmtime(job.get("log") or "")
+            ended = _job_ended(job)
+            if ended is not None:
                 # A builder that finished after the last pass started could not have been collected by that pass yet;
                 # give the next pass DEAD_GRACE from when that pass ended.
                 if pass_started and ended >= pass_started:
                     ended = max(ended, pass_ended)
                 if now - ended < DEAD_GRACE:
                     continue
-            except OSError:
-                pass
             problems.append(f"the {key} lane lists {job.get('key')} as running, but its process {job['pid']} is gone")
     if log_age >= (PASS_STUCK if pass_running else LOOP_DEAD):
         problems.append(f"review.log and the state file are untouched for {int(log_age // 60)} min: the factory loop may be dead")
