@@ -237,6 +237,33 @@ class FindProblems(unittest.TestCase):
             st["now"]["at"] = NOW - 60
             self.assertTrue(any("DR-9" in x for x in s.find_problems([], st, set(), 0, NOW)[0]))
 
+    def test_dead_claude_lane_uses_session_transcript_mtime(self):
+        # claude -p buffers stdout until clean exit, so a killed or timed-out session leaves its log at startup;
+        # its session transcript (.jsonl) records when it actually ended.
+        import re
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as home:
+            log = os.path.join(home, "EX-9-cl.log")
+            tree = os.path.join(home, "claude-worktrees", "EX-9")
+            os.makedirs(tree)
+            open(log, "w").close()
+            os.utime(log, (NOW - 90 * 60, NOW - 90 * 60))
+            sessions = os.path.join(home, ".claude", "projects", re.sub(r"[^A-Za-z0-9]", "-", tree))
+            os.makedirs(sessions)
+            jsonl = os.path.join(sessions, "session.jsonl")
+            open(jsonl, "w").close()
+            os.utime(jsonl, (NOW - 120, NOW - 120))
+            st = {
+                "cl": {"pid": 999999999, "key": "EX-9", "log": log, "tree": tree},
+                "pass_started": NOW - 8 * 60,
+                "now": {"text": "between passes", "at": NOW - 40},
+            }
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                self.assertEqual(s.find_problems([], st, set(), 0, NOW)[0], [])
+                # Once the transcript is older than DEAD_GRACE (and before pass_started), it alerts.
+                os.utime(jsonl, (NOW - s.DEAD_GRACE - 60, NOW - s.DEAD_GRACE - 60))
+                self.assertTrue(any("EX-9" in x for x in s.find_problems([], st, set(), 0, NOW)[0]))
+
     def test_pass_running_reads_the_review_lock(self):
         import fcntl, subprocess, sys, tempfile
         with tempfile.TemporaryDirectory() as home:
