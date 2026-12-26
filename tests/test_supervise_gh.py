@@ -31,6 +31,14 @@ class FindProblems(unittest.TestCase):
         p, _ = s.find_problems(cards, {}, set(), 0, NOW)
         self.assertEqual(p, [])
 
+    def test_ready_card_blocked_without_colon_matches_gh_issues(self):
+        cards = [iss(5, ["fx:ready", "owner:claude"], 300, body="Depends on #6"), iss(6, ["fx:review", "owner:local"], 1)]
+        self.assertEqual(s.find_problems(cards, {"cl": None}, set(), 0, NOW)[0], [])
+        cards = [iss(5, ["fx:ready", "owner:claude"], 300, body="depends on #6"), iss(6, ["fx:review", "owner:local"], 1)]
+        self.assertEqual(s.find_problems(cards, {"cl": None}, set(), 0, NOW)[0], [])
+        gate = iss(20, ["fx:backlog", "gate:owner", "owner:human"], 5, body="Depends on #6")
+        self.assertEqual(s.find_problems([gate, iss(21, ["fx:ready"], 5, title="Carry over #6")], {}, set(), 0, NOW)[1], [])
+
     def test_ready_card_queued_behind_work_in_its_lane_is_not_stuck(self):
         # demogame #346/#347: st["oc"] is empty between jobs (planning, fix plan), but the lane was working on #344/#345
         cards = [iss(346, ["fx:ready", "owner:local"], 578), iss(344, ["fx:building", "owner:local"], 2)]

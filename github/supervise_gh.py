@@ -120,7 +120,7 @@ def labels(i):
 
 def deps_open(i, open_numbers):
     import re
-    m = re.search(r"Depends on:([^\n]*)", i.get("body") or "")
+    m = gh_issues.DEPENDS.search(i.get("body") or "")
     return [int(n) for n in re.findall(r"#(\d+)", m.group(1))] if m else []
 
 
