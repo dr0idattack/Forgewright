@@ -339,7 +339,7 @@ class GitHubTracker:
 def carried_over(body: str, titles: list[str]) -> list[str]:
     """Titles of open issues that name one of this gate's dependencies ("carried over from DR-335", "#335 follow-up").
     A dependency can close with its work moved to a new card; the gate is not ready until that card closes too."""
-    m = re.search(r"Depends on:([^\n]*)", body or "")
+    m = DEPENDS.search(body or "")
     deps = re.findall(r"#(\d+)", m.group(1)) if m else []
     if not deps:
         return []
