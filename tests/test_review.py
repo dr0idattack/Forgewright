@@ -2571,6 +2571,16 @@ class CrashTest(unittest.TestCase):
         mark_crashed(st2, [(1000 + 13 * 3600, "PLA-2")], d)  # older than 12 h: a single crash again
         self.assertEqual(st2["model_down"][LOCAL], 1000 + 13 * 3600 + 600)
 
+    def test_new_lane_sees_crashes_from_the_last_12_hours(self):
+        # a new lane started with empty state, missed a crash 4 h old that held the model on every other lane,
+        # and sent its first issue into the broken model (Dec 26)
+        import review
+        st = {}
+        issues = [{"identifier": "PLA-74", "description": f"[model={LOCAL}] x"}]
+        with mock.patch.object(review, "read_cyrus_log", return_value=LOG):
+            review.refresh_crashes(st, issues, now=self.now + 4 * 3600)
+        self.assertEqual(st["oc_crashes"][LOCAL], [1794492600])
+
     def test_crash_never_shortens_a_longer_quota_mark(self):
         from review import mark_crashed
         st = {"model_down": {FLINT: 90000}}
