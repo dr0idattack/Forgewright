@@ -4064,6 +4064,21 @@ class SoundGuardTests(unittest.TestCase):
         iss = {"title": "Fix the shop button", "description": ""}
         self.assertEqual(sound_guard(iss, ["Appone/Shop.swift"], v)["verdict"], "pass")
 
+    def test_local_model_plan_code_edit_is_not_a_sound_request(self):
+        from review import sound_guard
+        v = {"verdict": "pass", "findings": []}
+        iss = {
+            "title": "Decouple AudioSettings.set_volume from the Audio autoload",
+            "description": (
+                "Pass the optional duck offset in so AudioSettings does not depend on the Audio autoload.\n\n"
+                "## Local model plan\n\n"
+                "### Steps\n\n"
+                "1. Edit `scripts/audio/audio_settings.gd` and replace lines 71-73 (`# Music and Ambience...`) "
+                "with `apply_channel(channel, extra_db)`."
+            ),
+        }
+        self.assertEqual(sound_guard(iss, ["scripts/audio/audio_settings.gd"], v)["verdict"], "pass")
+
 
 class GateCheckoutTests(unittest.TestCase):
     def test_checkout_moves_a_dirty_gate_tree_to_the_new_commit(self):

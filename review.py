@@ -2195,7 +2195,8 @@ NO_SOUND = re.compile(r"\b(?:no|without|not any|do not|don't|never)\b[^.\n]{0,40
 
 def sound_guard(iss, names, v):
     """A spec asking for a new sound fails when the diff changes no audio file (PLA-286 merged with none)."""
-    text = f"{iss.get('title') or ''} {spec_text(iss.get('description'))}".replace("\\", "")
+    desc = spec_text(iss.get('description')).split(f"## {PLAN_MARK}")[0]  # step-plan code edits are not sound requests
+    text = f"{iss.get('title') or ''} {desc}".replace("\\", "")
     text = NO_SOUND.sub(" ", text)  # "No sound." forbids a sound; it does not ask for one (PR #390)
     text = OUT_OF_SCOPE.sub(" ", text)  # "Out of scope: ... sound" does not ask for one either (PR #440)
     if not ASKS_FOR_SOUND.search(text) or any(AUDIO_FILE.search(n) for n in names):
