@@ -989,6 +989,12 @@ class LocalModelTest(unittest.TestCase):
         once = with_local_plan("Fix it.", "linuxbox/x-27b", "1. Step.")
         self.assertEqual(with_local_plan(once, "linuxbox/x-27b", "2. Other."), once)
 
+    def test_brief_forbids_loosening_tests_and_asks_for_design_pick(self):
+        from review import with_local_plan
+        desc = with_local_plan("Fix it.", "linuxbox/x-27b", "1. Step.")
+        self.assertIn("Never loosen test thresholds", desc)
+        self.assertIn("design choice", desc)
+
 
 class LocalBriefSafetyTest(unittest.TestCase):
     def test_brief_forbids_linear_and_credentials(self):
