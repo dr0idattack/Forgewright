@@ -578,7 +578,9 @@ def probe(args, cwd, input=None, seen=None):
         if seen is not None:  # the caller can read the raw output (for example, a quota reset time)
             seen["text"] = (r.stdout or "") + (r.stderr or "")
         return probe_result(r)
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except subprocess.TimeoutExpired:
+        return False, None  # 2026-12-26: a single probe timeout is a transient stall, not a broken CLI
+    except OSError as e:
         return False, str(e)
 
 
