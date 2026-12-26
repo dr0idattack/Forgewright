@@ -131,3 +131,37 @@ def test_tools_are_found_outside_homebrew_and_missing_ones_are_named(monkeypatch
     assert scanners.missing_tools(["a.py", "b.gd"]) == ["gdlint", "gitleaks", "semgrep"]
     assert "not run on this PR: gdlint" in scanners.notes([], ["gdlint"])
     assert scanners.notes([]) == ""
+
+
+def test_diff_guard_notes_flags_loosened_test_threshold_and_removed_assertions():
+    diff = (
+        "diff --git a/scripts/core/solid_map_test.gd b/scripts/core/solid_map_test.gd\n"
+        "--- a/scripts/core/solid_map_test.gd\n"
+        "+++ b/scripts/core/solid_map_test.gd\n"
+        "@@ -10,4 +10,3 @@\n"
+        "-const MAX_DRIFT: float = 1.1\n"
+        "+const MAX_DRIFT: float = 1.5\n"
+        "-    printerr(\"FAIL: drift too high\")\n"
+    )
+    hints = scanners.diff_guard_notes(diff)
+    assert any("solid_map_test.gd" in h and "threshold" in h.lower() for h in hints)
+    assert any("solid_map_test.gd" in h and "assertion" in h.lower() for h in hints)
+
+
+def test_diff_guard_notes_ignores_added_assertions_and_non_test_files():
+    diff = (
+        "diff --git a/scripts/core/solid_map.gd b/scripts/core/solid_map.gd\n"
+        "--- a/scripts/core/solid_map.gd\n"
+        "+++ b/scripts/core/solid_map.gd\n"
+        "@@ -1,2 +1,2 @@\n"
+        "-const SPEED: float = 1.0\n"
+        "+const SPEED: float = 2.0\n"
+        "diff --git a/tests/test_ok.py b/tests/test_ok.py\n"
+        "--- a/tests/test_ok.py\n"
+        "+++ b/tests/test_ok.py\n"
+        "@@ -1,2 +1,3 @@\n"
+        "-    assert x == 1\n"
+        "+    assert x == 1\n"
+        "+    assert y == 2\n"
+    )
+    assert scanners.diff_guard_notes(diff) == []

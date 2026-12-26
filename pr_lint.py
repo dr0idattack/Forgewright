@@ -274,6 +274,25 @@ def screen_findings(spec, body, changed_files):
             "part too. If the screen needs no change, write `No screen change: <reason>` in the PR body."]
 
 
+TEST_PATH = re.compile(r"(?:^|/)(?:test_[^/]+\.py|[^/]+_test\.(?:py|gd)|[^/]+Tests?\.swift|[^/]+Tests?\.kt)$")
+TEST_SKIP = re.compile(r"@pytest\.mark\.skip\b|pytest\.skip\(|@unittest\.skip\b|\bXCTSkip\(")
+SPEC_ASKS_SKIP = re.compile(r"\b(?:skip|xfail|disable\s+test)\b", re.I)
+
+
+def test_skip_findings(diff_text, spec=None):
+    """Block added unconditional test skips in test files unless the spec explicitly asks to skip tests."""
+    if spec and SPEC_ASKS_SKIP.search(spec):
+        return []
+    path, flagged = "", []
+    for line in (diff_text or "").splitlines():
+        if line.startswith("+++ "):
+            path = "" if line[4:] == "/dev/null" else line[4:].removeprefix("b/")
+        elif line.startswith("+") and not line.startswith("+++") and TEST_PATH.search(path) and TEST_SKIP.search(line):
+            if path not in flagged:
+                flagged.append(path)
+    return [f"Added unconditional test skip in {p}. Fix the failing test instead of skipping it." for p in flagged]
+
+
 def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, sources=None, strict_swift=False,
          android_gate=False, spec=None):
     """Short finding strings. body None means no PR yet: body checks are skipped."""
@@ -296,6 +315,7 @@ def lint(body, head_sha, changed_files, diff_text, mergeable, image_paths=None, 
             out.append(f"Stray sidecar in diff: {f} (its source is not in this change). Restore this path from the merge base before committing.")
     if mergeable == "CONFLICTING" or any(MARKER.match(l) for l in diff_text.splitlines()):
         out.append("Merge conflict with main (or conflict markers in the diff). Merge origin/main and fix it.")
+    out += test_skip_findings(diff_text, spec)
     if body is not None and "CatalogKeyTests" not in body and new_app_text_literal(diff_text):
         out.append(f"New Text(\"...\") literal in {localcfg.APP}/. Add its key to Localizable.xcstrings, run "
                    f"`scripts/sim-test.sh -only-testing:{localcfg.APP}Tests/CatalogKeyTests` and write the result.")

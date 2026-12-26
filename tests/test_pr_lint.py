@@ -508,3 +508,31 @@ class AcceptanceChecklistTests(unittest.TestCase):
         spec = "## Wanted\n\n* A.\n* B.\n\n## Acceptance\n\n* Test.\n"
         out = " ".join(pr_lint.acceptance_findings(spec, "## Acceptance checklist\n- [x] Test — evidence: `T`\n"))
         self.assertIn("1 of 3", out)
+
+
+class TestSkipGuardTests(unittest.TestCase):
+    """Builders added unconditional skips to make failing test suites pass; block unless the spec asks for a skip."""
+
+    def test_added_pytest_skip_in_test_file_is_flagged(self):
+        diff = ("diff --git a/tests/test_foo.py b/tests/test_foo.py\n"
+                "--- a/tests/test_foo.py\n+++ b/tests/test_foo.py\n"
+                "@@ -1,2 +1,3 @@\n+@pytest.mark.skip(reason='flaky')\n def test_x():\n     assert True\n")
+        out = pr_lint.test_skip_findings(diff, spec="Fix test_x so it passes.")
+        self.assertEqual(len(out), 1)
+        self.assertIn("tests/test_foo.py", out[0])
+
+    def test_added_skip_allowed_when_spec_asks_for_skip(self):
+        diff = ("diff --git a/tests/test_foo.py b/tests/test_foo.py\n"
+                "--- a/tests/test_foo.py\n+++ b/tests/test_foo.py\n"
+                "@@ -1,2 +1,3 @@\n+@pytest.mark.skip(reason='platform')\n def test_x():\n     pass\n")
+        self.assertEqual(pr_lint.test_skip_findings(diff, spec="Skip test_x on headless Linux."), [])
+
+    def test_non_test_file_and_removed_skip_are_not_flagged(self):
+        diff = ("diff --git a/tests/test_foo.py b/tests/test_foo.py\n"
+                "--- a/tests/test_foo.py\n+++ b/tests/test_foo.py\n"
+                "@@ -1,3 +1,2 @@\n-@pytest.mark.skip(reason='old')\n def test_x():\n     assert True\n")
+        self.assertEqual(pr_lint.test_skip_findings(diff, spec="Re-enable test_x."), [])
+        out = pr_lint.lint(None, SHA, ["tests/test_foo.py"],
+                           "diff --git a/tests/test_foo.py b/tests/test_foo.py\n+++ b/tests/test_foo.py\n@@ -1 +1,2 @@\n+pytest.skip('nope')\n",
+                           "MERGEABLE", spec="Fix test_x.")
+        self.assertTrue(any("skip" in f.lower() for f in out))

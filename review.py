@@ -3334,6 +3334,8 @@ You are `{model}`: {size}, running on a local PC, with about 16,000 output token
   until the output shows the end, then go on. Never end your reply to wait.
 - Do not count lines, files or items by reading them. Use `wc -l`, `rg -c` or `jq`.
 - Make small edits. After each edit, run the check command of that step.
+- Never loosen test thresholds, skip suites, or delete assertions to make a check pass; fix the root cause or report BLOCKED.
+- When a step leaves a design choice, state your pick in your final answer.
 - If a step fails 3 times, stop. Give the step, what you tried and the last error as your final answer. Do not guess.
 - Do not fix build or tool problems that the steps do not mention. Report them and stop.
 - Stay on the current git branch. Never create or switch branches.
@@ -3528,12 +3530,14 @@ def lessons_version():
 def local_plan(title, desc, key=""):
     """A short step plan from Claude (read-only tools) for a small local model."""
     lint_cmd = "python3 ~/.forgewright/factory/pr_lint.py" if BACKEND == "github" else "python3 ~/.cyrus/factory/pr_lint.py"
-    last = (f"Last step: commit on the current branch, then run `{lint_cmd}` (it inspects committed `origin/main...HEAD`) "
-            "and the final acceptance checks at HEAD, fix any finding and commit again, and report each check's verbatim pass output. "
+    last = (f"Last step: commit on the current branch, then run `{lint_cmd}` (it inspects committed `origin/main...HEAD`), "
+            "any repo linters on touched files (e.g. `gdlint`, `ruff`, `shellcheck`), and the final acceptance checks at HEAD, "
+            "fix any finding and commit again, and report each check's verbatim pass output. "
             "Do not push and do not open a PR; the factory does that. "
             if BACKEND == "github" else "Last step: commit, push and open the PR. " + PLAN_PUSH_RULE + " ")
     ask = (f"Write a step plan for a small local open-weight coding model that will do this {TRACKER_NAME} issue in this repository.\n\n"
-           f"Title: {title}\n\n{desc}{lessons_text(key=key)}\n\nRead only the files you need. Then reply with ONLY a numbered list of at most "
+           f"Title: {title}\n\n{desc}{lessons_text(key=key)}\n\nRead only the files you need. Then reply with a brief `Edge cases:` line "
+           f"(2-3 invariants or state/signal-ordering gotchas to preserve) followed by ONLY a numbered list of at most "
            f"{15 if FAILED_MARK in (desc or '') else 8} steps. Cover every acceptance item in the issue 1-to-1; each step names the exact file and lines, "
            "the exact edit, and one exact check command with the expected result. Stay on the current git branch; never create or switch branches. "
            f"The model has no {TRACKER_NAME} access: to report something, it writes it in its final answer. " + last + "Use the test commands from AGENTS.md. "

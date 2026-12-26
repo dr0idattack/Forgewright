@@ -160,11 +160,49 @@ def run_tool(tool, files, tree):
     return (r.stdout or "") + (r.stderr or "") if tool == "gdlint" else r.stdout
 
 
+TEST_PATH = re.compile(r"(?:^|/)(?:test_[^/]+\.py|[^/]+_test\.(?:py|gd)|[^/]+Tests?\.swift|[^/]+Tests?\.kt)$")
+ASSERT_RE = re.compile(r"\bassert\b|printerr\s*\(\s*[\"']FAIL:|XCTAssert|self\.assert\w+\(")
+CONST_NUM_RE = re.compile(r"^\s*(?:const\s+|var\s+|let\s+|val\s+)?([A-Z][A-Z0-9_]{2,})(?:\s*:\s*\w+)?\s*=\s*(-?\d+(?:\.\d+)?)")
+
+
+def diff_guard_notes(diff):
+    """Deterministic reviewer hints when a diff loosens numeric constants or removes assertions in test files."""
+    path, removed_assert, added_assert = "", {}, {}
+    removed_const, added_const = {}, {}
+    for line in (diff or "").splitlines():
+        if line.startswith("+++ "):
+            path = "" if line[4:] == "/dev/null" else line[4:].removeprefix("b/")
+        elif not TEST_PATH.search(path):
+            continue
+        elif line.startswith("-") and not line.startswith("---"):
+            body = line[1:]
+            if ASSERT_RE.search(body):
+                removed_assert[path] = removed_assert.get(path, 0) + 1
+            if m := CONST_NUM_RE.match(body):
+                removed_const[(path, m.group(1))] = m.group(2)
+        elif line.startswith("+") and not line.startswith("+++"):
+            body = line[1:]
+            if ASSERT_RE.search(body):
+                added_assert[path] = added_assert.get(path, 0) + 1
+            if m := CONST_NUM_RE.match(body):
+                added_const[(path, m.group(1))] = m.group(2)
+    hints = []
+    for (p, name), old_val in sorted(removed_const.items()):
+        new_val = added_const.get((p, name))
+        if new_val is not None and new_val != old_val:
+            hints.append(f"{p}: test threshold `{name}` changed ({old_val} -> {new_val}); confirm this is not loosening a check.")
+    for p, n_rem in sorted(removed_assert.items()):
+        n_add = added_assert.get(p, 0)
+        if n_rem > n_add:
+            hints.append(f"{p}: net removed {n_rem - n_add} test assertion(s); confirm coverage was not weakened.")
+    return hints
+
+
 def scan(tree, names, diff):
     """{'block': [...], 'warn': [...]} for a PR worktree. names: changed files that still exist (no deletions)."""
     lines = changed_lines(diff)
     block = parse("gitleaks", run_tool("gitleaks", [], tree), tree, lines)
-    warn = []
+    warn = diff_guard_notes(diff)
     for tool, files in tools_for(names).items():
         warn += parse(tool, run_tool(tool, files, tree), tree, lines)
     return {"block": block, "warn": warn, "missing": missing_tools(names)}
