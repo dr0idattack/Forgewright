@@ -281,8 +281,18 @@ UI_FILE = re.compile("^" + re.escape(localcfg.APP) + r"/(?!.*Tests/).*(View|Scre
 IMAGE_URL = re.compile(r"https://[^\s)\"'<>]+?(?:\.(?:png|jpe?g|gif)\b|/user-attachments/assets/[0-9a-f-]+)")
 
 
+# Changed app art is a screen change: "No screen change" does not excuse it (a creature art swap failed review, 2026-12-26).
+APP_ART = re.compile("^" + re.escape(localcfg.APP) + r"/.*\.(?:heic|png|jpe?g|webp)$", re.I)
+
+
 def screenshot_findings(changed_files, body, diff_text):
-    if body is None or IMAGE_URL.search(body) or NO_SCREEN_CHANGE.search(body):
+    if body is None or IMAGE_URL.search(body):
+        return []
+    art = [f for f in changed_files if APP_ART.search(f)]
+    if art:
+        return [f"The diff changes app art ({art[0]}), so players see a change. Attach a screenshot of it from the "
+                "iPhone 17 Pro test simulator; `No screen change` does not cover art."]
+    if NO_SCREEN_CHANGE.search(body):
         return []
     ui = {f for f in changed_files if UI_FILE.search(f)}
     path = ""
