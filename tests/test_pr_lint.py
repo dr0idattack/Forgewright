@@ -567,3 +567,13 @@ class ScreenshotFindingsTests(unittest.TestCase):
         self.assertEqual([], pr_lint.screenshot_findings(["Appone/BoardScene.swift"], None, self.DIFF))
         self.assertEqual([], pr_lint.screenshot_findings(["Sources/GameCore/Map.swift"], "Tests pass.",
                                                          "+++ b/Sources/GameCore/Map.swift\n+let x = 1\n"))
+
+    def test_changed_app_art_needs_a_screenshot_even_with_no_screen_change_line(self):
+        # A PR swapped six creature images and wrote "No screen change"; the review failed it (2026-12-26).
+        files = ["Appone/Assets.xcassets/manta.imageset/manta.heic", "CREDITS.md"]
+        out = pr_lint.screenshot_findings(files, "No screen change: art swap only.", "")
+        self.assertEqual(1, len(out))
+        self.assertIn("manta.heic", out[0])
+        self.assertEqual([], pr_lint.screenshot_findings(
+            files, "![shot](https://github.com/user-attachments/assets/04be043f-c3ec-46c4-babe-728cc294dedf)", ""))
+        self.assertEqual([], pr_lint.screenshot_findings(["docs/art-reviews/manta.png"], "No screen change: docs.", ""))
