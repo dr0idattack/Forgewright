@@ -1515,7 +1515,12 @@ def new_creature_art(f):
 
 def new_creature_sound(f):
     """A new creature's signature sound merges after review; the owner hears it in TestFlight (owner 2026-11-18)."""
-    return f.get("changeType") == "ADDED" and re.fullmatch(re.escape(localcfg.APP) + r"/Audio/(?:signature-[a-z0-9-]+|hit-call[A-Za-z]+-\d)\.caf|scripts/generate_[a-z0-9_]+\.py", f["path"]) is not None
+    return f.get("changeType") == "ADDED" and re.fullmatch(
+        re.escape(localcfg.APP) + r"/Audio/(?:signature-[a-z0-9-]+|hit-call[A-Za-z]+-\d)\.caf"
+        r"|(?:.+/)?[Aa]udio/signature-[a-z0-9-]+\.ogg"
+        r"|scripts/generate_[a-z0-9_]+\.py",
+        f["path"],
+    ) is not None
 
 
 def merge_paused(st, pr):

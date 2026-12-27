@@ -4959,6 +4959,12 @@ class NewCreatureSoundMergeTests(unittest.TestCase):
         self.assertFalse(auto_merge_ok([dict(call, changeType="MODIFIED")]))
         script = {"path": "scripts/generate_firebrick_badger_signature.py", "changeType": "ADDED"}
         self.assertTrue(auto_merge_ok([new, script]))
+        ogg_new = {"path": "assets/pack/audio/signature-clockwork-bug.ogg", "changeType": "ADDED"}
+        ogg_changed = {"path": "assets/pack/audio/signature-clockwork-bug.ogg", "changeType": "MODIFIED"}
+        ogg_other = {"path": "assets/pack/audio/theme.ogg", "changeType": "ADDED"}
+        self.assertTrue(auto_merge_ok([ogg_new]))
+        self.assertFalse(auto_merge_ok([ogg_changed]))
+        self.assertFalse(auto_merge_ok([ogg_other]))
 
 
 class AgyConflictTests(unittest.TestCase):
