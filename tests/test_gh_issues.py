@@ -31,6 +31,15 @@ def test_dependencies_block_until_closed():
     assert states.decide(i, {5}).stage == "build"
 
 
+def test_multiple_depends_on_lines_all_block():
+    body = "Depends on #3\nDepends on #4\nDepends on: #5, #4\n"
+    i = mk(9, ["fx:ready"], body=body)
+    assert states.depends_on(i) == [3, 4, 5]
+    assert states.decide(i, {5, 9}).stage is None
+    assert states.decide(i, {9}).stage == "build"
+    assert states.carried_over(body, ["Follow-up for #5"]) == ["Follow-up for #5"]
+
+
 def test_pick_order_in_flight_first_then_factory_then_milestone():
     issues = [
         mk(1, ["fx:plan", "m0"]),

@@ -105,9 +105,12 @@ def state_of(issue: Issue) -> str | None:
     return states[0]
 
 
+def depends_in_body(body: str) -> list[int]:
+    return list(dict.fromkeys(int(n) for m in DEPENDS.finditer(body or "") for n in re.findall(r"#(\d+)", m.group(1))))
+
+
 def depends_on(issue: Issue) -> list[int]:
-    m = DEPENDS.search(issue.body)
-    return [int(n) for n in re.findall(r"#(\d+)", m.group(1))] if m else []
+    return depends_in_body(issue.body)
 
 
 def decide(issue: Issue, open_numbers: set[int]) -> Action:
@@ -339,8 +342,7 @@ class GitHubTracker:
 def carried_over(body: str, titles: list[str]) -> list[str]:
     """Titles of open issues that name one of this gate's dependencies ("carried over from DR-335", "#335 follow-up").
     A dependency can close with its work moved to a new card; the gate is not ready until that card closes too."""
-    m = DEPENDS.search(body or "")
-    deps = re.findall(r"#(\d+)", m.group(1)) if m else []
+    deps = [str(n) for n in depends_in_body(body or "")]
     if not deps:
         return []
     names = re.compile(r"(?:#|\bDR-)(?:%s)\b" % "|".join(deps))

@@ -119,9 +119,7 @@ def labels(i):
 
 
 def deps_open(i, open_numbers):
-    import re
-    m = gh_issues.DEPENDS.search(i.get("body") or "")
-    return [int(n) for n in re.findall(r"#(\d+)", m.group(1))] if m else []
+    return gh_issues.depends_in_body(i.get("body") or "")
 
 
 def _review_busy(st, now, pass_running=False):
