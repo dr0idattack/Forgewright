@@ -289,6 +289,23 @@ class GitHubLanes(unittest.TestCase):
         self.assertEqual((kw["cwd"], kw["env"]["PWD"]), (tree, tree))
         self.assertIn("never cd out of it", cmd[-1])
 
+    def test_start_agy_clears_orphan_worktree_directory(self):
+        r = self.r
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(r.GITHUB_LANES["opencode"], {"dir": d}), \
+             mock.patch.object(r.subprocess, "Popen", lambda cmd, **k: mock.Mock(pid=1)):
+            orphan = os.path.join(d, "DR-99")
+            os.makedirs(os.path.join(orphan, "assets"))
+            seen_exists = []
+
+            def fake_sh(*a, **k):
+                if a[:3] == ("git", "worktree", "add"):
+                    seen_exists.append(os.path.exists(orphan))
+                return Done()
+
+            with mock.patch.object(r, "sh", fake_sh):
+                r.start_agy("DR-99", "DR-99", "opencode/dr-99", "origin/main", "T", {}, model="linuxbox/m", lane="opencode")
+        self.assertEqual(seen_exists, [False])
+
     def test_failed_fix_round_goes_to_claude_without_a_replan(self):
         """Demo Game #345, Dec 8: the local model server crashed in a fix round and the card went to the owner."""
         r = self.r
