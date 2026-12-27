@@ -2480,7 +2480,7 @@ FOLLOWUP_SKIP_FLAGS = {
     "--repo", "--json", "--jq", "--state", "--base", "--head", "--body", "--draft", "--path",
     "--headless", "--fixed-fps", "--stat", "--check", "--no-renames", "--squash", "--delete-branch",
     "--force", "--quiet", "--verbose", "--help", "--version", "--numstat", "--short", "--oneline",
-    "--cached", "--staged", "--name-only", "--name-status", "--all",
+    "--cached", "--staged", "--name-only", "--name-status", "--all", "--party", "--party-index",
 }
 
 
@@ -4918,7 +4918,7 @@ PLAYTEST_RELEASE = "playtest-media"
 PLAYTEST_TIMEOUT = 900
 ACCEPTANCE_TIMEOUT = 600  # seconds per command
 ACCEPTANCE_TIMEOUT_MAX = 3600  # a card's own `timeout N` may raise it up to this
-ACCEPTANCE_COMMANDS = re.compile(r"^((uv|timeout|python3?|bash|sh|grep|git|test|ls)\b|\./|~/|tools/)")  # \b: `shot_runner.gd` is no command
+ACCEPTANCE_COMMANDS = re.compile(r"^((uv|timeout|python3?|bash|sh|grep|git|test|ls)\b|\./|~/|tools/[^\s]+\.sh(?:\s|$))")  # \b: `shot_runner.gd` is no command
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\[[0-9;]*m")
 
 
@@ -4949,9 +4949,12 @@ def acceptance_commands(desc):
     of a fenced code block, and a whole line that is plainly a command. Cards that fenced their checks had none of
     them run, so the reviewer saw "author-reported only" (demogame PRs #282, #283, #284)."""
     spec = (desc or "").split("## Local model plan")[0]
-    m = re.search(r"^## (?:Also in )?Acceptance[^\n]*\n(.*?)(?=^## |\Z)", spec, re.S | re.M)
+    m = re.search(r"^#{2,3}\s+(?:Also in )?Acceptance[^\n]*\n(.*?)(?=^#{2,3}\s|\Z)", spec, re.S | re.M)
     if not m:
-        m = re.search(r"^\*\*Acceptance\*\*[ \t]*\r?\n(.*?)(?=^## |^\*\*[^*\n]+\*\*[ \t]*\r?$|\Z)",
+        m = re.search(r"^\*\*(?:Also in )?Acceptance[^*\n]*\*\*:?[ \t]*\r?\n(.*?)(?=^#{2,3}\s|^\*\*[^*\n]+\*\*:?[ \t]*\r?$|\Z)",
+                      spec, re.S | re.M)
+    if not m:
+        m = re.search(r"^(?:Also in )?Acceptance(?:\s+criteria)?:[ \t]*\r?\n(.*?)(?=^#{2,3}\s|^\*\*[^*\n]+\*\*:?[ \t]*\r?$|^[A-Z][A-Za-z0-9 /_-]{1,30}:[ \t]*\r?$|\Z)",
                       spec, re.S | re.M)
     if not m:
         return []

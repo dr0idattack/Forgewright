@@ -32,6 +32,38 @@ class Commands(unittest.TestCase):
                 "**Notes**\n`uv run other.py`\n")
         self.assertEqual(self.r.acceptance_commands(card), ["timeout 120 uv run pytest tests"])
 
+    def test_plain_colon_h3_and_bold_colon_acceptance_headings(self):
+        plain = (
+            "Context:\n- Something.\n\n"
+            "Acceptance:\n"
+            "- Update `tools/gen_asset.py` and `tools/tests/test_anim.py`.\n"
+            "- Run `tools/run_tests.sh --all` and verify `--view3dtest`, `--t objectives`, and `--smoke` pass.\n\n"
+            "Notes:\n"
+            "- `uv run tools/never.py`\n"
+        )
+        self.assertEqual(self.r.acceptance_commands(plain), [
+            "tools/run_tests.sh --all",
+            "timeout 120 ~/tools/godot --headless --path . -- --view3dtest",
+            "timeout 120 ~/tools/godot --headless --path . -- --t objectives",
+            "timeout 120 ~/tools/godot --headless --path . -- --smoke",
+        ])
+        self.assertEqual(
+            self.r.acceptance_commands("### Acceptance\n- `--t special`\n### Notes\n- `--smoke`\n"),
+            ["timeout 120 ~/tools/godot --headless --path . -- --t special"],
+        )
+        self.assertEqual(
+            self.r.acceptance_commands("**Acceptance:**\n- `--t npc`\n**Notes:**\n- `--smoke`\n"),
+            ["timeout 120 ~/tools/godot --headless --path . -- --t npc"],
+        )
+
+    def test_followup_acceptance_skips_sub_option_flags(self):
+        sec = self.r.followup_acceptance(
+            "Validate at most one of `--all`, `--party`, and `--party-index` is passed; verify `--t sweep` passes."
+        )
+        self.assertNotIn("--party", sec)
+        self.assertNotIn("--party-index", sec)
+        self.assertIn("- `--t sweep`", sec)
+
     def test_aliases_modes_and_plain_commands(self):
         self.assertEqual(self.r.acceptance_commands(CARD), [
             "uv run pytest tools/tests", "uv run tools/check_assets.py",
