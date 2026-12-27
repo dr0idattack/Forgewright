@@ -1166,3 +1166,10 @@ each 6-hour hold: crashes at 22:35, 07:36 and 11:25 lost three builder starts on
 **Change:** `mark_crashed` keeps crash times for 24 hours; three in 24 hours set `model_down` to 24 hours.
 `refresh_crashes` reads the last 24 hours of the Cyrus log.
 **Undo:** use the 12-hour window and drop the 24-hour hold in `mark_crashed`.
+
+## 2026-12-27: changed app art needs a screenshot
+**Why:** a PR swapped six creature images and wrote `No screen change`; the review failed it. An older art PR with no
+screenshot failed three reviews. Replayed on 60 merged PRs: that one hit, no false finding.
+**Change:** `pr_lint.screenshot_findings` flags an image under the app folder when the PR body has no image link, even
+with a `No screen change` line.
+**Undo:** drop `APP_ART` in `pr_lint.py`.
