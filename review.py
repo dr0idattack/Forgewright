@@ -4014,6 +4014,8 @@ def start_agy(key, iid, branch, base, text, st, model=None, effort=None, lane="a
     tree = os.path.join(folder, key)
     sh("git", "fetch", "-q", "origin", cwd=SOURCE)
     sh("git", "worktree", "remove", "--force", tree, cwd=SOURCE)
+    if os.path.exists(tree):
+        shutil.rmtree(tree, ignore_errors=True)
     r = sh("git", "worktree", "add", "--detach", tree, base, cwd=SOURCE)
     if r.returncode:
         raise RuntimeError(f"worktree for {key}: {r.stderr[-300:]}")
