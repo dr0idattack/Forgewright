@@ -36,6 +36,8 @@ class FindProblems(unittest.TestCase):
         self.assertEqual(s.find_problems(cards, {"cl": None}, set(), 0, NOW)[0], [])
         cards = [iss(5, ["fx:ready", "owner:claude"], 300, body="depends on #6"), iss(6, ["fx:review", "owner:local"], 1)]
         self.assertEqual(s.find_problems(cards, {"cl": None}, set(), 0, NOW)[0], [])
+        cards = [iss(5, ["fx:ready", "owner:local"], 300, body="Depends on #4\nDepends on #6\n"), iss(6, ["fx:review", "owner:claude"], 1)]
+        self.assertEqual(s.find_problems(cards, {"oc": None}, set(), 0, NOW)[0], [])
         gate = iss(20, ["fx:backlog", "gate:owner", "owner:human"], 5, body="Depends on #6")
         self.assertEqual(s.find_problems([gate, iss(21, ["fx:ready"], 5, title="Carry over #6")], {}, set(), 0, NOW)[1], [])
 
