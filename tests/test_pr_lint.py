@@ -577,3 +577,25 @@ class ScreenshotFindingsTests(unittest.TestCase):
         self.assertEqual([], pr_lint.screenshot_findings(
             files, "![shot](https://github.com/user-attachments/assets/04be043f-c3ec-46c4-babe-728cc294dedf)", ""))
         self.assertEqual([], pr_lint.screenshot_findings(["docs/art-reviews/manta.png"], "No screen change: docs.", ""))
+
+
+class RelatedTestsTests(unittest.TestCase):
+    """A ghost game PR (#21) changed YardScene's cue alphas; JuiceTests asserts them and was not run, so main went red."""
+
+    def tree(self, d):
+        for path, text in {"App/YardScene.swift": "final class YardScene: SKScene {}\n",
+                           "Tests/JuiceTests.swift": "final class JuiceTests: XCTestCase {\n let s = YardScene()\n}\n",
+                           "Tests/OtherTests.swift": "final class OtherTests: XCTestCase {}\n"}.items():
+            os.makedirs(os.path.join(d, os.path.dirname(path)), exist_ok=True)
+            with open(os.path.join(d, path), "w") as fh:
+                fh.write(text)
+
+    def test_existing_test_class_of_a_changed_type_must_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            found = pr_lint.related_test_findings(["App/YardScene.swift"], GOOD, d)
+            self.assertTrue(any("JuiceTests" in f and "OtherTests" not in f for f in found), found)
+            self.assertEqual(pr_lint.related_test_findings(["App/YardScene.swift"], GOOD + "-only-testing:T/JuiceTests ok", d), [])
+            self.assertEqual(pr_lint.related_test_findings(["App/YardScene.swift"], None, d), [])
+            whole = GOOD.replace("/RavagerFXTests", "")  # the whole test target ran
+            self.assertEqual(pr_lint.related_test_findings(["App/YardScene.swift"], whole, d), [])
