@@ -1175,3 +1175,8 @@ with a `No screen change` line.
 **Undo:** drop `APP_ART` in `pr_lint.py`.
 
 - 2026-12-28 — `agy_off_until` (owner switch, "YYYY-MM-DD HH:MM" local, in factory.local.env): the factory leaves Antigravity alone until then. It counts as a quota reset (no probe, cards move to Claude), and an Antigravity head falls back to Claude. The owner keeps the quota for interactive sessions.
+
+- 2026-12-28 — `pr_lint.related_test_findings`: when a PR changes an app Swift file, every existing XCTest class that
+names a type declared there must appear in the PR body (or the whole target ran). A game PR changed a scene's cue
+alphas, ran only its own tests, and an old test turned main red. Builder-side only (not the pre-check), so it does not
+add review fix rounds. **Undo:** drop the call in `pr_lint.main`.

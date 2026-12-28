@@ -7,6 +7,7 @@
 
 Exit 1 when there are findings. Stdlib only; Pillow is optional (opaque-corner check)."""
 import argparse
+import glob
 import os
 import re
 import subprocess
@@ -189,6 +190,39 @@ def lessons_findings(names, root="."):
             out.append(f"{n}: the planner and builder sections have {size} characters, over the {LESSONS_MAX} cap, so agents "
                        "lose lessons. Merge or shorten lines.")
     return out
+
+
+SWIFT_TYPE = re.compile(r"^\s*(?:@\w+\s+)*(?:(?:public|internal|private|fileprivate|final|open)\s+)*(?:class|struct|enum|actor)\s+(\w+)", re.M)
+XCTEST_CLASS = re.compile(r"^\s*(?:@\w+\s+)*(?:final\s+)?class\s+(\w+)\s*:\s*XCTestCase", re.M)
+
+
+def related_test_findings(names, body, root="."):
+    """Existing XCTest classes that name a type declared in a changed app file must run too: a ghost game PR (#21)
+    changed YardScene's cue alphas, ran only its own tests, and JuiceTests turned main red (2026-12-28)."""
+    if body is None or WHOLE_TARGET.search(body):
+        return []
+    types = set()
+    for n in names:
+        p = os.path.join(root, n)
+        if n.endswith(".swift") and not TEST_FILE.search(n) and os.path.isfile(p):
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                types |= set(SWIFT_TYPE.findall(fh.read()))
+    if not types:
+        return []
+    word = re.compile(r"\b(?:" + "|".join(sorted(types)) + r")\b")
+    missing = []
+    for path in sorted(glob.glob(os.path.join(root, "**", "*.swift"), recursive=True)):
+        if not TEST_FILE.search(os.path.relpath(path, root)):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            src = fh.read()
+        if word.search(src):
+            missing += [c for c in XCTEST_CLASS.findall(src) if not re.search(rf"\b{c}\b", body) and c not in missing]
+    if not missing:
+        return []
+    more = f" and {len(missing) - 8} more" if len(missing) > 8 else ""
+    return [f"Existing test classes use a type you changed but the PR body names no run of them: {', '.join(missing[:8])}{more}. "
+            "Run them with `-only-testing:<Target>/<Class>` and write the result (an untested old test turns main red)."]
 
 
 # "## Acceptance" or a bold "**Acceptance:**" line (supervisor cards); the section ends at the next heading of either kind.
@@ -414,7 +448,7 @@ def main(argv=None):
         with open(os.path.join(".factory", "ISSUE.md"), encoding="utf-8", errors="replace") as fh:
             spec = fh.read()
     findings = lint(body, sha, files, diff, mergeable, images, sources, strict_swift_gate(), has_android_gate(), spec)
-    findings += lessons_findings(files) + screenshot_findings(files, body, diff)
+    findings += lessons_findings(files) + screenshot_findings(files, body, diff) + related_test_findings(files, body)
     import scanners  # the same free scanners the review runs, so the builder fixes their findings first (2026-12-15)
     found = scanners.scan(".", [f for f in files if os.path.isfile(f)], diff)
     findings += found["block"]
