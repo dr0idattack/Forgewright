@@ -1173,3 +1173,5 @@ screenshot failed three reviews. Replayed on 60 merged PRs: that one hit, no fal
 **Change:** `pr_lint.screenshot_findings` flags an image under the app folder when the PR body has no image link, even
 with a `No screen change` line.
 **Undo:** drop `APP_ART` in `pr_lint.py`.
+
+- 2026-12-28 — `agy_off_until` (owner switch, "YYYY-MM-DD HH:MM" local, in factory.local.env): the factory leaves Antigravity alone until then. It counts as a quota reset (no probe, cards move to Claude), and an Antigravity head falls back to Claude. The owner keeps the quota for interactive sessions.
