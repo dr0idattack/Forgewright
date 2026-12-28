@@ -5240,9 +5240,9 @@ def release_upload(path):
     r = sh("gh", "release", "list", "--repo", REPO, "--limit", "1000", "--json", "tagName", "--jq", ".[].tagName")
     if r.returncode != 0:
         return ""
-    used = [int(m[1] or 1) for m in re.finditer(rf"^{re.escape(PLAYTEST_RELEASE)}(?:-(\d+))?$", r.stdout, re.M)]
-    n = max(used, default=0)
-    for n in (n, n + 1):
+    used = [int(m[1] or 1) for m in re.finditer(rf"^{re.escape(PLAYTEST_RELEASE)}(?:-(\d+))?$", r.stdout, re.MULTILINE)]
+    newest = max(used, default=0)
+    for n in (newest, newest + 1):
         tag = PLAYTEST_RELEASE if n <= 1 else f"{PLAYTEST_RELEASE}-{n}"
         if n not in used and n > 0 and sh("gh", "release", "create", tag, "--repo", REPO, "--prerelease", "--title",
                                           "Playtest media" if n == 1 else f"Playtest media {n}", "--notes",
