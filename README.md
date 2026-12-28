@@ -45,6 +45,7 @@ To run the tests: `python3 -m pytest -q`.
 | `mac/` | macOS host helpers and Linear-backend tools: supervisor, status page, App Store Connect, iPhone install, Claude cost, `xcodebuild`/`swift`/`xcrun` locks. |
 | `linux/` | Linux host helper: `adb` wrapper that refuses physical devices. |
 | `github/` | GitHub-backend scripts (host-agnostic): supervisor, status data, dashboard. |
+| `skills/supervisor/` | A skill for an agent that supervises any install. To install it for Claude Code: `mkdir -p ~/.claude/skills && ln -s <live copy>/skills/supervisor ~/.claude/skills/supervisor`. Put your own rules in `<live copy>/supervisor.local.md` (Git ignores it). |
 | `tests/` | The tests (`python3 -m pytest -q` runs them all). |
 | `systemd/` | Linux `systemd` timers for the pass and supervisor, plus the dashboard service (other hosts use their own scheduler, such as `launchd` on macOS). |
 

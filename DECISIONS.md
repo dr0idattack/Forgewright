@@ -1180,3 +1180,9 @@ with a `No screen change` line.
 names a type declared there must appear in the PR body (or the whole target ran). A game PR changed a scene's cue
 alphas, ran only its own tests, and an old test turned main red. Builder-side only (not the pre-check), so it does not
 add review fix rounds. **Undo:** drop the call in `pr_lint.main`.
+
+- 2026-12-28 — `skills/supervisor`: the supervisor skill moved from one owner's private folder into the repo. The old
+one listed five lanes by name while the install ran eight, and it fit only Linear on a Mac. It now finds the lanes from
+`projects/*.toml` or `FACTORY_SUPERVISE_REPOS`; an owner's own rules live in `supervisor.local.md` (Git ignores it).
+`tests/test_supervisor_skill.py` fails when the skill names a script or setting that does not exist. **Undo:** delete the
+folder, the test and the `.gitignore` line.
