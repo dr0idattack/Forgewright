@@ -1206,3 +1206,8 @@ words, which become a Claude fix round (before, only `merge` on the card was rea
 bodies start with `In short:`, a check count and the media; long comments, reports and step plans fold into `<details>`,
 so agents still read all. An arbiter merge reads the conflict state fresh, so a conflict goes to a fix round and not to
 the owner. Linear text is unchanged. **Undo:** drop the `owner_text` calls and `github_owner_answers`.
+
+- 2026-12-28 — GitHub: the owner's approval closes the card when each `BLOCKED:` line of the PR waits only for the owner's
+own check. The builder writes `Refs` for a blocked PR, so an approved and merged sound PR still asked for the owner.
+A line that names unfinished work keeps the card open. A second approval in the same pass is not kept.
+**Undo:** remove `waited_only_for_owner`.

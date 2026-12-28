@@ -212,5 +212,50 @@ class ConflictIsNotForTheOwner(unittest.TestCase):
         self.assertIn(r.FACTORY_MARK, posts[0])
 
 
+
+class ApprovalClosesTheCard(unittest.TestCase):
+    """A PR blocked only on the owner's approval was merged on that approval, and its card still asked for the owner."""
+    LISTEN = "Refs #5\n\nBLOCKED: the new sounds are not in the inbox; the owner needs to listen to them before merge."
+
+    def setUp(self):
+        self.r = load_review("demogame")
+
+    def merged(self, body, **k):
+        r = self.r
+        with mock.patch.object(r, "sh", return_value=mock.Mock(returncode=0, stdout="[]", stderr="")), \
+             mock.patch.object(r, "pr_body_text", return_value=body), mock.patch.object(r, "TRACKER", mock.Mock()), \
+             mock.patch.object(r, "close_issue") as close, mock.patch.object(r, "set_state"), mock.patch.object(r, "comment"):
+            r.merge(9, "DR-5", "note", **k)
+        return close.called
+
+    def test_owner_approval_closes_a_card_that_waited_only_for_it(self):
+        self.assertTrue(self.merged(self.LISTEN, approved=True))
+
+    def test_without_the_owner_it_stays_open(self):
+        self.assertFalse(self.merged(self.LISTEN))
+
+    def test_unfinished_work_stays_open(self):
+        for text in ("Refs #5", "Refs #5\n\nBLOCKED: the model was not built.",
+                     "Refs #5\n\nBLOCKED: 3 tests fail; the owner must review them.",
+                     self.LISTEN + "\n\nBLOCKED: the loader cannot place characters."):
+            self.assertFalse(self.merged(text, approved=True), text)
+
+    def test_a_second_approval_is_not_kept_for_a_merged_pr(self):
+        r = self.r
+        c = [{"id": x, "body": b, "createdAt": "2026-12-28T12:00:00Z", "user": {"id": r.OWNER_ID}}
+             for x, b in (("1", "merge"), ("2", "approved"))]
+        i = {"id": "DR-5", "identifier": "DR-5", "delegate": None, "description": "", "comments": {"nodes": c}}
+        pr = {"number": 9, "headRefOid": "abc", "headRefName": "b"}
+        st = {"done": [], "since": "2026-12-01T00:00:00Z"}
+        with mock.patch.object(r, "open_pr_for", side_effect=[pr, None]), mock.patch.object(r, "comment") as said, \
+             mock.patch.object(r, "statuses", return_value=[{"state": "failure"}]), \
+             mock.patch.object(r, "merge", return_value=True) as merge:
+            r.handle_owner_comments([i], st)
+        said.assert_not_called()
+        self.assertTrue(merge.call_args.kwargs["approved"])
+        self.assertFalse(st.get("approved"))
+        self.assertEqual(sorted(st["done"]), ["1", "2"])
+
+
 if __name__ == "__main__":
     unittest.main()
