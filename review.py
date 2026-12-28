@@ -3152,15 +3152,33 @@ def owner_gated(iss):
     return "gate:owner" in (iss.get("labels") or [])
 
 
-def pr_closes_issue(number):
-    """A PR with `Refs #n` or `BLOCKED:` is partial work: its issue stays open after the merge. Only Closes/Fixes closes it."""
-    body = sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "body", "--jq", ".body").stdout or ""
+def pr_body_text(number):
+    return sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "body", "--jq", ".body").stdout or ""
+
+
+OWNER_WAIT = re.compile(r"\bowner\b.*\b(?:listen|hear|look|review|approv\w*|sign[- ]?off|merge)\b", re.I)
+UNFINISHED = re.compile(r"\b(?:fail\w*|cannot|can't|could not|not (?:built|done|met|finished)|did not|missing|timed? ?out)\b", re.I)
+
+
+def waited_only_for_owner(body):
+    """Each `BLOCKED:` line of the PR waits for the owner's own check, and no line names unfinished work."""
+    lines = BLOCKED_LINE.findall(body)
+    return bool(lines) and all(OWNER_WAIT.search(x) and not UNFINISHED.search(x) for x in lines)
+
+
+def pr_closes_issue(number, approved=False):
+    """A PR with `Refs #n` or `BLOCKED:` is partial work: its issue stays open after the merge. Only Closes/Fixes closes it,
+    or the owner's approval (approved) when the PR waited for nothing else."""
+    body = pr_body_text(number)
+    if approved and waited_only_for_owner(body):
+        return True
     return bool(re.search(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#\d+", body, re.I))
 
 
-def merge(number, issue_id, note, branch=None, sha=None, gated=False):
+def merge(number, issue_id, note, branch=None, sha=None, gated=False, approved=False):
     """sha: the head that was reviewed; GitHub refuses the merge if a push moved it. gated: the issue has gate:owner,
-    so only the owner's approval may merge it (callers on owner-approval paths leave it False)."""
+    so only the owner's approval may merge it (callers on owner-approval paths leave it False).
+    approved: the owner approved this merge."""
     if gated:
         print(f"PR #{number}: gate:owner, the factory does not merge it")
         return False
@@ -3172,7 +3190,7 @@ def merge(number, issue_id, note, branch=None, sha=None, gated=False):
             sh("gh", "pr", "edit", str(p["number"]), "--repo", REPO, "--base", "main")
     r = sh("gh", "pr", "merge", str(number), "--repo", REPO, "--squash", "--delete-branch",
            *(["--match-head-commit", sha] if sha else []))
-    if r.returncode == 0 and TRACKER and pr_closes_issue(number):
+    if r.returncode == 0 and TRACKER and pr_closes_issue(number, approved):
         close_issue(issue_id, note)  # GitHub: comment, fx:merged, close
     else:
         if r.returncode == 0 and TRACKER:
@@ -5447,7 +5465,11 @@ def queue_approval(st, key):
 def handle_owner_comments(issues, st):
     """Act on the owner's top-level comments that the factory would not see (no @mention)."""
     for i in issues:
+        merged_now = False
         for c in i["comments"]["nodes"]:
+            if merged_now and owner_intent(c["body"]) == "merge" and c["id"] not in st["done"]:
+                st["done"].append(c["id"])  # a second approval of the PR that just merged
+                continue
             if c["id"] in st["done"] or c["createdAt"] < st["since"] or (c["user"] or {}).get("id") != OWNER_ID:
                 continue
             intent = owner_intent(c["body"])
@@ -5470,14 +5492,18 @@ def handle_owner_comments(issues, st):
                     continue
                 st_list = statuses(pr["headRefOid"])
                 if st_list and st_list[0]["state"] == "success":
-                    if not merge(pr["number"], i["id"], f"Owner approved, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
+                    if not merge(pr["number"], i["id"], f"Owner approved, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"], approved=True):
                         queue_approval(st, i["identifier"])  # try again next pass
+                    else:
+                        merged_now = True
                 elif owner_decides(pr, st_list):
                     # the review failed and no new review is coming (PR #111 waited forever on "merges once its
                     # review passes"); the owner's approval decides, so it overrides the failed review
                     if not merge(pr["number"], i["id"], f"Owner approved over the failed review, so the factory merged PR #{pr['number']}.",
-                                 branch=pr["headRefName"], sha=pr["headRefOid"]):
+                                 branch=pr["headRefName"], sha=pr["headRefOid"], approved=True):
                         queue_approval(st, i["identifier"])
+                    else:
+                        merged_now = True
                 else:
                     st.setdefault("approved", []).append(i["identifier"])
                     comment(i["id"], f"Owner approval noted. PR #{pr['number']} merges as soon as its review passes.")
@@ -5536,7 +5562,7 @@ def github_owner_answers(prs, issues, st):
             send_owner_change(st, pr, i, "The owner approved this PR, but it conflicts with main. Merge origin/main into the branch and "
                                          "fix the conflicts. Change nothing else.")
             reply = "Thank you. The PR conflicts with main, so Claude solves that first. You do not have to do anything."
-        elif merge(n, i["id"], f"Owner approved, so the factory merged PR #{n}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
+        elif merge(n, i["id"], f"Owner approved, so the factory merged PR #{n}.", branch=pr["headRefName"], sha=pr["headRefOid"], approved=True):
             continue
         else:
             queue_approval(st, i["identifier"])
@@ -5635,10 +5661,10 @@ def merge_owner_approved(st):
             continue
         s_list = statuses(pr["headRefOid"])
         if s_list and s_list[0]["state"] == "success":
-            if merge(pr["number"], issue(key)["id"], f"Owner approved earlier and review passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
+            if merge(pr["number"], issue(key)["id"], f"Owner approved earlier and review passed, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"], approved=True):
                 st["approved"].remove(key)
         elif BACKEND != "github" and owner_decides(pr, s_list):  # Linear: the PR waits for the owner (needs-owner)
-            if merge(pr["number"], issue(key)["id"], f"Owner approved earlier over the failed review, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
+            if merge(pr["number"], issue(key)["id"], f"Owner approved earlier over the failed review, so the factory merged PR #{pr['number']}.", branch=pr["headRefName"], sha=pr["headRefOid"], approved=True):
                 st["approved"].remove(key)
 
 
