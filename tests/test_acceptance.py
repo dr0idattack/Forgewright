@@ -260,6 +260,53 @@ class Commands(unittest.TestCase):
         self.assertNotIn("x.png", text)
         self.assertIn("upload failed", none)
 
+    def _release_sh(self, tags, full):
+        """A GitHub stand-in: `tags` exist, uploads to a tag in `full` fail as GitHub does at 1000 files."""
+        calls = []
+
+        def sh(*a, **k):
+            calls.append(a)
+            if a[:3] == ("gh", "release", "list"):
+                return mock.Mock(returncode=0, stdout="".join(t + "\n" for t in tags), stderr="")
+            if a[:3] == ("gh", "release", "create"):
+                tags.append(a[3])
+            if a[:3] == ("gh", "release", "upload") and a[3] in full:
+                return mock.Mock(returncode=1, stdout="", stderr="HTTP 422\nfile_count limited to 1000 assets per release")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        return sh, calls
+
+    def test_a_full_media_release_rolls_over_to_the_next(self):
+        """GitHub stops at 1000 files per release: every image and GIF upload failed, and reviews failed on it."""
+        r = self.r
+        sh, calls = self._release_sh(["playtest-media", "v1"], {"playtest-media"})
+        with mock.patch.object(r, "sh", sh):
+            self.assertEqual(r.release_upload("/m/a.png"), "playtest-media-2")
+            del calls[:]
+            self.assertEqual(r.release_upload("/m/b.png"), "playtest-media-2")
+        self.assertNotIn("playtest-media", [c[3] for c in calls if c[2] == "upload"], "the full release is not tried again")
+
+    def test_media_release_is_created_on_first_use_and_other_errors_do_not_roll_over(self):
+        r = self.r
+        sh, calls = self._release_sh([], set())
+        with mock.patch.object(r, "sh", sh):
+            self.assertEqual(r.release_upload("/m/a.png"), "playtest-media")
+        self.assertEqual(len([c for c in calls if c[2] == "create"]), 1)
+        with mock.patch.object(r, "sh", lambda *a, **k: mock.Mock(returncode=1, stdout="", stderr="HTTP 502")):
+            self.assertFalse(r.release_upload("/m/a.png"))
+
+    def test_links_point_at_the_release_that_took_the_file(self):
+        import tempfile, os
+        r = self.r
+
+        def sh(*a, **k):
+            return mock.Mock(stdout="docs/review/a.png\n" if "--name-only" in a else "abc1234\n", returncode=0)
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as home:
+            os.makedirs(os.path.join(t, "docs/review"))
+            open(os.path.join(t, "docs/review/a.png"), "wb").write(b"x")
+            with mock.patch.object(r, "sh", sh), mock.patch.object(r, "HOME", home):
+                text = r.evidence_images(t, "DR-5", upload=lambda p: "playtest-media-2")
+        self.assertIn("releases/download/playtest-media-2/dr-5-abc1234-a.png", text)
+
     def test_leftover_commit_follows_the_card_format(self):
         r = self.r
         self.assertEqual(r.leftover_message("DR-98", "M2-14b: Human Captain model + idle/walk sheet"),
