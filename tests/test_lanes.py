@@ -861,6 +861,31 @@ class HumanToBuilderRouting(unittest.TestCase):
                 r.run_side("claude", [], st, prs)
         self.assertEqual([p["number"] for p in prs], [43])
 
+    def _reap_model_error(self, base):
+        """An Antigravity job that died on a model error with no commit; returns the states and owners set."""
+        r, calls = self.r, []
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "DR-5-agy.log")
+            open(log, "w").write('AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED"}')
+            job = {"pid": 999999, "tree": d, "key": "DR-5", "issue": "DR-5", "log": log, "base": base, "branch": "b"}
+            st = {"agy_done": ["DR-5"]}
+            with mock.patch.object(r, "BACKEND", "github"), \
+                 mock.patch.object(r, "issue", lambda k: {"title": "t", "description": "[agent=antigravity]\n\nd"}), \
+                 mock.patch.object(r, "sh", lambda *a, **k: Done("0\n" if "rev-list" in a else "")), \
+                 mock.patch.object(r, "commit_leftovers", lambda *a: False), \
+                 mock.patch.object(r, "open_pr_for", lambda k: None), mock.patch.object(r, "comment", lambda *a: None), \
+                 mock.patch.object(r, "set_description", lambda *a: None), \
+                 mock.patch.object(r, "swap_owner", lambda i, a, b: calls.append(b)), \
+                 mock.patch.object(r, "set_state", lambda i, s: calls.append(s)), \
+                 mock.patch.object(r.subprocess, "run", lambda *a, **k: Done(returncode=1)):
+                keep, _ = r._reap_side_job("antigravity", job, st, [])
+        self.assertFalse(keep)
+        return calls
 
+    def test_retried_new_work_goes_back_to_the_queue(self):
+        """The retry left the card in fx:building, but the queue takes only fx:ready: it sat there with no builder."""
+        self.assertEqual(self._reap_model_error("origin/main"), ["fx:ready"])
 
-
+    def test_fix_round_that_died_on_a_model_error_goes_to_claude(self):
+        self.assertEqual(self._reap_model_error("origin/antigravity/dr-5")[-1], "fx:review")
+        self.assertIn("owner:claude", self._reap_model_error("origin/antigravity/dr-5"))

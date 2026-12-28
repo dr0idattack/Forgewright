@@ -1186,3 +1186,11 @@ one listed five lanes by name while the install ran eight, and it fit only Linea
 `projects/*.toml` or `FACTORY_SUPERVISE_REPOS`; an owner's own rules live in `supervisor.local.md` (Git ignores it).
 `tests/test_supervisor_skill.py` fails when the skill names a script or setting that does not exist. **Undo:** delete the
 folder, the test and the `.gitignore` line.
+
+- 2026-12-28 — `release_upload` rolls over to `playtest-media-2`, `-3`, ... when a release is full. GitHub takes 1000
+files per release; at the limit every PR image and playtest GIF failed to upload, and reviews failed on the missing
+evidence. Old links stay valid. **Undo:** upload to `PLAYTEST_RELEASE` only.
+
+- 2026-12-28 — GitHub: a side-lane build that died on a model error goes back to `fx:ready` for its one retry. It stayed
+in `fx:building`, which no queue reads, so the card waited for the 3-hour supervisor check. A fix round that dies this
+way goes to Claude. **Undo:** remove the `set_state` and the `BACKEND` test in the retry branch of `_reap_side_job`.

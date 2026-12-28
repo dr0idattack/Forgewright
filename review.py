@@ -4307,10 +4307,13 @@ def _reap_side_job(lane, job, st, prs):
     elif side_quota_hit(lane, st, key, log):
         comment(iid, f"{NAME} is out of quota or credits, so another builder takes this issue.\n\n```\n{log}\n```")
         set_state(iid, "fx:ready")
-    elif key in st.get(f"{J}_done", []) and agy_retry_due(log, key, st.setdefault(f"{J}_retried", [])):
+    elif key in st.get(f"{J}_done", []) and (BACKEND != "github" or job.get("base", "origin/main") == "origin/main") \
+            and agy_retry_due(log, key, st.setdefault(f"{J}_retried", [])):  # a GitHub fix round goes to Claude below
         st[f"{J}_retried"].append(key)
         st[f"{J}_done"].remove(key)
         comment(iid, f"{NAME} hit a model error; retrying once.\n\n```\n{log}\n```")
+        if BACKEND == "github":
+            set_state(iid, "fx:ready")  # its queue takes only ready cards; agy_out_to_claude moves it when quota is out
     elif job.get("base", "origin/main") != "origin/main" and body_fix_ready(
             pr := open_pr_for(key), pr and (statuses(pr["headRefOid"]) or [{}])[0].get("description")):
         sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
@@ -5221,9 +5224,10 @@ def playtest_video(tree, key, runner=None, upload=None):
         tail = "\n".join([ln for ln in clean_output(log, tree).splitlines() if ln.strip()][-8:])
         return f"## Playtest video\n\n**FAIL** `{cmd}` (exit {code})\n\n```\n{tail or '(no output)'}\n```"
     upload = upload or release_upload
-    if not upload(out):
+    tag = upload(out)
+    if not tag:
         return f"## Playtest video\n\nRecorded at {head} but the upload failed; the GIF is on the factory host."
-    url = f"https://github.com/{REPO}/releases/download/{PLAYTEST_RELEASE}/{name}"
+    url = media_url(tag, name)
     return f"## Playtest video\n\n[Watch the bot play the mission at {head} (GIF)]({url})\n\n![bot playthrough]({url})"
 
 
@@ -5231,11 +5235,31 @@ EVIDENCE_PNG = re.compile(r"^docs/(review|screenshots)/[^ ]+\.png$", re.I)
 
 
 def release_upload(path):
-    """Upload a file to the playtest-media release (created on first use). True on success."""
-    return ((sh("gh", "release", "view", PLAYTEST_RELEASE, "--repo", REPO).returncode == 0
-             or sh("gh", "release", "create", PLAYTEST_RELEASE, "--repo", REPO, "--prerelease", "--title", "Playtest media",
-                   "--notes", "Bot playthrough GIFs for PRs, uploaded by the factory.").returncode == 0)
-            and sh("gh", "release", "upload", PLAYTEST_RELEASE, path, "--repo", REPO, "--clobber").returncode == 0)
+    """Upload a file to the newest playtest-media release (created on first use). Returns its tag, "" on failure.
+    GitHub takes 1000 files per release; a full one rolls over to playtest-media-2, -3, ..."""
+    r = sh("gh", "release", "list", "--repo", REPO, "--limit", "1000", "--json", "tagName", "--jq", ".[].tagName")
+    if r.returncode != 0:
+        return ""
+    used = [int(m[1] or 1) for m in re.finditer(rf"^{re.escape(PLAYTEST_RELEASE)}(?:-(\d+))?$", r.stdout, re.M)]
+    n = max(used, default=0)
+    for n in (n, n + 1):
+        tag = PLAYTEST_RELEASE if n <= 1 else f"{PLAYTEST_RELEASE}-{n}"
+        if n not in used and n > 0 and sh("gh", "release", "create", tag, "--repo", REPO, "--prerelease", "--title",
+                                          "Playtest media" if n == 1 else f"Playtest media {n}", "--notes",
+                                          "Bot playthrough GIFs for PRs, uploaded by the factory.").returncode != 0:
+            return ""
+        if n > 0:
+            r = sh("gh", "release", "upload", tag, path, "--repo", REPO, "--clobber")
+            if r.returncode == 0:
+                return tag
+            if "assets per release" not in r.stderr:
+                print(f"upload of {os.path.basename(path)} failed: {(r.stderr or '').strip()[-200:]}")
+                return ""
+    return ""
+
+
+def media_url(tag, name):
+    return f"https://github.com/{REPO}/releases/download/{tag if isinstance(tag, str) else PLAYTEST_RELEASE}/{name}"
 
 
 def evidence_images(tree, key, upload=None):
@@ -5255,8 +5279,9 @@ def evidence_images(tree, key, upload=None):
         dst = os.path.join(HOME, "media", name)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copyfile(os.path.join(tree, n), dst)
-        if upload(dst):
-            out.append(f"![{n}](https://github.com/{REPO}/releases/download/{PLAYTEST_RELEASE}/{name})\n")
+        tag = upload(dst)
+        if tag:
+            out.append(f"![{n}]({media_url(tag, name)})\n")
         else:
             failed.append(n)
     if failed:
