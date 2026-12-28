@@ -4610,6 +4610,80 @@ class LocalTrialTests(unittest.TestCase):
         self.assertEqual(self.trial(st, "antigravity", "Small sound tweak", "", {"kind": "sound"}), "antigravity")
 
 
+class MediumTrialTests(unittest.TestCase):
+    """Owner 2026-12-28: the local model tries medium code cards, always with a step plan, one at a time per project."""
+    MODEL = "linuxbox/linuxbox-model"
+
+    def run_dispatch(self, cards, plan="1. Edit A.swift.", on=True, up=True, difficulty="medium", kind="code"):
+        import review
+        sent = {}
+        plans = []
+
+        def make_plan(title, desc, key=""):
+            plans.append(key)
+            return plan
+        patches = dict(
+            LOCAL_MEDIUM=on, oc_local_model=lambda: self.MODEL, sees_images=lambda m: False,
+            issue_label=lambda i, st: {"kind": kind, "difficulty": difficulty, "reason": "", "source": "decide"},
+            log_label=lambda *a: None, check_model=lambda st, m: up if m == self.MODEL else False,
+            codex_ok=lambda st: False, agy_ok=lambda st: False, grok_ok=lambda st: False, other_vendor_counts=lambda: {},
+            local_plan=make_plan, delegate_to_factory=lambda iid, desc: sent.__setitem__(iid, desc))
+        with mock.patch.multiple(review, create=True, **patches):
+            review.dispatch(cards, {})
+        return sent, plans
+
+    def card(self, key="PLA-1", desc="The score resets on resume. Keep it in GameState.", **kw):
+        return {"identifier": key, "id": key, "title": "Rework the score reset", "delegate": None, "priority": 3,
+                "description": desc, "state": {"type": "unstarted"}, **kw}
+
+    def test_medium_code_goes_local_with_a_plan(self):
+        import review
+        sent, _ = self.run_dispatch([self.card()])
+        desc = sent["PLA-1"]
+        self.assertEqual(review.builder_for(desc), "opencode")
+        self.assertEqual(review.desc_model(desc), self.MODEL)
+        self.assertEqual(desc.count(f"## {review.PLAN_MARK}"), 1)
+        self.assertIn("1. Edit A.swift.", desc)
+
+    def test_one_trial_at_a_time_per_project(self):
+        import review
+        sent, plans = self.run_dispatch([self.card("PLA-1"), self.card("PLA-2")])
+        self.assertEqual([review.builder_for(sent[k]) for k in ("PLA-1", "PLA-2")], ["opencode", "claude"])
+        self.assertEqual(plans, ["PLA-1"])
+        running = self.card("PLA-0", sent["PLA-1"], delegate={"id": "x"}, state={"type": "started"})
+        again, _ = self.run_dispatch([running, self.card("PLA-3")])
+        self.assertEqual(review.builder_for(again["PLA-3"]), "claude")
+
+    def test_no_plan_means_no_local_build(self):
+        import review
+        sent, _ = self.run_dispatch([self.card()], plan=None)
+        self.assertEqual(review.builder_for(sent["PLA-1"]), "claude")
+        self.assertNotIn(self.MODEL, sent["PLA-1"])
+
+    def test_cards_that_stay_with_the_strong_builders(self):
+        import review
+        cases = [("off", {}, {"on": False}), ("model down", {}, {"up": False}), ("hard", {}, {"difficulty": "hard"}),
+                 ("sound", {}, {"kind": "sound"}), ("urgent", {"priority": 1}, {}), ("no spec", {"desc": ""}, {}),
+                 ("tagged", {"desc": "[agent=claude]\n\nKeep the score."}, {}),
+                 ("model tag", {"desc": "[model=opus]\n\nKeep the score."}, {}),
+                 ("needs eyes", {"desc": "Attach a screenshot of the end card."}, {})]
+        for name, card, setup in cases:
+            with self.subTest(name):
+                sent, plans = self.run_dispatch([self.card(**card)], **setup)
+                self.assertEqual(review.builder_for(sent["PLA-1"]), "claude")
+                self.assertEqual(plans, [])
+
+    def test_a_failed_review_leaves_the_local_model(self):
+        import review
+        sent, _ = self.run_dispatch([self.card()])
+        trial = sent["PLA-1"]
+        self.assertEqual(review.trial_fix_builder("opencode", trial), "claude")
+        linear_escaped = trial.replace("[", "\\[").replace("]", "\\]")
+        self.assertEqual(review.trial_fix_builder("opencode", linear_escaped), "claude")
+        self.assertEqual(review.trial_fix_builder("opencode", "[agent=opencode] easy card"), "opencode")
+        self.assertEqual(review.trial_fix_builder("codex", trial), "codex")
+
+
 class FixBuilderTests(unittest.TestCase):
     def test_fix_round_with_image_findings_leaves_the_local_model(self):
         # PR #558 (2026-11-24): a stale-screenshot blocker went to linuxbox, which cannot view images.

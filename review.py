@@ -829,6 +829,40 @@ def local_trial(st, agent, title, desc, label):
     return "opencode"
 
 
+# The local model also tries medium code cards, always with a step plan, one open card at a time per project
+# (owner 2026-12-28). Off unless the install sets it.
+LOCAL_MEDIUM = str(projectcfg.get("local_medium", "", "FACTORY_LOCAL_MEDIUM") or "").lower() in ("1", "true", "yes")
+TRIAL_TAG = "[trial=local-medium]"
+
+
+def is_medium_trial(desc):
+    """True for a medium card that the local model builds now."""
+    return TRIAL_TAG in (desc or "").replace("\\", "") and builder_for(desc) == "opencode"
+
+
+def medium_trial(st, agent, i, desc, label, issues):
+    """The description for a local build of this medium code card, with its step plan, or None: the usual builder keeps it.
+    The plan is written first, because the local model must never get a medium card with no plan."""
+    text, model = f"{i['title']} {desc}", oc_local_model()
+    if (not LOCAL_MEDIUM or agent not in ("codex", "claude") or (label or {}).get("kind") != "code"
+            or label.get("difficulty") != "medium" or i.get("priority") == 1  # urgent work keeps a strong builder
+            or re.search(r"\b(?:agent|builder|model|tier)=", desc) or TITLE_ONLY in desc
+            or ART_WORDS.search(text) or (NEEDS_EYES.search(text) and not sees_images(model))
+            or any(is_medium_trial(o.get("description")) for o in issues)
+            or not check_model(st, model)):
+        return None
+    plan = local_plan(i["title"], desc, i["identifier"])
+    if not plan:
+        return None
+    print(f"{i['identifier']}: medium trial, step plan written for {model}")
+    return with_local_plan(f"[agent=opencode] [model={model}] {TRIAL_TAG}\n\n{desc}", model, plan)
+
+
+def trial_fix_builder(builder, desc):
+    """A medium trial that fails its review goes to Claude: one local try only."""
+    return "claude" if builder == "opencode" and is_medium_trial(desc) else builder
+
+
 def opencode_ok(st):
     """True when OpenCode can take work: the cloud exec model or the local model answers."""
     return any(check_model(st, m) for m in (oc_exec_model(), oc_local_model()))
@@ -2895,8 +2929,9 @@ def review(pr, st=None):
         notes = (f"\n\nOther comments on the PR. A clarification from the issue author or the owner wins over the review when they disagree:\n\n{notes}"
                  if notes else "")
         fix_model = desc_model(iss["description"]) or oc_exec_model()
-        if fix_builder(builder, body, fix_model) != builder:  # PR #558: image findings need a model that can see
-            builder = fix_builder(builder, body, fix_model)
+        fixer = trial_fix_builder(fix_builder(builder, body, fix_model), iss["description"])
+        if fixer != builder:  # PR #558: image findings need a model that can see; a failed medium trial goes to Claude
+            builder = fixer
             art = is_art_issue(iss)
             desc = to_claude(iss["description"])
             set_description(iss["id"], retag_model(desc, TIERS["claude"]["art"]) if art else desc)
@@ -3755,6 +3790,10 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
         if agent == "codex" and "agent=" in desc.replace("\\", "") and not codex_ok(st):
             desc = re.sub(r"\\?\[agent=codex\\?\]\s*|\\?\[model=[^\]\\]*\\?\]\s*", "", desc)  # Codex out: rebalance
         agent = local_trial(st, agent, i["title"], desc, label)
+        if used.get("opencode", 0) < caps.get("opencode", 99) and not fixes_red:
+            trial = medium_trial(st, agent, i, desc, label, issues)
+            if trial:
+                desc, agent = trial, "opencode"
         if agent == "codex" and "agent=" not in desc.replace("\\", "") and not routing.is_specialist(label, ROUTE_SPECIALISTS):
             agent = balance(agent, no_opencode(label), codex_ok(st), agent_loads(issues),
                             opencode_up(st), agy_ok(st), grok_ok(st))  # balanced work runs on Kimi (Go)
