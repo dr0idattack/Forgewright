@@ -96,8 +96,8 @@ class GitHubOnLinux(unittest.TestCase):
             r.desktop_notify("Demo Game: PR #65 waits for you", "b")
             r.desktop_notify("Demo Game: PR #65 waits for you", "b")
             r.desktop_notify("Demo Game: PR #66 waits for you", "b")
-        self.assertEqual(pop.call_count, 2)
-        self.assertIn("-A open=Open", pop.call_args.args[0][2])
+        self.assertEqual(pop.call_count, 0)
+        self.assertEqual(push.call_count, 2)
 
     def test_sound_pr_gets_play_command(self):
         r = self.r

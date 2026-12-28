@@ -1363,8 +1363,8 @@ def notify_text(subject, body):
 
 
 def desktop_notify(subject, body):
-    """Linux: a popup with an Open button (opens the PR or the dashboard). The same subject at most every 6 h."""
-    if os.environ.get("FORGEWRIGHT_NO_POPUPS"):  # tests: a fake probe once put a real "claude CLI is broken" popup up
+    """Linux: push to the owner's phone (no desktop notify-send popups). The same subject at most every 6 h."""
+    if os.environ.get("FORGEWRIGHT_NO_POPUPS"):  # tests: never notify during test runs
         return
     seen_path = os.path.join(HOME, "notified.json")
     try:
@@ -1382,13 +1382,6 @@ def desktop_notify(subject, body):
     except OSError:
         pass
     text, url = notify_text(subject, body)
-    script = ('a=$(notify-send -a forgewright -u critical -A open=Open "$1" "$2"); '
-              '[ "$a" = open ] && xdg-open "$3" >/dev/null 2>&1')
-    try:  # detached: the popup waits for a click, the factory does not
-        subprocess.Popen(["sh", "-c", script, "notify", subject, text, url], start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
-        pass
     phone_push.push(subject, text, url if url.startswith("https://") else "")  # the owner is often away (2026-12-06)
 
 
