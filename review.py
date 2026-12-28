@@ -485,6 +485,8 @@ def classify_issue(title, description, classifier=None):
         elif name == "gemini-api":
             source, fn = "gemini-api", lambda m=model or GEMINI_API_MODEL: ask_gemini_api(title, description, model=m)
         elif name == "agy":
+            if agy_off_until():
+                continue
             source, fn = "agy", lambda m=model or AGY_CLASSIFIER_MODEL: ask_agy(title, description, model=m)
         else:
             print(f"router: unknown classifier: {name}", file=sys.stderr)
@@ -1263,10 +1265,28 @@ def agy_live_model(st, model, now=None):
     return agy_other(model) if st.get("agy_model_down", {}).get(model, 0) > (now or time.time()) else model
 
 
+AGY_OFF_UNTIL = projectcfg.get("agy_off_until", "")  # owner switch "YYYY-MM-DD HH:MM" (local): no Antigravity until then
+
+
+def agy_off_until(now=None, value=None):
+    """The owner's agy_off_until as a time while it is still ahead, else 0 (empty or unparsable is 0)."""
+    v = str(AGY_OFF_UNTIL if value is None else value).strip()
+    try:
+        t = time.mktime(time.strptime(v, "%Y-%m-%d %H:%M")) if v else 0
+    except ValueError:
+        return 0
+    return t if t > (now or time.time()) else 0
+
+
 def agy_ok(st, now=None):
     """False while a quota reset time is pending (no probe). Otherwise probe, and a quota error sets the reset time.
-    Quota is per model: when the exec model is spent, the other model is probed and stands in."""
+    Quota is per model: when the exec model is spent, the other model is probed and stands in.
+    The owner's agy_off_until counts as a quota reset: no probe, and agy_out_to_claude moves its cards on."""
     now = now or time.time()
+    off = agy_off_until(now)
+    if off:
+        st["agy_down_until"] = off
+        return False
     last = max(st.get("antigravity_checked", 0), st.get("antigravity-alt_checked", 0))
     if st.get("agy_down_until", 0) > now and now - last < RETRY_EVERY:
         return False
@@ -2615,7 +2635,8 @@ def pr_tree(key, sha):
 
 def head_command(prompt, claude_model, claude_flags, claude=None):
     """The head model's call (head.py); Claude calls are unchanged."""
-    return headmod.command(HEAD, prompt, claude_model, claude_flags, claude=claude or CLAUDE, opencode=OPENCODE)
+    spec = "claude" if str(HEAD).startswith("antigravity") and agy_off_until() else HEAD  # owner switch: Claude heads
+    return headmod.command(spec, prompt, claude_model, claude_flags, claude=claude or CLAUDE, opencode=OPENCODE)
 
 
 def run_arbiter(cwd, text):
