@@ -238,3 +238,4 @@ supervise-seen.json
 supervise.lock
 supervise.log
 mail-queue.json
+supervisor.local.md
