@@ -298,6 +298,78 @@ class Commands(unittest.TestCase):
     def test_reviewer_is_told_the_output_is_real(self):
         self.assertIn("Acceptance (run by the factory", self.r.github_prompt("DR-5", "spec", 7))
 
+    def test_branch_acceptance_runs_changed_gd_tests_named_tests_and_gdlint(self):
+        import os, tempfile
+        r = self.r
+        ran = []
+        card = (
+            "## Acceptance\n"
+            "- New GDScript test passes under `timeout 120 ~/tools/godot --headless --path . -- --t <test_name>`.\n"
+            "- Existing `existing_suite_test` passes.\n"
+            "- `gdlint` passes on all touched scripts.\n"
+        )
+        with tempfile.TemporaryDirectory() as t:
+            files = {
+                "scripts/core/new_feature_test.gd": "static func run() -> bool:\n\treturn true\n",
+                "scripts/core/helper_render_test.gd": "func check() -> bool:\n\treturn true\n",
+                "scripts/core/playthrough_test.gd": "static func run(_runner) -> bool:\n\treturn true\n",
+                "scripts/core/existing_suite_test.gd": "static func run() -> bool:\n\treturn true\n",
+                "scripts/world/foo.gd": "class_name Foo\n",
+            }
+            for rel, content in files.items():
+                os.makedirs(os.path.join(t, os.path.dirname(rel)), exist_ok=True)
+                with open(os.path.join(t, rel), "w") as f:
+                    f.write(content)
+            changed = (
+                "scripts/core/new_feature_test.gd\n"
+                "scripts/core/helper_render_test.gd\n"
+                "scripts/core/playthrough_test.gd\n"
+                "scripts/world/foo.gd\n"
+            )
+            def fake_sh(*args, **kwargs):
+                if "diff" in args:
+                    return mock.Mock(returncode=0, stdout=changed, stderr="")
+                return mock.Mock(returncode=0, stdout="abc1234\n", stderr="")
+            with mock.patch.object(r, "doing", lambda *a, **k: None), \
+                 mock.patch.object(r, "sh", fake_sh):
+                r.run_acceptance(t, card, runner=lambda c: ran.append(c) or mock.Mock(returncode=0, stdout="ok", stderr=""))
+        self.assertIn("timeout 120 ~/tools/godot --headless --path . -- --t existing_suite", ran)
+        self.assertIn("timeout 120 ~/tools/godot --headless --path . -- --t new_feature", ran)
+        self.assertNotIn("timeout 120 ~/tools/godot --headless --path . -- --t helper_render", ran)
+        self.assertNotIn("timeout 120 ~/tools/godot --headless --path . -- --t playthrough", ran)
+        self.assertIn(
+            "gdlint scripts/core/helper_render_test.gd scripts/core/new_feature_test.gd "
+            "scripts/core/playthrough_test.gd scripts/world/foo.gd",
+            ran,
+        )
+
+    def test_branch_acceptance_does_not_duplicate_explicit_checks(self):
+        import os, tempfile
+        r = self.r
+        ran = []
+        card = (
+            "## Acceptance\n"
+            "- `--t new_feature`\n"
+            "- `gdlint scripts/world/foo.gd`\n"
+        )
+        with tempfile.TemporaryDirectory() as t:
+            for rel, content in {
+                "scripts/core/new_feature_test.gd": "static func run() -> bool:\n\treturn true\n",
+                "scripts/world/foo.gd": "class_name Foo\n",
+            }.items():
+                os.makedirs(os.path.join(t, os.path.dirname(rel)), exist_ok=True)
+                with open(os.path.join(t, rel), "w") as f:
+                    f.write(content)
+            def fake_sh(*args, **kwargs):
+                if "diff" in args:
+                    return mock.Mock(returncode=0, stdout="scripts/core/new_feature_test.gd\nscripts/world/foo.gd\n", stderr="")
+                return mock.Mock(returncode=0, stdout="abc1234\n", stderr="")
+            with mock.patch.object(r, "doing", lambda *a, **k: None), \
+                 mock.patch.object(r, "sh", fake_sh):
+                r.run_acceptance(t, card, runner=lambda c: ran.append(c) or mock.Mock(returncode=0, stdout="ok", stderr=""))
+        self.assertEqual(len([c for c in ran if "--t new_feature" in c]), 1)
+        self.assertEqual(len([c for c in ran if c.startswith("gdlint ")]), 1)
+
 
 class LinearUnchanged(unittest.TestCase):
     def test_linear_runs_no_acceptance(self):

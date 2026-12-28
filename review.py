@@ -4925,7 +4925,7 @@ PLAYTEST_RELEASE = "playtest-media"
 PLAYTEST_TIMEOUT = 900
 ACCEPTANCE_TIMEOUT = 600  # seconds per command
 ACCEPTANCE_TIMEOUT_MAX = 3600  # a card's own `timeout N` may raise it up to this
-ACCEPTANCE_COMMANDS = re.compile(r"^((uv|timeout|python3?|bash|sh|grep|git|test|ls)\b|\./|~/|tools/[^\s]+\.sh(?:\s|$))")  # \b: `shot_runner.gd` is no command
+ACCEPTANCE_COMMANDS = re.compile(r"^((uv|timeout|python3?|bash|sh|grep|git|test|ls)\b|gdlint\s+\S|\./|~/|tools/[^\s]+\.sh(?:\s|$))")  # \b: `shot_runner.gd` is no command
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\[[0-9;]*m")
 
 
@@ -4950,23 +4950,78 @@ def default_commands(tree):
 ACCEPTANCE_BARE = re.compile(r"^(~/|\./|uv run |timeout \d)")  # a whole unfenced line that is plainly a command
 
 
+def _acceptance_section(desc):
+    spec = (desc or "").split("## Local model plan")[0]
+    for pat in (
+        r"^#{2,3}\s+(?:Also in )?Acceptance[^\n]*\n(.*?)(?=^#{2,3}\s|\Z)",
+        r"^\*\*(?:Also in )?Acceptance[^*\n]*\*\*:?[ \t]*\r?\n(.*?)(?=^#{2,3}\s|^\*\*[^*\n]+\*\*:?[ \t]*\r?$|\Z)",
+        r"^(?:Also in )?Acceptance(?:\s+criteria)?:[ \t]*\r?\n(.*?)(?=^#{2,3}\s|^\*\*[^*\n]+\*\*:?[ \t]*\r?$|^[A-Z][A-Za-z0-9 /_-]{1,30}:[ \t]*\r?$|\Z)",
+    ):
+        m = re.search(pat, spec, re.S | re.M)
+        if m:
+            return m.group(1)
+    return ""
+
+
+SKIP_AUTO_GD_TESTS = {"playthrough", "actsweep"}
+GD_TEST_PATH = re.compile(r"^scripts/(?:core|audio)/([A-Za-z0-9_]+)_test\.gd$")
+GD_TEST_SPAN = re.compile(r"^(?:scripts/(?:core|audio)/)?([A-Za-z0-9_]+)_test(?:\.gd)?$")
+
+
+def _has_gd_run(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return bool(re.search(r"^static func run\s*\(", f.read(), re.M))
+    except OSError:
+        return False
+
+
+def _resolve_gd_test(tree, name):
+    return any(_has_gd_run(os.path.join(tree, f"scripts/{sub}/{name}_test.gd")) for sub in ("core", "audio"))
+
+
+def branch_acceptance_commands(tree, desc, own=()):
+    """Branch-aware acceptance checks: named `*_test` suites from Acceptance, added/modified `*_test.gd` scripts
+    with `static func run()`, and `gdlint` on touched `.gd` files when Acceptance asks for gdlint."""
+    section = _acceptance_section(desc)
+    out = []
+    if "--" in ACCEPTANCE_ALIASES:
+        for span in re.findall(r"`([^`\n]+)`", section):
+            m = GD_TEST_SPAN.match(span.strip())
+            if m and _resolve_gd_test(tree, m.group(1)):
+                cmd = ACCEPTANCE_ALIASES["--"] + f"--t {m.group(1)}"
+                if cmd not in out:
+                    out.append(cmd)
+    try:
+        diff = sh("git", "diff", "--name-only", "--diff-filter=AM", "origin/main...HEAD", cwd=tree)
+        changed = [ln.strip() for ln in (diff.stdout or "").splitlines() if ln.strip()] if diff.returncode == 0 else []
+    except Exception:
+        changed = []
+    existing = [p for p in changed if os.path.isfile(os.path.join(tree, p))]
+    if "--" in ACCEPTANCE_ALIASES:
+        for p in existing:
+            m = GD_TEST_PATH.match(p)
+            if m and m.group(1) not in SKIP_AUTO_GD_TESTS and _has_gd_run(os.path.join(tree, p)):
+                cmd = ACCEPTANCE_ALIASES["--"] + f"--t {m.group(1)}"
+                if cmd not in out:
+                    out.append(cmd)
+    if re.search(r"\bgdlint\b", section) and not any(o.startswith("gdlint ") for o in own):
+        gd_files = sorted(p for p in existing if p.endswith(".gd"))
+        if gd_files:
+            out.append("gdlint " + " ".join(shlex.quote(p) for p in gd_files))
+    return out
+
+
 def acceptance_commands(desc):
     """Shell commands from the spec's Acceptance section (before any Local model plan): each `backticked` span that
     is a command, a project alias (`check_assets`) or a bare test mode (`--smoke`, `--skilltest captain`), each line
     of a fenced code block, and a whole line that is plainly a command. Cards that fenced their checks had none of
     them run, so the reviewer saw "author-reported only" (demogame PRs #282, #283, #284)."""
-    spec = (desc or "").split("## Local model plan")[0]
-    m = re.search(r"^#{2,3}\s+(?:Also in )?Acceptance[^\n]*\n(.*?)(?=^#{2,3}\s|\Z)", spec, re.S | re.M)
-    if not m:
-        m = re.search(r"^\*\*(?:Also in )?Acceptance[^*\n]*\*\*:?[ \t]*\r?\n(.*?)(?=^#{2,3}\s|^\*\*[^*\n]+\*\*:?[ \t]*\r?$|\Z)",
-                      spec, re.S | re.M)
-    if not m:
-        m = re.search(r"^(?:Also in )?Acceptance(?:\s+criteria)?:[ \t]*\r?\n(.*?)(?=^#{2,3}\s|^\*\*[^*\n]+\*\*:?[ \t]*\r?$|^[A-Z][A-Za-z0-9 /_-]{1,30}:[ \t]*\r?$|\Z)",
-                      spec, re.S | re.M)
-    if not m:
+    section = _acceptance_section(desc)
+    if not section:
         return []
     out, fenced = [], False
-    for line in m.group(1).splitlines():
+    for line in section.splitlines():
         text = line.strip()
         if text.startswith("```"):
             fenced = not fenced
@@ -5084,6 +5139,7 @@ def run_acceptance(tree, desc, runner=None):
     none. The reviewer cannot run Godot or uv itself (its tools are read-only), so it relies on this observed output
     (forgewright#2; demogame PR #117 failed review twice on "unverified")."""
     own = acceptance_commands(desc)
+    own = own + [c for c in branch_acceptance_commands(tree, desc, own) if not any(same_check(c, o) for o in own)]
     cmds = own + [c for c in default_commands(tree) if not any(same_check(c, o) for o in own)]  # follow-up cards often list none (owner 2026-12-04: "Need tests")
     if BACKEND != "github" or not cmds:
         return ""
