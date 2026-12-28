@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-28: the local model tries medium code cards (`local_medium`)
+**Why:** The owner finds the local model good when the work is planned well, and it is free. Only easy cards went to it, and most code cards are medium.
+**Change:** With `FACTORY_LOCAL_MEDIUM=1` or `local_medium`, Linear `dispatch()` gives one medium code card at a time per project to the local model. Claude writes the step plan first; no plan means no local build. Urgent, tagged, title-only, art, sound and hard cards keep their builder. A card in the trial carries `[trial=local-medium]`; a failed review or a crash sends it to Claude. Off by default.
+**Undo:** remove the setting.
+
 ## 2026-12-23: move GitHub issue to `fx:needs-owner` when a passing PR cannot auto-merge
 **Why:** When a passing PR touched audio or risky files (or had a no-auto-merge spec), `review()` labeled the PR `needs-owner` via `ask_owner()` but left the GitHub issue in `fx:review`. The supervisor then woke after 3 hours thinking the card was stuck in review, and the owner push never fired. The same gap existed when a hung review job escalated to the owner.
 **Change:** Call `set_state(iss["id"], "fx:needs-owner")` in `review()` before `ask_owner()` on non-auto-mergeable passes, and `set_state(key, "fx:needs-owner")` in `review_job_step()` when hung reviews escalate to the owner. No-op on Linear (`TRACKER` is `None`).
