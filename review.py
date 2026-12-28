@@ -34,6 +34,7 @@ import zoneinfo
 from localcfg import get
 import gate_logic
 import lanes
+import owner_text
 import prompts
 import routing
 import head as headmod
@@ -2041,7 +2042,7 @@ def kicked_keys(issues, kicked=KICKED):
 def comment(issue_id, body, as_owner=False):
     note_kick(issue_id, body)
     if TRACKER:
-        return TRACKER.comment(issue_id, body)
+        return TRACKER.comment(issue_id, owner_text.fold(body))
     linear("mutation($i:String!,$b:String!){commentCreate(input:{issueId:$i,body:$b}){success}}",
            {"i": issue_id, "b": body}, as_owner)
 
@@ -2738,7 +2739,8 @@ Rules. Answer with one JSON object and nothing after it:
   conflict inside the spec that the builder already explained, and nothing is broken for the player. Make the
   call yourself and put each leftover finding or open question in "followups".
 - fix: there is a concrete, bounded code fix. Put exact instructions in "fix".
-- owner: only for money or purchases, or data loss risk."""
+- owner: only for money or purchases, or data loss risk. Then "reason" is one plain question of at most 40 words that a
+  person who does not read code can answer."""
 
 
 ARBITER_OWNER = {"decision": "owner", "reason": "The arbiter gave no readable answer.", "followups": [], "fix": ""}
@@ -2805,6 +2807,20 @@ def final_decision(v, fixed_before, rules=False):
     return dict(v, decision="merge", followups=v["followups"] + [{"title": "Finish the arbiter's fix", "text": v["fix"]}])
 
 
+def fresh_mergeable(pr):
+    """Can the PR merge now? The pass read it minutes ago, and GitHub answers UNKNOWN while it works it out."""
+    for wait in (3, 3, 0):
+        out = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "mergeable").stdout
+        try:
+            now = json.loads(out or "{}").get("mergeable")
+        except (ValueError, AttributeError):
+            now = None
+        if now != "UNKNOWN":
+            return now or pr.get("mergeable")
+        time.sleep(wait)
+    return now
+
+
 def conflict_first(v, pr):
     """The arbiter's merge of a PR that conflicts with main becomes a fix round that only merges main; the next look
     merges it (Demo Game PR #282, Dec 7: the merge failed and the card went to the owner)."""
@@ -2854,8 +2870,7 @@ def review(pr, st=None):
     set_status(sha, "pending", f"{reviewer} reviewing")
     doing(f"reviewing PR #{pr['number']} ({key}, built by {builder}) with {reviewer}", st)
     if owner_labeled(pr):
-        sh("gh", "pr", "edit", str(pr["number"]), "--repo", REPO, "--remove-label", "needs-owner")
-        pr["labels"] = [l for l in pr["labels"] if l.get("name") != "needs-owner"]
+        drop_owner_label(pr)
     with pr_tree(key, sha) as tree:
         # Read the body now, not from the PR list: builders edit it right after opening the PR (appthree PR #65)
         body = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "body", "-q", ".body").stdout or pr.get("body") or ""
@@ -2896,7 +2911,7 @@ def review(pr, st=None):
         if pr_merged(pr["number"]) and v.get("verdict") != "pass":
             report_merged_during_review(pr["number"], iss["id"], body)
         return
-    sh("gh", "pr", "comment", str(pr["number"]), "--repo", REPO, "--body", f"{body}\n\n{FACTORY_MARK}")
+    sh("gh", "pr", "comment", str(pr["number"]), "--repo", REPO, "--body", f"{owner_text.fold(body) if BACKEND == 'github' else body}\n\n{FACTORY_MARK}")
     if v["verdict"] == "error":
         set_status(sha, "error", f"{reviewer}: no readable verdict, will retry")
         return
@@ -3012,6 +3027,11 @@ def to_owner(pr, iss, body, failures, reason=""):
     if owner_labeled(pr):  # the owner was told once already; record the review without a new mail or @mention
         comment(iss["id"], f"{body}\n\nPR #{pr['number']} still waits for the owner (review failed {failures} times).{extra}")
         return
+    if BACKEND == "github":  # the request on the PR shows what to look at and how to answer
+        comment(iss["id"], f"@{OWNER} PR #{pr['number']} needs your decision. The last comment there says how to review and answer: "
+                           f"https://github.com/{REPO}/pull/{pr['number']}")
+        ask_owner(pr, f"The review failed {failures} times.{' ' + reason if reason else ''}", body)
+        return
     comment(iss["id"], f"{body}\n\n@{OWNER} the review failed {failures} times on PR #{pr['number']}. Please decide.{extra}")
     ask_owner(pr, f"The review failed {failures} times. Merge it as is, or comment on the issue what to change.{extra}\n\n{body}")
 
@@ -3066,7 +3086,9 @@ def escalate(pr, iss, st, body, failures, blocked=""):
         with pr_tree(key, sha) as tree:
             out = run_arbiter(tree, arbiter_prompt(key, iss["description"], number, bodies, blocked=blocked))
         files = json.loads(sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "files").stdout or "{}").get("files") or []
-        v = conflict_first(final_decision(parse_arbiter(out), st.get("arbiter_fixed", []).count(number), touches_rules(files)), pr)
+        v = final_decision(parse_arbiter(out), st.get("arbiter_fixed", []).count(number), touches_rules(files))
+        if v["decision"] == "merge":
+            v = conflict_first(v, dict(pr, mergeable=fresh_mergeable(pr)))
     except Exception as e:  # an arbiter crash: try again next pass before the owner hears of it
         v = dict(ARBITER_OWNER, reason=f"The arbiter crashed: {e}")
     if v.get("reason", "").startswith(("The arbiter crashed", ARBITER_OWNER["reason"])) and arbiter_retry(st, sha):
@@ -3382,11 +3404,12 @@ def with_local_plan(desc, model, plan):
     size, active = re.search(r"(\d+)b\b", model, re.I), re.search(r"-a(\d+)b\b", model, re.I)
     size = (f"a mixture-of-experts model, {size.group(1)}B parameters with about {active.group(1)}B active per token"
             if size and active else f"about {size.group(1)}B parameters" if size else "a small open-weight model")
+    start, end = ("<details><summary>For the builder</summary>\n\n", "\n</details>\n") if BACKEND == "github" else ("", "")
     return f"""{desc}
 
 ## {PLAN_MARK}
 
-You are `{model}`: {size}, running on a local PC, with about 16,000 output tokens per reply. Work this way:
+{start}You are `{model}`: {size}, running on a local PC, with about 16,000 output tokens per reply. Work this way:
 
 - Follow the steps below in order. Do not explore files that the steps do not name.
 - Run one command per step. Read only the lines you need (`grep -n`, `sed -n`), not whole files.
@@ -3406,7 +3429,7 @@ You are `{model}`: {size}, running on a local PC, with about 16,000 output token
 ### Steps
 
 {plan.strip()}
-"""
+{end}"""
 
 
 LESSONS_FILE = projectcfg.get("lessons_file", "", local=False)  # e.g. docs/lessons.md: what earlier failures taught
@@ -4452,6 +4475,8 @@ def run_side(lane, issues, st, prs):
                 fix_text = local_fix_text(i["title"], fix_text, fix_model, i["identifier"])
             start_agy(key, i["id"], pr["headRefName"], f"origin/{pr['headRefName']}", fix_text, st,
                       model=fix_model, effort=fix_effort, lane=lane)
+            if BACKEND == "github":
+                drop_owner_label(pr)  # it does not wait for the owner while a fix runs
             comment(i["id"], f"{NAME} ({fix_model}) is fixing PR #{pr['number']}.")
             set_state(i["id"], "fx:building")
             i["labels"] = [lb for lb in i.get("labels", []) if not lb.startswith("fx:")] + ["fx:building"]
@@ -5370,6 +5395,10 @@ def agy_pr_text(key, issue_title, commits, summary, model, checks=""):
     # a build that ended in BLOCKED:, or that asks for `Refs #n`, must not close its card on merge (demogame PRs #284, #256)
     unfinished = re.search(r"^[\s*>-]*BLOCKED:", summary, re.M) or re.search(rf"\bRefs #{num}\b", summary)
     closes = f"{'Refs' if unfinished else 'Closes'} #{num}\n\n" if BACKEND == "github" else ""
+    if BACKEND == "github":
+        body = owner_text.pr_body(closes, f"Issue: {key} {issue_title.strip()}", owner_text.in_short(summary, issue_title), checks,
+                                  summary.strip() or "No summary.", "\n".join(f"- {c}" for c in commits))
+        return f"{key}: {title}"[:90], f"{body}\n\n<!-- generated-by-cyrus -->"
     checks = f"{checks.strip()}\n\n" if checks.strip() else ""
     body = (f"{closes}Issue: {key} {issue_title.strip()}\n\n{checks}## Summary\n\n{summary.strip() or 'No summary.'}\n\n"
             "## Commits\n\n" + "\n".join(f"- {c}" for c in commits) +
@@ -5454,6 +5483,66 @@ def handle_owner_comments(issues, st):
                     comment(i["id"], f"Owner approval noted. PR #{pr['number']} merges as soon as its review passes.")
             elif intent == "forward" and BACKEND != "github":
                 comment(i["id"], with_spec(f"{AT} {c['body']}", i["description"]), as_owner=True)
+
+
+def send_owner_change(st, pr, i, text):
+    """The owner's words become a fix round for Claude, on GitHub (they were dropped before 2026-12-28)."""
+    sha = pr["headRefOid"]
+    sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO, "--undo")
+    pr["isDraft"] = True
+    drop_owner_label(pr)
+    set_status(sha, "failure", "owner: change requested")
+    st["cl_fixed"] = [x for x in st.get("cl_fixed", []) if not x.startswith(sha)]
+    mark_arbiter_fix(st, sha)
+    arbiter_fix_to_lane(st, pr, i, text)
+    swap_owner(i["id"], "owner:human", "owner:claude")
+    set_state(i["id"], "fx:review")
+
+
+def github_owner_answers(prs, issues, st):
+    """Read the owner's answer to a request: a comment on the PR or its card after the newest request.
+    `merge` merges; any other words are a change that Claude makes. handle_owner_comments reads `merge` on the card."""
+    by_key = {i["identifier"]: i for i in issues}
+    for pr in prs:
+        i = by_key.get(pr_key(pr))
+        if not i or not owner_labeled(pr) or in_review(st, pr):
+            continue
+        r = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments", "--jq",
+               "[.comments[] | {id, author: .author.login, body, createdAt}]")
+        try:
+            rows = json.loads(r.stdout or "[]") if r.returncode == 0 else None
+        except ValueError:
+            rows = None
+        if rows is None:
+            print(f"owner answer on PR #{pr['number']}: cannot read the comments, retry next pass", file=sys.stderr)
+            continue
+        asked = max((c["createdAt"] for c in rows if owner_text.ASK_MARK in c["body"] and FACTORY_MARK in c["body"]), default="")
+        if not asked:
+            continue  # no request yet: old comments are not answers
+        said = [c for c in rows if is_owner_comment(c)]
+        said += [c for c in i["comments"]["nodes"] if (c.get("user") or {}).get("id") == OWNER_ID and FACTORY_MARK not in c["body"]
+                 and owner_intent(c["body"]) == "forward"]
+        said = sorted((c for c in said if c["createdAt"] > asked), key=lambda c: c["createdAt"])
+        if not said or said[-1]["id"] in st.setdefault("owner_answered", []):
+            continue  # one answer acts once, also when its merge fails
+        st["owner_answered"] = st["owner_answered"][-99:] + [said[-1]["id"]]
+        n = pr["number"]
+        if owner_intent(said[-1]["body"]) != "merge":
+            words = "\n\n".join(c["body"].strip() for c in said)[-4000:]
+            send_owner_change(st, pr, i, f"The owner looked at the PR and asks for this. It wins over the review:\n\n{words}")
+            reply = "Thank you. Claude makes this change, then the PR is reviewed again."
+        elif fresh_mergeable(pr) == "CONFLICTING":
+            queue_approval(st, i["identifier"])
+            send_owner_change(st, pr, i, "The owner approved this PR, but it conflicts with main. Merge origin/main into the branch and "
+                                         "fix the conflicts. Change nothing else.")
+            reply = "Thank you. The PR conflicts with main, so Claude solves that first. You do not have to do anything."
+        elif merge(n, i["id"], f"Owner approved, so the factory merged PR #{n}.", branch=pr["headRefName"], sha=pr["headRefOid"]):
+            continue
+        else:
+            queue_approval(st, i["identifier"])
+            reply = "Thank you. GitHub refused the merge; the reason is on the card. The factory looks at it."
+        sh("gh", "pr", "comment", str(n), "--repo", REPO, "--body", f"{FACTORY_MARK}\n{reply}")
+        print(f"PR {n}: owner answer handled")
 
 
 def pr_comment_rows(number):
@@ -5855,6 +5944,11 @@ def run_pass(st):
             for lane in SIDE_LANES:
                 run_side(lane, issues, st, prs)
         handle_owner_comments(issues, st)
+        if BACKEND == "github":
+            try:
+                github_owner_answers(prs, issues, st)
+            except Exception as e:  # an answer must not stop the pass
+                print(f"owner answers: {e}", file=sys.stderr)
         if PRIMARY:
             archive_closed(st)
     except Exception as e:
@@ -6659,8 +6753,8 @@ def github_owner_mail(prs, reason):
                   f"  Issue #{num}: https://github.com/{REPO}/issues/{num}" if num else "", ""]
     subject = (f"{BRAND}: PR #{prs[0]['number']} waits for you" if len(prs) == 1 else f"{BRAND}: {len(prs)} PRs wait for you")
     body = (f"{reason}\n\n" + "\n".join(l for l in lines if l) +
-            "\nApprove: click Merge on the PR, or comment `merge` on the issue (the factory merges it).\n"
-            "Reject: close the PR. Sound PRs have a comment with the command to play the file.\n"
+            "\nThe last comment on the PR says what to look at and how to answer.\n"
+            "Approve: comment `merge` on the issue or the PR. Change it: comment what to change. Reject: close the PR.\n"
             f"All PRs that wait for you: {OWNER_QUEUE_URL}")
     return subject, body
 
@@ -6669,7 +6763,21 @@ def owner_labeled(pr):
     return any(l.get("name") == "needs-owner" for l in pr.get("labels") or [])
 
 
-def ask_owner(pr, reason):
+def drop_owner_label(pr):
+    if owner_labeled(pr):
+        sh("gh", "pr", "edit", str(pr["number"]), "--repo", REPO, "--remove-label", "needs-owner")
+        pr["labels"] = [l for l in pr["labels"] if l.get("name") != "needs-owner"]
+
+
+def post_owner_ask(pr, reason, review_text=""):
+    """GitHub: the request itself, on the PR: why, what to look at, what is still open, how to answer."""
+    files = changed_files(pr)
+    body = sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "body", "--jq", ".body").stdout
+    text = owner_text.ask(REPO, pr["headRefOid"], reason, review_text, files, body, [f for f in files if RISK.match(f)])
+    sh("gh", "pr", "comment", str(pr["number"]), "--repo", REPO, "--body", f"{FACTORY_MARK}\n{text}")
+
+
+def ask_owner(pr, reason, review_text=""):
     """Hand a PR to the owner: ready and labeled. The daily report lists it; no mail per PR (owner 2026-12-19)."""
     new = not owner_labeled(pr)
     sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
@@ -6686,6 +6794,8 @@ def ask_owner(pr, reason):
             listen(pr)
         except Exception as e:
             print(f"listen failed for PR #{pr['number']}: {e}", file=sys.stderr)
+        if BACKEND == "github":  # last, so it is the newest comment
+            post_owner_ask(pr, reason, review_text)
 
 
 # ---- sound PRs: give the owner before/after files to play (owner 2026-12-02, PLA-1011) ----

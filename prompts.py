@@ -36,7 +36,7 @@ def builder_prompt(backend, key, text, repo, lane_mark, lessons, github_rule, li
                 "\n\nCommit your work on this branch. Do not push and do not open a PR; the factory does that. "
                 f"{github_rule} "
                 f"Before you end, run `python3 {pr_lint_path}` in this worktree and fix every finding (no scratch files or stray sidecars). "
-                "Put your final summary and each acceptance command's verbatim pass output between standalone lines BEGIN PR REPORT and END PR REPORT. Keep BLOCKED inside if applicable.")
+                "Put your final summary and each acceptance command's verbatim pass output between standalone lines BEGIN PR REPORT and END PR REPORT. The report starts with one line `In short: ...`: at most 30 plain words for a reader who does not code, what is different now, with no file or function names. Keep the rest brief. Keep BLOCKED inside if applicable.")
     return (f"You work on Linear issue {key} in this git worktree. Follow AGENTS.md (red/green TDD; run "
             f"simulator tests only the way AGENTS.md says; never use the iPhone 17 simulator).\n\n{text}"
             f"{lessons}\n\n"

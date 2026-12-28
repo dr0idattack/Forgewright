@@ -52,7 +52,8 @@ and the issue/PR comments on {repo}, then fix it yourself:
   setting fx:backlog; decide failed reviews the arbiter calls wrong (comment `merge` on the issue, or set the
   card back to fx:ready with a sharper card); close duplicates. Leave it for the owner only when it is truly
   theirs: a gate card, art or sound taste, money, credentials, deleting data, AGENTS.md or PRD.md. Then post a
-  comment that starts with `<!-- factory -->\nOWNER:` and says in one or two sentences what they must decide,
+  comment that starts with `<!-- factory -->\nOWNER:` and asks one plain question in at most 40 words, for a reader who does not read code, with direct links (`/raw/` for pictures and sound) to what they
+  must look at, and the answers they can write (`merge`, or what to change). No technical history,
   and add the label owner:human (it stops this check from waking you for the card again).
 Forgewright is a public repo: commit there only as the noreply identity in its git config (git -c user.name=dr0idattack -c user.email=14115150+dr0idattack@users.noreply.github.com if none is set; never borrow another repo's identity), and never put a private name (project, repo, host, person) or an email in its code, tests or commit text. Read ~/dev/forgewright/AGENTS.md before you change forgewright. Never push to main of {repo} except through the factory's own merge. Start every GitHub comment with <!-- factory -->.
 Report in 2-4 lines: what was stuck and what you did."""
