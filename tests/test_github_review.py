@@ -32,7 +32,8 @@ class GitHubReview(unittest.TestCase):
 
     def test_pr_body_closes_the_issue(self):
         _, body = self.r.agy_pr_text("DR-14", "M0-05: input", ["DR-14: add actions"], "done", "m")
-        self.assertTrue(body.startswith("Closes #14\n\nIssue: DR-14"))
+        self.assertTrue(body.startswith("Closes #14\n\n**In short:** M0-05: input"))
+        self.assertIn("Issue: DR-14", body)
 
     def test_pr_lint_skips_appone_body_rules(self):
         r = self.r

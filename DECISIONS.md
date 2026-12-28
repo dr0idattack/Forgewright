@@ -1199,3 +1199,10 @@ evidence. Old links stay valid. **Undo:** upload to `PLAYTEST_RELEASE` only.
 - 2026-12-28 — GitHub: a side-lane build that died on a model error goes back to `fx:ready` for its one retry. It stayed
 in `fx:building`, which no queue reads, so the card waited for the 3-hour supervisor check. A fix round that dies this
 way goes to Claude. **Undo:** remove the `set_state` and the `BACKEND` test in the retry branch of `_reap_side_job`.
+
+- 2026-12-28 — `owner_text.py` (GitHub): a PR that needs the owner gets one comment with why, the pictures, sounds and
+video to look at, the open points, and how to answer. The answer works on the PR or the card: `merge`, or any other
+words, which become a Claude fix round (before, only `merge` on the card was read and other words were dropped). PR
+bodies start with `In short:`, a check count and the media; long comments, reports and step plans fold into `<details>`,
+so agents still read all. An arbiter merge reads the conflict state fresh, so a conflict goes to a fix round and not to
+the owner. Linear text is unchanged. **Undo:** drop the `owner_text` calls and `github_owner_answers`.
