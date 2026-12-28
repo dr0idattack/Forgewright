@@ -534,6 +534,17 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(code("error: no such module\n", 75), 75)
         self.assertEqual(code(wait, 1), 1)
 
+    def test_missing_xcode_stat_cache_is_no_turn(self):
+        # Dec 27: another build pruned DerivedData's SDK stat cache mid-build; the pre-check failed the builder for it.
+        import review
+        def code(out, exit_code):
+            r = subprocess.CompletedProcess("c", exit_code, out, "")
+            return review.run_check("c", lambda c: r, "/t")[0]
+        lost = ("<unknown>:0: error: stat cache file '/d/SDKStatCaches.noindex/x.sdkstatcache' not found\n"
+                "Testing cancelled because the build failed.\n** TEST FAILED **\n")
+        self.assertEqual(code(lost, 65), review.NO_TURN)
+        self.assertEqual(code("A.swift:3: error: cannot find 'x' in scope\n** TEST FAILED **\n", 65), 65)
+
     def test_main_gate_limit_leaves_the_lock_wait_out(self):
         # Dec 21: two gates used 36 and 24 min of their limit in line for the Xcode lock; one gave up after 60 min.
         import review
