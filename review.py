@@ -2224,7 +2224,7 @@ that file exists), then read how the sound is made (the generator script
 or recipe in the diff). Fail when the sound does not match the creature's materials and nature (for
 example a bell creature with no bell tone, a moth with heavy metal clanks, or a reused sound of another
 creature the spec asks to replace). Name the sound file and the mismatch in a finding.
-Screens are judged hard too. If the PR body says "No screen changes", check that claim against the diff and fail it (blocker) when anything a player sees changes.
+Screens are judged hard too. If the PR body says "No screen change" or "No screen changes", check that claim against the diff and fail it (blocker) when anything a player sees changes.
 If the diff changes a screen (a SwiftUI view, layout, fight strip or board scene),
 open every screenshot listed at the end of this prompt (you can see images) and compare it with the same screen on
 a normal iPhone (iPhone 17 Pro screenshots in the PR or in docs/). Fail the PR when any of these is true:
@@ -2300,7 +2300,7 @@ def pr_image_urls(body):
     return list(dict.fromkeys(IMAGE_URL.findall(body or "")))
 
 
-NO_SCREEN_CHANGE = re.compile(r"^\s*No screen changes\b", re.I | re.M)
+NO_SCREEN_CHANGE = re.compile(r"^\s*No screen changes?\b", re.IGNORECASE | re.MULTILINE)
 
 
 def ui_guard(names, body, v, diff_text=None):

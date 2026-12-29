@@ -3963,6 +3963,12 @@ class UiGuardTests(unittest.TestCase):
         out = ui_guard(["Appone/BoardScene.swift"], body, {"verdict": "pass", "findings": []})
         self.assertEqual(out["verdict"], "pass")
 
+    def test_singular_no_screen_change_with_reason_skips_screenshot(self):
+        from review import ui_guard
+        body = "## Screens\nNo screen change: physics and contact only; the spinner draws the same turn."
+        out = ui_guard(["Appone/BoardScene.swift"], body, {"verdict": "pass", "findings": []})
+        self.assertEqual(out["verdict"], "pass")
+
     def test_non_ui_change_needs_no_screenshot(self):
         from review import ui_guard
         out = ui_guard(["Appone/Store.swift", "Sources/GameCore/Run.swift"], "", {"verdict": "pass", "findings": []})
