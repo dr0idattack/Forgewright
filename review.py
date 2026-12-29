@@ -5272,6 +5272,7 @@ TESTS_BEGAN = re.compile(r"^Test (?:Suite|Case) ", re.M)
 FAILED_LINE = re.compile(r"error: |' failed \(|encountered an error|Failed to install or launch|failed preflight checks")
 STAT_CACHE_LOST = re.compile(r"stat cache file '[^']*' not found", re.I)  # another build pruned DerivedData mid-build
 LOCKF_GAVE_UP = 75  # lockf's exit code when its own wait (`-t 2400`) ends without the lock
+TIMEOUT_GAVE_UP = 124  # `timeout`'s exit code: a repo script's own limit can end while it waits in line
 
 
 def run_check(c, runner, tree):
@@ -5279,7 +5280,7 @@ def run_check(c, runner, tree):
     try:
         r = runner(c)
         code, out = r.returncode, (r.stderr or "") + (r.stdout or "")  # result lines last
-        if code == LOCKF_GAVE_UP and LOCK_WAIT.search(out) and not TESTS_BEGAN.search(out):
+        if code in (LOCKF_GAVE_UP, TIMEOUT_GAVE_UP) and LOCK_WAIT.search(out) and not TESTS_BEGAN.search(out):
             code = NO_TURN
         elif code != 0 and STAT_CACHE_LOST.search(out):  # the Mac's fault, not the builder's (PR #337, Dec 27)
             code = NO_TURN

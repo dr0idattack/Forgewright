@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-29: a repo script's own timeout in line for the lock is no turn
+**Why:** A repo's test script has `timeout 1200` around `xcodebuild`. It ended with exit 124 while the run waited behind a main gate, and the builder got a fix round for code that no test had run.
+**Change:** `run_check` treats exit 124 as it treats `lockf`'s exit 75: a lock message and no started test means "no turn", and the review tries again later.
+**Undo:** remove `TIMEOUT_GAVE_UP`.
+
 ## 2026-12-28: a session that waits for the test lock is not hung
 **Why:** On a busy Mac a Claude session waited 45 minutes with its test in the background. It logged nothing, so `stop_hung` killed it and its test lost its place in line.
 **Change:** `stop_hung` skips a session with a `lockf` in its worktree, as `stop_idle_opencode` does. `lockf` and `xcodebuild` have their own time limits, so a real hang still ends.

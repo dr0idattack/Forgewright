@@ -6081,6 +6081,14 @@ class PreCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "waited for the test lock"):
                 self._timed_out_check(out)
 
+    def test_a_repo_scripts_own_timeout_in_line_for_the_lock_is_no_turn(self):
+        # Dec 29: the repo script's `timeout 1200` ended (exit 124) while the run waited for the Xcode lock behind a
+        # main gate. The builder got a fix round for it. A run whose tests began and then ran out of time still fails.
+        wait = "xcodebuild: waiting for the Mac Xcode lock (/tmp/mac-xcode.lock); another build or test is running...\n"
+        run = lambda out: (lambda c: subprocess.CompletedProcess(c, 124, stdout=out, stderr=wait))
+        self.assertEqual(_review.run_check("scripts/sim-test.sh", run(""), "/t")[0], _review.NO_TURN)
+        self.assertEqual(_review.run_check("scripts/sim-test.sh", run("Test Suite 'A' started at 1\n"), "/t")[0], 124)
+
     def test_targeted_limit_leaves_a_full_run_after_the_longest_lock_wait(self):
         # Raindoku PR #76, Dec 21: every finished test passed, but the wait for the lock had used most of the 1800 s.
         self.assertGreaterEqual(_review.SELF_CHECK_TIMEOUT, 2400 + 1800)  # the scripts wait `lockf -t 2400`
