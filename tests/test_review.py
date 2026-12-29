@@ -4761,6 +4761,20 @@ class LinearStatsTests(unittest.TestCase):
         self.assertEqual(s["oldest"], ["PLA-1", 8])
 
 
+class DoneThisWeekTests(unittest.TestCase):
+    def test_counts_only_this_lanes_project(self):
+        import review as r
+        seen = []
+
+        def fetch(q, v, as_owner=False):
+            seen.append((q, v))
+            return {"issues": {"nodes": [{"createdAt": "a", "completedAt": "b"}], "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+
+        self.assertEqual(len(r.done_this_week(fetch)), 1)
+        self.assertIn("project:{name:{eq:$p}}", seen[0][0])
+        self.assertEqual(seen[0][1]["p"], r.PROJECT)
+
+
 class LinearStatsDuplicateTests(unittest.TestCase):
     def test_duplicates_are_not_open_work(self):
         from review import linear_stats

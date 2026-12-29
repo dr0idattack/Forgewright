@@ -15,6 +15,9 @@ from localcfg import get  # noqa: E402
 REPO = get("FACTORY_REPO", "owner/repo")
 REPOS = [r for r in get("FACTORY_REPORT_REPOS", REPO).split(",") if r]  # every project the page covers
 
+LANE_STATES = dict(p.strip().split(":", 1) for p in get("FACTORY_SUPERVISE_REPOS", REPO.split("/")[-1] + ":state.json").split(",")
+                   if ":" in p)  # {repo name: state file}
+
 HOME = Path.home() / ".cyrus"
 FACTORY = HOME / "factory"
 _LD = "com." + localcfg.PRIMARY.lower()  # launchd label prefix
@@ -366,19 +369,45 @@ def supervisor_entries(lines, n=8):
     return entries[::-1][:n]
 
 
-def gate_state(review_lines, gate_lines):
-    """(value, detail, tone) for the newest main gate run."""
-    starts = [l for l in review_lines if "started main gate on" in l]
-    if not starts:
+def gate_state(st, review_lines):
+    """(value, detail, tone) of the lane's newest main gate, from the lane state; its start time is in the review log."""
+    gate, red, checked = st.get("main_gate"), st.get("main_red"), st.get("main_checked")
+    sha = (gate or red or {}).get("sha") or checked
+    if not sha:
         return ("none", "no run yet", "idle")
-    last = starts[-1].split()
-    detail = f"{last[-1][:8]} · {last[1][:5]}"
-    result = next((l for l in reversed(gate_lines) if "GATE" in l), "")
-    if "PASS" in result:
-        return ("PASS", detail, "good")
-    if "FAIL" in result:
+    start = next((l for l in reversed(review_lines) if f"started main gate on {sha[:9]}" in l), "")
+    detail = sha[:8] + (f" · {start.split()[1][:5]}" if start else "")
+    if gate:
+        return ("running", detail, "warn")
+    if red:
         return ("FAIL", detail, "bad")
-    return ("running", detail, "warn")
+    return ("timed out", detail, "bad") if st.get("main_timeout_sha") == checked else ("PASS", detail, "good")
+
+
+def gate_overview(lanes):
+    """The main gate tile for every project: the worst state, and the projects in it."""
+    for value, tone in (("FAIL", "bad"), ("timed out", "bad"), ("running", "warn")):
+        names = [x["name"] for x in lanes if x["gate"][0] == value]
+        if names:
+            return (value, ", ".join(names), tone)
+    n = sum(1 for x in lanes if x["gate"][0] == "PASS")
+    return ("PASS", f"{n} project{'s' if n > 1 else ''}", "good") if n else ("none", "no run yet", "idle")
+
+
+def project_lanes(repos, states, folder):
+    """Per repo: its project name, state, review log and main gate. states: {repo name: state file}."""
+    out = []
+    for repo in repos:
+        short = repo.split("/")[-1]
+        f = states.get(short)
+        try:
+            st = json.loads((folder / f).read_text()) if f else {}
+        except (OSError, ValueError):
+            st = {}
+        log = log_lines(folder / f.replace("state", "review", 1).replace(".json", ".log"), 2_000_000) if f else []
+        name = (st.get("linear_stats") or {}).get("project") or short.replace("-", " ").capitalize()
+        out.append({"repo": repo, "name": name, "st": st, "log": log, "gate": gate_state(st, log)})
+    return out
 
 
 def owner_inbox_prs(pr_list):
@@ -401,9 +430,15 @@ def run_inbox_action(action, repo, number, token, expected_token, runner=None):
     return False, f"unknown action: {action}"
 
 
-def review_counts(st, day):
-    counts = {k: v for k, v in (st.get("reviews_today") or {}).items() if k != "day"}
-    if (st.get("reviews_today") or {}).get("day") != day or not counts:
+def review_counts(lanes, day):
+    """(total, per reviewer) of today's reviews in every lane."""
+    counts = {}
+    for st in lanes:
+        today = st.get("reviews_today") or {}
+        for k, v in today.items() if today.get("day") == day else ():
+            if k != "day":
+                counts[k] = counts.get(k, 0) + v
+    if not counts:
         return (0, "none yet")
     return (sum(counts.values()), " · ".join(f"{k} {v}" for k, v in sorted(counts.items())))
 
@@ -526,14 +561,54 @@ def pr_days(prs):
 
 
 def linear_line(ls):
+    """(open work, pace) of one project's issues."""
     if not ls:
-        return []
-    out = [f'to do {ls["todo"]}', f'in progress {ls["in_progress"]}', f'wait for you {ls["owner"]}']
+        return ("", "")
+    pace = [f'oldest {ls["oldest"][0]}, {ls["oldest"][1]} d'] if ls.get("oldest") else []
     if ls.get("cycle_hours") is not None:
-        out.append(f'median filed→done {ls["cycle_hours"]} h')
-    if ls.get("oldest"):
-        out.append(f'oldest {ls["oldest"][0]} · {ls["oldest"][1]} d')
-    return out
+        pace.append(f'median {ls["cycle_hours"]} h to done')
+    return (f'{ls["todo"]} to do · {ls["in_progress"]} in progress · {ls["owner"]} wait for you', " · ".join(pace))
+
+
+def store_apps(text, repo, app):
+    """{repo name: App Store Connect app id} from FACTORY_ASC_APPS; without it, the primary repo's FACTORY_ASC_APP_ID."""
+    return dict(p.strip().split(":", 1) for p in text.split(",") if ":" in p) or ({repo: app} if app else {})
+
+
+def project_table(lanes, data, today):
+    """One row per project. A value that could not be read is "?", never 0; a project with no store app has a dash."""
+    e = html.escape
+
+    def cell(main, sub="", tone=""):
+        return f'<td><b class="{tone}">{e(str(main))}</b><div class="ms">{e(sub)}</div></td>'
+
+    def pair(good, bad):
+        (gt, gw, _), (bt, bw, _) = period_counts(good, today), period_counts(bad, today)
+        return (f'<td><b class="{"good" if gt else ""}">{gt}</b> / <b class="{"bad" if bt else ""}">{bt}</b>'
+                f'<div class="ms">{gw} / {bw} in 7 days</div></td>')
+
+    rows = ""
+    for lane in lanes:
+        d, ls = data.get(lane["repo"]) or {}, lane["st"].get("linear_stats") or {}
+        rv = review_days(lane["log"], today.year)
+        pr = pr_days(d["prs"]) if d.get("prs") is not None else None
+        work, pace = linear_line(ls)
+        if d.get("testflight") == "–":
+            tf = cell("–")
+        else:
+            up = period_counts(d.get("uploads") or [], today)
+            tf = cell(d.get("testflight", "?"), (f"{up[0]} today, {up[1]} in 7 days · " if d.get("uploads") is not None else "")
+                      + f'next {d.get("local", "?")}')
+        version, _, state = d.get("store", "?").partition(" · ")
+        value, detail, tone = lane["gate"]
+        rows += (f'<tr><td><a href="https://github.com/{e(lane["repo"])}/pulls"><b>{e(lane["name"])}</b></a></td>'
+                 + pair(rv["pass"], rv["fail"]) + (pair(pr["merged"], pr["closed"]) if pr else cell("?"))
+                 + (cell(ls["done_today"], f'{ls["done_7d"]} in 7 days', "good" if ls["done_today"] else "") if ls else cell("?"))
+                 + f'<td>{e(work or "?")}<div class="ms">{e(pace)}</div></td>'
+                 + cell(value, detail if value != "none" else "", tone if value != "PASS" else "")
+                 + tf + cell(version, state) + "</tr>")
+    heads = ("Project", "Reviews passed / failed", "PRs merged / closed", "Issues done", "Open issues", "Main gate", "TestFlight", "App Store")
+    return ('<div class="wide"><table class="projects"><tr>' + "".join(f"<th>{h}</th>" for h in heads) + f"</tr>{rows}</table></div>")
 
 
 _project = {"at": 0, "data": None}
@@ -548,31 +623,43 @@ def project_data():
     return _project["data"]
 
 
+def _store_data(app):
+    """TestFlight and App Store values of one app."""
+    import asc
+    b = asc.get(f"/v1/builds?filter[app]={app}&sort=-uploadedDate&limit=200&fields[builds]=version,uploadedDate")["data"]
+    d = {"uploads": [_local_day(x["attributes"]["uploadedDate"]) for x in b],
+         "testflight": b[0]["attributes"]["version"] if b else "none", "store": "none"}
+    v = asc.get(f"/v1/apps/{app}/appStoreVersions?include=build&limit=1&fields[builds]=version")
+    if v["data"]:
+        x = v["data"][0]
+        inc = {i["id"]: i["attributes"]["version"] for i in v.get("included", [])}
+        bid = (x["relationships"]["build"].get("data") or {}).get("id")
+        state = x["attributes"]["appStoreState"].replace("_", " ").lower()
+        d["store"] = x["attributes"]["versionString"] + (f" ({inc[bid]})" if bid in inc else "") + f" · {state}"
+    return d
+
+
 def _refresh_project():
-    d = {"prs": [], "uploads": [], "testflight": "?", "store": "?", "local": "?"}
-    try:
-        d["prs"] = json.loads(run("gh", "pr", "list", "-R", REPO, "--state", "all", "--limit", "1000",
-                                  "--json", "state,mergedAt,closedAt", timeout=30) or "[]")
-    except ValueError:
-        pass
-    src = Path.home() / ".cyrus/repos" / localcfg.APP.lower()
-    n = run("git", "-C", str(src), "rev-list", "--count", "origin/main").strip()
-    d["local"] = n if n.isdigit() else "?"
-    try:
-        import asc
-        b = asc.get(f"/v1/builds?filter[app]={asc.APP}&sort=-uploadedDate&limit=200&fields[builds]=version,uploadedDate")["data"]
-        d["uploads"] = [_local_day(x["attributes"]["uploadedDate"]) for x in b]
-        d["testflight"] = b[0]["attributes"]["version"] if b else "none"
-        v = asc.get(f"/v1/apps/{asc.APP}/appStoreVersions?include=build&limit=1&fields[builds]=version")
-        if v["data"]:
-            x = v["data"][0]
-            inc = {i["id"]: i["attributes"]["version"] for i in v.get("included", [])}
-            bid = (x["relationships"]["build"].get("data") or {}).get("id")
-            state = x["attributes"]["appStoreState"].replace("_", " ").lower()
-            d["store"] = f'{x["attributes"]["versionString"]} ({inc.get(bid, "?")}) · {state}'
-    except Exception:
-        pass
-    _project["data"] = d
+    apps = store_apps(get("FACTORY_ASC_APPS"), REPO.split("/")[-1], get("FACTORY_ASC_APP_ID"))
+    data = {}
+    for repo in REPOS:
+        short = repo.split("/")[-1]
+        d = data[repo] = {"testflight": "?", "store": "?"}
+        try:
+            d["prs"] = json.loads(run("gh", "pr", "list", "-R", repo, "--state", "all", "--limit", "300",
+                                      "--json", "state,mergedAt,closedAt", timeout=30))
+        except ValueError:
+            pass  # the table shows "?"
+        n = run("git", "-C", str(HOME / "repos" / short), "rev-list", "--count", "origin/main").strip()
+        d["local"] = n if n.isdigit() else "?"
+        if short not in apps:
+            d["testflight"] = d["store"] = "–"
+            continue
+        try:
+            d.update(_store_data(apps[short]))
+        except Exception as err:  # the table shows "?"
+            print(f"store data of {short}: {err}", file=sys.stderr)
+    _project["data"] = data
 
 
 def first_pass(lines, model):
@@ -744,8 +831,6 @@ def page():
     prs()
     pr_list = _prs["list"]
     owner = sum(1 for pr, _ in pr_list if any(l["name"] == "needs-owner" for l in pr.get("labels", [])))
-    gate = gate_state(log_lines(FACTORY / "review.log"), tail(FACTORY / "main-gate.log", 3))
-    reviews, by = review_counts(st, time.strftime("%Y-%m-%d"))
     sims = len(re.findall(r"xcodebuild.* test", ps))
     working = len(rows) + len(busy)
     agy = agy_queue(st, now).split(": ", 1)[-1]
@@ -755,6 +840,9 @@ def page():
             lanes.append(json.loads(f.read_text()))
         except (OSError, ValueError):
             pass
+    projects = project_lanes(REPOS, LANE_STATES, FACTORY)
+    gate = gate_overview(projects)
+    reviews, by = review_counts(lanes, time.strftime("%Y-%m-%d"))
     states = dict(model_states(lane_model_health(lanes), now, models))
     oc = " · ".join(f"{m.split('/')[-1]} {t}" for m, t in states.items())
     oc_up = any(t == "ok" for t in states.values())
@@ -805,32 +893,9 @@ def page():
         + "</section>") if runs else ""
     pd = project_data()
     if pd:
-        today = datetime.date.today()
-        ls = st.get("linear_stats") or {}
-        rv = review_days(log_lines(FACTORY / "review.log", 2_000_000), today.year)
-        pr = pr_days(pd["prs"])
-        def pair(label, good, bad, gl, bl):
-            gt, gw, ga = period_counts(good, today)
-            bt, bw, ba = period_counts(bad, today)
-            return (f'<div class="mini"><div class="ml">{e(label)} {gl} / {bl}</div><div class="mv"><span class="good">{gt}</span>'
-                    f'<small>/</small><span class="{"bad" if bt else ""}">{bt}</span> <small>today</small></div>'
-                    f'<div class="ms">{gw} / {bw} in 7 days</div></div>')
-
-        def one(label, t, w, a_=None, tone=""):
-            tail = f" · {a_} all" if a_ is not None else ""
-            return (f'<div class="mini"><div class="ml">{e(label)}</div><div class="mv"><span class="{tone if t else ""}">{t}</span> <small>today</small></div>'
-                    f'<div class="ms">{w} in 7 days{tail}</div></div>')
-
-        up = period_counts(pd["uploads"], today)
         rh = review_health(lanes, now)
-        project = ('<div class="minis">' + pair("Reviews", rv["pass"], rv["fail"], "passed", "failed")
-                   + pair("Builds", pr["merged"], pr["closed"], "merged", "closed")
-                   + (one("Issues done", ls["done_today"], ls["done_7d"], tone="good") if ls else "")
-                   + one("TestFlights", *up) + "</div>"
-                   + (f'<div class="nums"><span class="nl">Health 7d</span>{"".join(f"<span>{e(x)}</span>" for x in rh)}</div>' if rh else "")
-                   + (f'<div class="nums"><span class="nl">Linear</span>{"".join(f"<span>{e(x)}</span>" for x in linear_line(ls))}</div>' if ls else "")
-                   + f'<div class="nums"><span class="nl">Builds</span><span>next <b>{e(pd["local"])}</b></span><span>TestFlight <b>{e(pd["testflight"])}</b></span>'
-                   f'<span>App Store <b>{e(pd["store"])}</b></span></div>')
+        project = (project_table(projects, pd, datetime.date.today())
+                   + (f'<div class="nums"><span class="nl">Health 7d, all projects</span>{"".join(f"<span>{e(x)}</span>" for x in rh)}</div>' if rh else ""))
     else:
         project = '<div class="empty">Loading project stats…</div>'
     chips = lambda pr: "".join(f'<span class=chip>{e(l["name"])}</span>' for l in pr.get("labels", []))
@@ -862,7 +927,7 @@ def page():
 {inbox_html}
 {tests_heading(runs)}{tests_html}
 <h2>Agents working</h2>{agents_html}
-<h2>Project</h2><section class="card">{project}</section>
+<h2>Projects</h2><section class="card">{project}</section>
 <h2>Builders</h2><section class="card builders">{builders}</section>
 <section class="card"><h3>Open PRs <span><a href="https://github.com/{REPO}/pulls?q=is%3Aopen+label%3Aneeds-owner">waiting for you &rarr;</a></span></h3>{pr_html}</section>
 <section class="card"><h3>Supervisor <span>woken only for new problems · newest first</span></h3><pre class="log">{e(chr(10).join(supervisor_entries(log_lines(FACTORY / 'supervise.log', 20000))) or "Nothing stuck yet.")}</pre></section>
@@ -913,8 +978,7 @@ td.n,th.n{text-align:right;width:70px;font-variant-numeric:tabular-nums}
 .nums{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:8px;font-size:12px;color:var(--muted)}.nums b{color:var(--text);font-weight:600}
 .runs{padding:6px 12px}.run{display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 0;white-space:nowrap}
 .run .why{color:var(--muted);overflow:hidden;text-overflow:ellipsis;flex:1}.run .m{font:12px var(--mono)}
-.minis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 16px;padding-bottom:8px;border-bottom:1px solid var(--line)}
-.ml{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mv{font-size:20px;font-weight:650;line-height:1.25}.mv small{font-size:12px;font-weight:400;color:var(--muted);margin:0 3px}
+.wide{overflow-x:auto}.projects td,.projects th{white-space:nowrap;padding-right:18px;font-variant-numeric:tabular-nums}.projects b{font-weight:600}
 .ms{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}.nums{margin-top:6px}.nl{font-weight:600;color:var(--text);min-width:52px}
 .detail{padding:20px 24px;max-width:1100px;margin:0 auto}.detail h2{margin-top:24px}
 </style>"""

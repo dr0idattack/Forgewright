@@ -219,19 +219,23 @@ class TestRunTests(unittest.TestCase):
                          ["good", "warn", "warn", "bad", "bad"])
 
     def test_gate_state(self):
+        # Dec 29: read from the lane state; the end of another repo's gate log has no "GATE PASS", so a done gate read "running".
         from status import gate_state
         log = ["11-18 11:26:07 started main gate on 27e7f8371", "11-18 12:00:01 cleanup: x",
                "11-18 12:22:35 started main gate on 680b05a72"]
-        self.assertEqual(gate_state(log, ["build ok", "GATE PASS"]), ("PASS", "680b05a7 · 12:22", "good"))
-        self.assertEqual(gate_state(log, ["GATE FAIL"]), ("FAIL", "680b05a7 · 12:22", "bad"))
-        self.assertEqual(gate_state(log, ["compiling"]), ("running", "680b05a7 · 12:22", "warn"))
-        self.assertEqual(gate_state([], []), ("none", "no run yet", "idle"))
+        sha = "680b05a72aaaa"
+        self.assertEqual(gate_state({"main_checked": sha}, log), ("PASS", "680b05a7 · 12:22", "good"))
+        self.assertEqual(gate_state({"main_checked": sha, "main_red": {"sha": sha}}, log), ("FAIL", "680b05a7 · 12:22", "bad"))
+        self.assertEqual(gate_state({"main_checked": sha, "main_gate": {"sha": sha}}, log), ("running", "680b05a7 · 12:22", "warn"))
+        self.assertEqual(gate_state({"main_checked": sha, "main_timeout_sha": sha}, log), ("timed out", "680b05a7 · 12:22", "bad"))
+        self.assertEqual(gate_state({"main_checked": sha}, []), ("PASS", "680b05a7", "good"))  # an old start is out of the log
+        self.assertEqual(gate_state({}, []), ("none", "no run yet", "idle"))
 
     def test_review_counts_today(self):
         from status import review_counts
-        self.assertEqual(review_counts({"reviews_today": {"day": "2026-11-18", "codex": 7, "claude": 8}}, "2026-11-18"),
+        self.assertEqual(review_counts([{"reviews_today": {"day": "2026-11-18", "codex": 7, "claude": 8}}], "2026-11-18"),
                          (15, "claude 8 · codex 7"))
-        self.assertEqual(review_counts({"reviews_today": {"day": "2026-11-17", "codex": 7}}, "2026-11-18"), (0, "none yet"))
+        self.assertEqual(review_counts([{"reviews_today": {"day": "2026-11-17", "codex": 7}}], "2026-11-18"), (0, "none yet"))
 
 
 class BuilderTests(unittest.TestCase):
@@ -356,8 +360,8 @@ class LinearLineTests(unittest.TestCase):
     def test_linear_line(self):
         from status import linear_line
         ls = {"todo": 3, "in_progress": 2, "owner": 1, "cycle_hours": 1.1, "oldest": ["PLA-221", 2]}
-        self.assertEqual(linear_line(ls), ["to do 3", "in progress 2", "wait for you 1", "median filed→done 1.1 h", "oldest PLA-221 · 2 d"])
-        self.assertEqual(linear_line({}), [])
+        self.assertEqual(linear_line(ls), ("3 to do · 2 in progress · 1 wait for you", "oldest PLA-221, 2 d · median 1.1 h to done"))
+        self.assertEqual(linear_line({}), ("", ""))
 
 
 class FirstPassTests(unittest.TestCase):
@@ -553,6 +557,68 @@ class AllLanesTests(unittest.TestCase):
         (d / "review-jukedrops.log").write_text("12-16 07:05:00 juke line\n")
         got = status.lane_log(d, 10)
         self.assertEqual(got, ["12-16 07:05:00 jukedrops: juke line", "12-16 07:00:00 riveting line"])
+
+
+class ProjectTableTests(unittest.TestCase):
+    """Owner 2026-12-29: the Project panel showed only the primary project."""
+
+    def lanes(self):
+        import pathlib, status, tempfile
+        d = pathlib.Path(tempfile.mkdtemp())
+        day = "12-29"
+        (d / "state.json").write_text(json.dumps({"main_checked": "abcdef123", "linear_stats": {"project": "Shop", "todo": 1, "in_progress": 2, "owner": 3,
+                                                                   "done_today": 4, "done_7d": 5}}))
+        (d / "state-other.json").write_text(json.dumps({"main_red": {"sha": "fedcba321"}, "linear_stats": {"todo": 0, "in_progress": 0, "owner": 0,
+                                                                         "done_today": 7, "done_7d": 8}}))
+        (d / "review.log").write_text(f"{day} 07:00:00 review PR #1 (PLA-1): pass by codex\n{day} 07:01:00 started main gate on abcdef123\n")
+        (d / "review-other.log").write_text(f"{day} 07:00:00 review PR #2 (PLA-2): fail by codex\n{day} 07:02:00 started main gate on fedcba321\n")
+        return status.project_lanes(["o/shop", "o/other", "o/extra"], {"shop": "state.json", "other": "state-other.json"}, d)
+
+    def test_each_repo_has_its_own_state_log_and_gate(self):
+        shop, other, extra = self.lanes()
+        self.assertEqual([x["name"] for x in (shop, other, extra)], ["Shop", "Other", "Extra"])
+        self.assertEqual((shop["gate"][0], other["gate"][0], extra["gate"][0]), ("PASS", "FAIL", "none"))
+        self.assertIn("PR #1 ", shop["log"][0])
+        self.assertIn("PR #2 ", other["log"][0])
+        self.assertEqual((extra["st"], extra["log"]), ({}, []))  # a repo with no lane still has a row
+
+    def test_table_has_a_row_with_its_own_numbers_per_project(self):
+        import datetime
+        from status import project_table
+        today = datetime.date(2026, 12, 29)
+        data = {"o/shop": {"prs": [{"state": "MERGED", "mergedAt": "2026-12-29T18:00:00Z"}], "uploads": [today],
+                           "testflight": "41", "store": "1.2 (40) · ready for sale", "local": "42"}}
+        got = project_table(self.lanes(), data, today)
+        rows = got.split("<tr>")[2:]
+        self.assertEqual(len(rows), 3)
+        for want in ("Shop", ">41<", "next 42", "1.2 (40)", "1 to do", "2 in progress", "3 wait for you"):
+            self.assertIn(want, rows[0])
+        self.assertIn("Other", rows[1])
+        self.assertIn("8 in 7 days", rows[1])
+        self.assertNotIn("41", rows[1])
+        self.assertIn("FAIL", rows[1])
+
+    def test_main_gate_tile_names_the_worst_projects(self):
+        from status import gate_overview
+        lane = lambda n, v, t: {"name": n, "gate": (v, "abc · 07:00", t)}
+        ok, bad, run, none = lane("A", "PASS", "good"), lane("B", "FAIL", "bad"), lane("C", "running", "warn"), lane("D", "none", "idle")
+        self.assertEqual(gate_overview([ok, bad, run]), ("FAIL", "B", "bad"))
+        self.assertEqual(gate_overview([ok, run, none]), ("running", "C", "warn"))
+        self.assertEqual(gate_overview([ok, none]), ("PASS", "1 project", "good"))
+        self.assertEqual(gate_overview([ok, lane("E", "timed out", "bad")]), ("timed out", "E", "bad"))
+        self.assertEqual(gate_overview([none]), ("none", "no run yet", "idle"))
+
+    def test_reviews_today_sums_every_lane(self):
+        from status import review_counts
+        lanes = [{"reviews_today": {"day": "d", "codex": 7}}, {"reviews_today": {"day": "d", "codex": 1, "claude": 2}},
+                 {"reviews_today": {"day": "old", "claude": 9}}]
+        self.assertEqual(review_counts(lanes, "d"), (10, "claude 2 · codex 8"))
+
+    def test_store_app_ids_per_repo(self):
+        from status import store_apps
+        self.assertEqual(store_apps("shop:11,other:22", "shop", "9"), {"shop": "11", "other": "22"})
+        self.assertEqual(store_apps("", "shop", "9"), {"shop": "9"})  # the old single setting still works
+        self.assertEqual(store_apps("", "shop", ""), {})
 
 
 class LaneModelHealthTest(unittest.TestCase):

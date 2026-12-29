@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-29: the status page's Project panel covers every project
+**Why:** The panel read only the primary project's log, state, PRs and store app. The Main gate and Reviews today tiles did too. "Issues done" counted the whole Linear team, in every lane.
+**Change:** A table has one row per repo in `FACTORY_REPORT_REPOS`. `FACTORY_SUPERVISE_REPOS` gives each repo's state file, and the new `FACTORY_ASC_APPS` gives its store app. The Main gate tile shows the worst state and names its projects. `done_this_week` asks for the lane's project only. A value that cannot be read shows "?", not 0.
+**Undo:** revert the PR.
+
 ## 2026-12-29: a state key that a review job removes is removed from the lane state
 **Why:** A job's quota probe removed `agy_down_until`. The merge of its result wrote `None`, and `None > now` then stopped the Linear step and the heal step of each later pass in that lane.
 **Change:** `review_job` lists the keys it removed, and `review_job_step` deletes them. A value that the pass set while the job ran stays.
