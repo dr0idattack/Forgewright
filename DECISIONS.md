@@ -1246,3 +1246,7 @@ hand, or post to the owner inbox (the factory holds audio and owner-gated PRs af
 and `evidence_images` falls back to `https://github.com/<repo>/raw/<sha>/<path>` when release upload fails so committed
 PNGs still render inline in PR bodies instead of failing review on missing embeds. **Undo:** remove the prompt sentences
 and restore the `failed` text in `evidence_images`.
+
+## 2026-12-29: Accept singular no-screen-change claim
+
+The PR lint accepts `No screen change: <reason>`, but the review guard only accepted the plural form. The guard now accepts both forms, also as a list item (the form that failed a product PR). The reviewer still checks the claim against the diff; a real screen change still needs screenshots.
