@@ -5829,6 +5829,8 @@ def review_job_step(st, now=None):
         interrupted = bool(result.get("interrupted"))
         for k, (base, new) in result["changes"].items():
             st[k] = merge3(base, st.get(k), new)
+            if st[k] is None and k in result.get("removed", []):
+                del st[k]  # a None would crash `st.get(k, 0) > now`
         KICKED.update(result.get("kicked", []))
     for p in (path, path + ".done"):
         if os.path.exists(p):
@@ -5878,7 +5880,8 @@ def review_job(path):
     finally:
         changes = {k: [base.get(k), st.get(k)] for k in set(base) | set(st) if k != "now" and base.get(k) != st.get(k)}
         with open(path + ".tmp", "w") as f:
-            json.dump({"changes": changes, "kicked": sorted(KICKED), "interrupted": not completed}, f)
+            json.dump({"changes": changes, "removed": [k for k in base if k not in st], "kicked": sorted(KICKED),
+                       "interrupted": not completed}, f)
         os.replace(path + ".tmp", path + ".done")
         if os.path.exists(STATE):
             os.remove(STATE)

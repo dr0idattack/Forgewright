@@ -154,6 +154,28 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(st["runs"], [[2, "PLA-7", 60, None]])
         self.assertEqual(st["rereviewed"], ["q"])
 
+    def test_a_key_the_job_removed_is_removed_from_the_lane_state(self):
+        # Dec 29: a job's quota probe removed agy_down_until; the merge wrote None and each later pass crashed on it.
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "review-job.json")
+        base = {"agy_down_until": 5, "agy": {"id": 1}, "newer": 5}
+        with open(path, "w") as f:
+            json.dump({"pr": PR, "st": base}, f)
+
+        def review(pr, st):
+            del st["agy_down_until"], st["newer"]
+            st["agy"] = None  # a stored None stays: it is a value
+
+        with mock.patch.object(r, "STATE", os.path.join(d, "state.json")), \
+             mock.patch.object(r, "review", review), mock.patch.object(r, "CURRENT", {}):
+            r.review_job(path)
+        st = {**base, "newer": 9, "review_job": a_job(path)}
+        self.step(st, 1200, alive_start="")
+        self.assertNotIn("agy_down_until", st)
+        self.assertEqual(st["newer"], 9)  # the pass set a newer value while the job ran
+        self.assertIsNone(st["agy"])
+        self.assertIn("agy", st)
+
     def test_job_that_died_without_a_result_retries(self):
         st = {"review_job": a_job("/nope/job.json")}
         _, status, _ = self.step(st, 1200, alive_start="")
