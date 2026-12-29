@@ -2216,6 +2216,7 @@ Do not fail a strip pose for a small extra or missing detail (a second tool, a m
 only when it reads as a different creature or the anatomy is plainly broken at strip size.
 Sound is judged hard too. If the spec asks for a sound and the diff has no new or changed audio file
 (.caf, .wav, .m4a) or sound generator script, fail it: haptics or code alone are not a new sound.
+When the spec uses sound files that are already in the repo, a diff with no audio file is right: never ask for one.
 The builder cannot send files to the owner. After a pass the factory posts the changed sounds on the issue and holds
 the PR until the owner approves, so unsent files are not a finding. Still fail a PR that has no sign of a recording
 the spec asks for: the PR body must name or link it.

@@ -3881,6 +3881,11 @@ class SoundReviewTests(unittest.TestCase):
         self.assertIn("look and lore", p)
         self.assertIn("docs/creature-sounds.md", p)
 
+    def test_prompt_exempts_a_spec_that_uses_existing_sound_files(self):
+        # PR #25: the spec said "use the existing sound files; a review must not ask for one", the reviewer failed it anyway.
+        p = prompt("PLA-1", "Sound: use the existing sound files in Resources/.", 5)
+        self.assertIn("uses sound files that are already in the repo", p)
+
     def test_spec_includes_the_issue_title(self):
         p = prompt("PLA-1", "And as some of her battle sounds", 5, title="Spore Herald need bell signature sound")
         self.assertIn("Spore Herald need bell signature sound", p)
