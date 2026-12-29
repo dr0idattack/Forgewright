@@ -1,4 +1,5 @@
-"""Minimal App Store Connect API client (read-only use by the status page)."""
+"""Minimal App Store Connect API client (read-only use by the status page).
+FACTORY_ASC_APPS=repo:app id,... names each project's app; FACTORY_ASC_APP_ID alone names the primary project's."""
 import base64, json, os, subprocess, sys, time, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
