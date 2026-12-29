@@ -1255,3 +1255,7 @@ and restore the `failed` text in `evidence_images`.
 ## 2026-12-29: Accept singular no-screen-change claim
 
 The PR lint accepts `No screen change: <reason>`, but the review guard only accepted the plural form. The guard now accepts both forms, also as a list item (the form that failed a product PR). The reviewer still checks the claim against the diff; a real screen change still needs screenshots.
+
+## 2026-12-29: Reviewer prompt: existing sound files need no new audio
+
+A spec said "use the existing sound files; a review must not ask for one", and a model reviewer still failed the PR for "no audio file" because the prompt told it to. `sound_guard` already skips such specs; the prompt now says the same. **Undo:** remove the sentence after "haptics or code alone are not a new sound."
