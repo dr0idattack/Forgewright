@@ -6735,7 +6735,8 @@ def heal_prs(st, prs, issues, live, now):
         if in_review(st, pr):  # the review job may still run the arbiter on it
             continue
         ps = statuses(pr["headRefOid"])
-        if forgotten_draft(pr, bool(ps), st.setdefault("readied", []), session_running(live, key or ""), now):
+        reviewed_head = bool(ps) and ps[0].get("description") != PENDING_MARK  # the waiting mark is not a review
+        if forgotten_draft(pr, reviewed_head, st.setdefault("readied", []), session_running(live, key or ""), now):
             st["readied"].append(pr["headRefOid"])
             if key and PARTIAL_DRAFT.search(pr.get("body") or ""):  # a half-built PR fails every review (#288)
                 iss = issue(key)
