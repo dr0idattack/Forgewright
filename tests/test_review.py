@@ -3970,7 +3970,7 @@ class UiGuardTests(unittest.TestCase):
         self.assertEqual(out["verdict"], "pass")
 
     def test_a_bulleted_no_screen_change_skips_the_screenshot(self):
-        """pegforge PR #926: PR lint passed this list line, the guard still asked for a screenshot."""
+        """A product PR: PR lint passed this list line, the guard still asked for a screenshot."""
         from review import ui_guard
         for mark in ("-", "*"):
             body = f"## Picks\n\n{mark} No screen change: contact-shape fix only."
