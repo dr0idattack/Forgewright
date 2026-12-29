@@ -272,3 +272,18 @@ class FactoryFollowupStaysOut(unittest.TestCase):
                               {"title": "Run the bench on a quiet machine", "text": "z"}], 19)
         self.assertEqual(made, ["Extend the gate's winner check beyond seed 1", "Verify the forecast HUD in packaged smoke",
                                 "Run the bench on a quiet machine"])
+
+    def test_an_owner_check_followup_pushes_the_owner_and_is_not_a_builder_card(self):
+        # "Owner: check bar-toy feel in play" went to a builder: no builder can play on a device, so it took
+        # 4 failed reviews and a hand merge. The owner's phone gets it instead.
+        from test_lanes import load_review
+        r = load_review("demogame")
+        made, pushed = [], []
+        with mock.patch.object(r, "open_issue_titles", return_value=[]), \
+             mock.patch.object(r, "create_issue", lambda t, d, priority=None: made.append(t)), \
+             mock.patch.object(r.phone_push, "push", lambda s, t, u="": pushed.append(s)):
+            r.file_followups([{"title": "Owner: check bar-toy feel in play", "text": "Play a few boards on a device."},
+                              {"title": "Check the kick feel", "text": "Play a few boards on a device and confirm."},
+                              {"title": "Ravager model: clean up back texture", "text": "z"}], 926)
+        self.assertEqual(made, ["Ravager model: clean up back texture"])
+        self.assertEqual(len(pushed), 2)
