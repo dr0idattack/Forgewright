@@ -3297,12 +3297,12 @@ def linear_stats(open_issues, done, now, today_start=None):
 
 
 def done_this_week(fetch):
-    """PLA issues completed in the last 7 days, archived ones included, all pages."""
-    q = """query($after:String){issues(first:250, after:$after, includeArchived:true, filter:{team:{key:{eq:"PLA"}},
+    """This lane's issues completed in the last 7 days, archived ones included, all pages."""
+    q = """query($after:String, $p:String!){issues(first:250, after:$after, includeArchived:true, filter:{project:{name:{eq:$p}},
       completedAt:{gte:"-P7D"}}){nodes{createdAt completedAt} pageInfo{hasNextPage endCursor}}}"""
     out, after = [], None
     while True:
-        page = fetch(q, {"after": after}, as_owner=True)["issues"]
+        page = fetch(q, {"after": after, "p": PROJECT}, as_owner=True)["issues"]
         out += page["nodes"]
         if not page["pageInfo"]["hasNextPage"]:
             return out
@@ -3316,7 +3316,7 @@ def update_linear_stats(st, issues):
         return
     try:
         stats = linear_stats(issues, done_this_week(linear), time.time())
-        st["linear_stats"] = dict(stats, at=time.time())
+        st["linear_stats"] = dict(stats, project=PROJECT, at=time.time())
     except Exception as e:  # stats must never stop the factory
         print(f"linear stats: {e}", file=sys.stderr)
 
