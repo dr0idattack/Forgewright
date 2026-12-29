@@ -1272,3 +1272,7 @@ A main gate stopped because main moved on kept running: GNU `timeout` puts itsel
 ## 2026-12-29: A follow-up only the owner can do pushes the owner's phone
 
 A follow-up titled "Owner: check ... in play" (play on a device, judge feel) became a builder card. No builder can play on a device, so it took four failed reviews and a hand merge. `file_followups` now sends such a follow-up (title starts `Owner:` or text says "on a device") to the owner's phone and files no card. **Undo:** remove the `OWNER_FOLLOWUP` check.
+
+## 2026-12-29: The waiting mark does not stop heal from readying a draft
+
+A builder opened its PR ready, the factory put the "review pending" waiting mark on the head, then the PR went back to draft. Heal read the mark as a review status and left the finished draft untouched for 37 minutes. `heal_prs` now counts the head as reviewed only when its newest status is not the waiting mark. **Undo:** pass `bool(ps)` to `forgotten_draft` again.

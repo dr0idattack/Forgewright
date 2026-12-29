@@ -75,5 +75,22 @@ class PartialDraftTest(unittest.TestCase):
         comment.assert_not_called()
 
 
+class PendingMarkDraftTest(unittest.TestCase):
+    """2026-12-29: a builder opened its PR ready, the factory put the waiting mark on the head, then the PR went back
+    to draft. The waiting mark is not a review, but heal read it as one and left the finished draft for 37 minutes."""
+    pr = {"number": 64, "isDraft": True, "headRefName": "examplefactory/pla-74-x", "headRefOid": "def", "labels": [],
+          "body": "## Summary\n\nAdds an elite."}
+
+    def test_a_draft_with_only_the_waiting_mark_is_marked_ready(self):
+        mark = [{"state": "pending", "description": review.PENDING_MARK, "updated_at": "2026-12-20T20:00:00Z"}]
+        with mock.patch.object(review, "pr_key", return_value="PLA-74"), \
+             mock.patch.object(review, "read_cyrus_log", return_value=""), \
+             mock.patch.object(review, "statuses", return_value=mark), \
+             mock.patch.object(review, "commit_age", return_value=3600), \
+             mock.patch.object(review, "sh") as sh:
+            review.heal_prs({}, [self.pr], [], set(), NOW)
+        self.assertIn(("gh", "pr", "ready", "64"), [c.args[:4] for c in sh.call_args_list])
+
+
 if __name__ == "__main__":
     unittest.main()
