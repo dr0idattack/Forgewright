@@ -3969,6 +3969,14 @@ class UiGuardTests(unittest.TestCase):
         out = ui_guard(["Appone/BoardScene.swift"], body, {"verdict": "pass", "findings": []})
         self.assertEqual(out["verdict"], "pass")
 
+    def test_a_bulleted_no_screen_change_skips_the_screenshot(self):
+        """pegforge PR #926: PR lint passed this list line, the guard still asked for a screenshot."""
+        from review import ui_guard
+        for mark in ("-", "*"):
+            body = f"## Picks\n\n{mark} No screen change: contact-shape fix only."
+            out = ui_guard(["Appone/BoardScene.swift"], body, {"verdict": "pass", "findings": []})
+            self.assertEqual(out["verdict"], "pass", mark)
+
     def test_non_ui_change_needs_no_screenshot(self):
         from review import ui_guard
         out = ui_guard(["Appone/Store.swift", "Sources/GameCore/Run.swift"], "", {"verdict": "pass", "findings": []})

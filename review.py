@@ -2300,7 +2300,7 @@ def pr_image_urls(body):
     return list(dict.fromkeys(IMAGE_URL.findall(body or "")))
 
 
-NO_SCREEN_CHANGE = re.compile(r"^\s*No screen changes?\b", re.IGNORECASE | re.MULTILINE)
+NO_SCREEN_CHANGE = re.compile(r"^\s*(?:[-*+]\s+)?No screen changes?\b", re.IGNORECASE | re.MULTILINE)
 
 
 def ui_guard(names, body, v, diff_text=None):
