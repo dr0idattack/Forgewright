@@ -1823,6 +1823,18 @@ class HealTest(unittest.TestCase):
         self.assertTrue(review.owner_held({"title": "REP-100 — Decide: hint after 2 wasted toggles"}))
         self.assertFalse(review.owner_held({"title": "Let the player decide the launch angle"}))
 
+    def test_decide_followup_with_do_not_ask_owner_is_not_owner_held(self):
+        """An auto-filed PR follow-up titled 'Decide ...' says 'Do not ask the owner' and must not stall in fx:plan."""
+        import review
+        followup = {
+            "title": "Decide whether chain arcs should hit nearby targets",
+            "description": review.followup_description({"text": "Confirm behavior and add a test."}, 42),
+            "labels": ["fx:plan", "owner:local"],
+        }
+        self.assertFalse(review.owner_held(followup))
+        self.assertTrue(review.owner_held(dict(followup, labels=["fx:plan", "owner:human"])))
+        self.assertTrue(review.owner_held(dict(followup, title="Decide whether chain arcs hit (paused)")))
+
     def test_owner_held_issue_is_not_woken(self):
         held = dict(self.waiting("PLA-109", True), title="Catch card (owner)")
         self.assertEqual(idle_delegated([held], set(), {}), [])

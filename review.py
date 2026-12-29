@@ -6037,10 +6037,14 @@ def owner_held(i):
     t = (i.get("title") or "").rstrip().lower()
     if t.endswith("(owner)") or "do not build" in t or "(paused)" in t:
         return True
-    if BACKEND == "github" and "owner:human" not in (i.get("labels") or []) and "## Owner answer (" in (i.get("description") or ""):
+    desc = i.get("description") or ""
+    labels = i.get("labels") or []
+    if BACKEND == "github" and "owner:human" not in labels and "## Owner answer (" in desc:
         return False
     # "Decide ..." asks the owner to choose (PLA-587); a builder must not choose for them.
-    decide = re.match(r"^(?:[a-z]+-\d+\s*[—-]\s*)?decide\b", t) is not None
+    # Auto-filed PR follow-ups explicitly say "Do not ask the owner" and must not stall unless marked owner:human.
+    decide = (re.match(r"^(?:[a-z]+-\d+\s*[—-]\s*)?decide\b", t) is not None
+              and ("owner:human" in labels or "do not ask the owner" not in desc.lower()))
     # "Android (paused): ..." waits for the owner to lift a pause (PLA-1137).
     # A "Human play-test" needs a person on a real phone; a builder can only stop with no PR (2026-12-12).
     # Anchor at the title start (like "Decide ...") so coding tasks about playtest telemetry are not held.

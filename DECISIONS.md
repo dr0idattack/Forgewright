@@ -1211,3 +1211,7 @@ the owner. Linear text is unchanged. **Undo:** drop the `owner_text` calls and `
 own check. The builder writes `Refs` for a blocked PR, so an approved and merged sound PR still asked for the owner.
 A line that names unfinished work keeps the card open. A second approval in the same pass is not kept.
 **Undo:** remove `waited_only_for_owner`.
+
+- 2026-12-28 — `owner_held` no longer holds `"Decide ..."` cards whose description says `"Do not ask the owner"` (auto-filed PR
+follow-ups) unless they carry `owner:human`. Follow-ups titled `"Decide whether ..."` were silently skipped by `github_queue`
+and sat in `fx:plan` until the 3-hour supervisor check. **Undo:** remove the `"do not ask the owner"` check in `owner_held`.
