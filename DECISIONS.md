@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-29: a state key that a review job removes is removed from the lane state
+**Why:** A job's quota probe removed `agy_down_until`. The merge of its result wrote `None`, and `None > now` then stopped the Linear step and the heal step of each later pass in that lane.
+**Change:** `review_job` lists the keys it removed, and `review_job_step` deletes them. A value that the pass set while the job ran stays.
+**Undo:** remove `removed` from both functions.
+
 ## 2026-12-29: a repo script's own timeout in line for the lock is no turn
 **Why:** A repo's test script has `timeout 1200` around `xcodebuild`. It ended with exit 124 while the run waited behind a main gate, and the builder got a fix round for code that no test had run.
 **Change:** `run_check` treats exit 124 as it treats `lockf`'s exit 75: a lock message and no started test means "no turn", and the review tries again later.
