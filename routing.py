@@ -12,7 +12,7 @@ DIFFICULTIES = ("easy", "medium", "hard")
 DIFFICULTY_TIER = {"easy": "easy", "medium": "exec", "hard": "plan"}
 NEVER_MODELS = re.compile(r"astra|sol\b|argon", re.I)  # owner: never Astra or Sol; never Argon (2026-11-27)
 TAG_RE = re.compile(r"(?:agent|builder)=[a-z]+")
-DEFAULT_POOL = ("antigravity", "opencode", "codex", "grok")
+DEFAULT_POOL = ("opencode", "codex", "grok")
 DEFAULT_SPECIALISTS = {"design": "antigravity", "sound": "antigravity"}
 VENDOR_ALIASES = {
     "agy": "antigravity", "antigravity": "antigravity",
@@ -208,7 +208,7 @@ def route_agent(title, description, label=None, builder_fn=None, keyword_fn=None
 
 def balance(agent, art, codex_ok, loads, opencode_ok=True, agy_ok=True, grok_ok=False, pool=None):
     """Spread general work over the least busy builder in `pool`. Specialists keep their builder.
-    Art/hard never goes to opencode. Default pool prefers antigravity on ties, then opencode, then codex."""
+    Art/hard never goes to opencode. Default pool keeps antigravity out of general builds (opencode, then codex)."""
     if agent != "codex":
         return agent
     candidates = list(DEFAULT_POOL if pool is None else pool)
@@ -243,7 +243,7 @@ def route_github_issue(issue, label, available_lanes, loads, lane_ok_map,
             return "claude"
         # Fall through to balance over whatever lanes are enabled and up
         agent = "codex"
-    default_order = ("antigravity", "opencode", "claude", "codex", "grok")
+    default_order = ("opencode", "claude", "codex", "grok")
     order = tuple(pool) if pool else default_order
     enabled_pool = tuple(l for l in order if l in available and lane_ok_map.get(l, True))
     picked = balance(

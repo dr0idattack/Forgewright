@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-29: keep Antigravity out of default general builds, last in review ties, and stop tag edits from busting the router cache
+**Why:** Headless Antigravity builders share the owner's interactive quota pool and hung repeatedly on general builds, while tie-break reviews put Antigravity first and factory `[agent=...]` tag edits busted `st["router"]` and re-ran classification 2–3 times per card.
+**Change:** Removed `"antigravity"` from `routing.DEFAULT_POOL` and `route_github_issue`'s default order (projects/issues can still opt in via `route_pool` or `[agent=antigravity]`). Moved `"antigravity"` behind `"codex"` and `"claude"` in `review.REVIEWERS`. Updated `review.issue_label()` to hash and classify `spec_text(desc)` so factory tags, Linear bracket escapes, and dispatch rules do not invalidate the router cache.
+**Undo:** restore `"antigravity"` to `DEFAULT_POOL` / `REVIEWERS` and hash raw `desc` in `issue_label()`.
+
 ## 2026-12-29: the status page's Project panel covers every project
 **Why:** The panel read only the primary project's log, state, PRs and store app. The Main gate and Reviews today tiles did too. "Issues done" counted the whole Linear team, in every lane.
 **Change:** A table has one row per repo in `FACTORY_REPORT_REPOS`. `FACTORY_SUPERVISE_REPOS` gives each repo's state file, and the new `FACTORY_ASC_APPS` gives its store app. The Main gate tile shows the worst state and names its projects. `done_this_week` asks for the lane's project only. A value that cannot be read shows "?", not 0.

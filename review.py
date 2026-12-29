@@ -177,7 +177,7 @@ def builder_for(description):
     return m.group(1) if m else "claude"
 
 
-REVIEWERS = ("antigravity", "codex", "claude")  # tie order
+REVIEWERS = ("codex", "claude", "antigravity")  # tie order: Codex and Claude before Antigravity (owner 2026-12-29)
 REVIEWER_POOL = tuple(projectcfg.get("reviewers", REVIEWERS, local=False))  # who may review here (linuxbox: claude)
 
 
@@ -507,14 +507,15 @@ def classify_issue(title, description, classifier=None):
 
 
 def issue_label(i, st):
-    """The issue's label, classified once and cached until its title or description changes.
-    A label classified on this call carries fresh=True."""
+    """The issue's label, classified once and cached until its title or spec text changes.
+    Factory tags and dispatch rules do not bust the cache. A label classified on this call carries fresh=True."""
     desc = i.get("description") or ""
-    key = hashlib.sha1(f"{i['title']}\0{desc}".encode()).hexdigest()
+    spec = spec_text(desc)
+    key = hashlib.sha1(f"{i['title']}\0{spec}".encode()).hexdigest()
     hit = st.setdefault("router", {}).get(i["id"])
     if hit and hit.get("hash") == key:
         return hit["label"]
-    label = classify_issue(i["title"], desc)
+    label = classify_issue(i["title"], spec)
     st["router"][i["id"]] = {"hash": key, "label": label}
     return {**label, "fresh": True}
 
@@ -545,7 +546,7 @@ def route_agent(title, description, label=None):
 
 def balance(agent, art, codex_ok, loads, opencode_ok=True, agy_ok=True, grok_ok=False, pool=None):
     """Spread general work over the least busy builder. Specialists keep their builder. Art never goes to
-    opencode. Ties prefer antigravity (owner 2026-12-22: expanded Neon capacity), then opencode, then codex."""
+    opencode. Default pool keeps antigravity out of general builds (owner 2026-12-29): ties prefer opencode, then codex."""
     return routing.balance(agent, art, codex_ok, loads, opencode_ok=opencode_ok, agy_ok=agy_ok,
                            grok_ok=grok_ok, pool=ROUTE_POOL if pool is None else pool)
 
