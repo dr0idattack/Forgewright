@@ -7167,6 +7167,19 @@ def main_gate_command(tree, log, done):
     return f"cd {tree} && {command} > {log} 2>&1; echo $? > {done}"
 
 
+def stop_gate(pid, children_text=None, killpg=None):
+    """Stop a main gate: its child process groups, then its own. The gate starts its own session, so its pid is
+    the group id; GNU `timeout` makes a new group, which a killpg on the gate alone leaves running."""
+    killpg = killpg or os.killpg
+    if children_text is None:
+        children_text = sh("pgrep", "-P", str(pid)).stdout
+    for p in [int(x) for x in children_text.split() if x.isdigit()] + [pid]:
+        try:
+            killpg(p, signal.SIGTERM)
+        except OSError:
+            pass
+
+
 def main_gate(st, issues, now=None):
     """Finish a main gate that ended, then start one for a new origin/main. issues is None when Linear failed."""
     now = now or time.time()
@@ -7196,10 +7209,7 @@ def main_gate(st, issues, now=None):
         return
     if gate and gate.get("pid") and ("pid_start" not in gate or
                                      (gate["pid_start"] and pid_start(gate["pid"]) == gate["pid_start"])):
-        try:  # the gate starts its own session, so its pid is the process group; macOS pkill has no -s
-            os.killpg(gate["pid"], signal.SIGTERM)
-        except OSError:
-            pass
+        stop_gate(gate["pid"])
     if state == "timeout":
         print(f"main gate on {gate['sha']} gave up after {GATE_GIVE_UP // 60} minutes", file=sys.stderr)
         st["main_gate"] = None

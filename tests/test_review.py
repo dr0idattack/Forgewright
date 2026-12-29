@@ -3750,6 +3750,23 @@ class StaleRedGateTests(unittest.TestCase):
         self.assertEqual(st["main_gate"]["sha"], "a" * 40)
 
 
+class StopGateTests(unittest.TestCase):
+    # 2026-12-29: a stopped main gate lived on. GNU `timeout` puts itself in a new process group, so killpg on the
+    # gate's bash left `timeout` and gate.sh running in the shared gate tree, queued for the simulator lock.
+    def test_stop_gate_also_stops_child_process_groups(self):
+        import review
+        killpg = mock.Mock()
+        review.stop_gate(4242, children_text="4243\n", killpg=killpg)
+        killpg.assert_any_call(4243, review.signal.SIGTERM)
+        killpg.assert_any_call(4242, review.signal.SIGTERM)
+
+    def test_stop_gate_ignores_a_child_that_is_gone(self):
+        import review
+        killpg = mock.Mock(side_effect=ProcessLookupError)
+        review.stop_gate(4242, children_text="4243\n", killpg=killpg)  # no error
+        self.assertEqual(killpg.call_count, 2)
+
+
 class GateKilledTests(unittest.TestCase):
     # 2026-12-08 Appfour: a builder (PLA-1269) ran "pkill -f swift-test; pkill -f xctest" for its own run and
     # killed the main gate's swift test on 9cca141 (exit 143). The factory filed PLA-1295 "main is red" and
