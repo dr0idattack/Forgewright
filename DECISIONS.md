@@ -1268,3 +1268,7 @@ A spec said "use the existing sound files; a review must not ask for one", and a
 ## 2026-12-29: A stopped main gate also stops its child process groups
 
 A main gate stopped because main moved on kept running: GNU `timeout` puts itself in a new process group, so `killpg` on the gate's shell left `timeout` and the gate script alive in the shared gate tree, queued for the simulator lock. `stop_gate` now sends SIGTERM to each child's group, then the gate's group. **Undo:** call `os.killpg(gate["pid"], ...)` only.
+
+## 2026-12-29: A follow-up only the owner can do pushes the owner's phone
+
+A follow-up titled "Owner: check ... in play" (play on a device, judge feel) became a builder card. No builder can play on a device, so it took four failed reviews and a hand merge. `file_followups` now sends such a follow-up (title starts `Owner:` or text says "on a device") to the owner's phone and files no card. **Undo:** remove the `OWNER_FOLLOWUP` check.

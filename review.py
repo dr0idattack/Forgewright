@@ -2609,6 +2609,8 @@ FACTORY_FOLLOWUP = re.compile(r"\bpre-check\b|\bpr_lint\b|\breview\.py\b", re.I)
 # and each such card became a docs-only PR that failed review.
 PROCESS_FOLLOWUP = re.compile(r"^(pla-\d+: )?((merge|close) pr #|run (and report |the |full |fast )*`?(scripts/)?gate\b|"
                               r"run .*\bpackaged smoke\b|confirm the (full |fast )?gate ran|record that pr #|fix pr #\d+ body)", re.I)
+# A follow-up only the owner can do (play on a device, judge feel): a builder card took 4 failed reviews (PLA-1798).
+OWNER_FOLLOWUP = re.compile(r"^owner:|\bon (a|the|their) (real )?device\b", re.I)
 
 
 def file_followups(followups, number):
@@ -2623,6 +2625,9 @@ def file_followups(followups, number):
             continue
         if PROCESS_FOLLOWUP.match(title):
             print(f"follow-up of PR #{number} is factory process, not filed: {title}", file=sys.stderr)
+            continue
+        if OWNER_FOLLOWUP.search(f"{title}\n{f.get('text', '')}"):
+            phone_push.push(f"Owner check after PR #{number}: {title}", f.get("text", ""), "")
             continue
         dup = same_followup(title, titles)
         if dup:
