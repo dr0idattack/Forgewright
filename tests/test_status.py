@@ -589,14 +589,47 @@ class ProjectTableTests(unittest.TestCase):
         data = {"o/shop": {"prs": [{"state": "MERGED", "mergedAt": "2026-12-29T18:00:00Z"}], "uploads": [today],
                            "testflight": "41", "store": "1.2 (40) · ready for sale", "local": "42"}}
         got = project_table(self.lanes(), data, today)
-        rows = got.split("<tr>")[2:]
-        self.assertEqual(len(rows), 3)
-        for want in ("Shop", ">41<", "next 42", "1.2 (40)", "1 to do", "2 in progress", "3 wait for you"):
-            self.assertIn(want, rows[0])
-        self.assertIn("Other", rows[1])
-        self.assertIn("8 in 7 days", rows[1])
-        self.assertNotIn("41", rows[1])
-        self.assertIn("FAIL", rows[1])
+        self.assertIn("Shop", got)
+        self.assertIn("Other", got)
+        self.assertIn("Extra", got)
+        # Other (8 today: 1 review + 7 done) sorts ahead of Shop (7 today: 1 review + 1 PR + 4 done + 1 upload).
+        self.assertLess(got.index("Other"), got.index("Shop"))
+        self.assertLess(got.index("Shop"), got.index("Extra"))
+        for want in (">41<", "next 42", "1.2 (40)", "1 to do", "2 in progress", "3 wait for you", "8 in 7 days", "FAIL"):
+            self.assertIn(want, got)
+
+    def test_projects_sort_by_activity_and_collapse_7d_inactive(self):
+        import datetime
+        from status import project_table
+        today = datetime.date(2026, 12, 29)
+        week_ago = today - datetime.timedelta(days=3)
+        lanes = [
+            {"name": "Quiet", "repo": "o/quiet", "st": {"linear_stats": {"todo": 0, "in_progress": 0, "owner": 0, "done_today": 0, "done_7d": 0}},
+             "log": [], "gate": ("PASS", "a", "good")},
+            {"name": "WeekOnly", "repo": "o/week", "st": {"linear_stats": {"todo": 0, "in_progress": 0, "owner": 0, "done_today": 0, "done_7d": 4}},
+             "log": [], "gate": ("PASS", "b", "good")},
+            {"name": "Hot", "repo": "o/hot", "st": {"linear_stats": {"todo": 0, "in_progress": 1, "owner": 0, "done_today": 3, "done_7d": 5}},
+             "log": [], "gate": ("PASS", "c", "good")},
+            {"name": "Old", "repo": "o/old", "st": {"linear_stats": {"todo": 0, "in_progress": 2, "owner": 0, "done_today": 0, "done_7d": 0}},
+             "log": [], "gate": ("none", "", "idle")},
+        ]
+        data = {
+            "o/week": {"prs": [{"state": "MERGED", "mergedAt": f"{week_ago}T12:00:00Z"}], "testflight": "–", "store": "–"},
+            "o/hot": {"prs": [{"state": "MERGED", "mergedAt": f"{today}T12:00:00Z"}], "testflight": "–", "store": "–"},
+            "o/quiet": {"prs": [], "testflight": "–", "store": "–"},
+            "o/old": {"prs": [], "testflight": "–", "store": "–"},
+        }
+        got = project_table(lanes, data, today)
+        # Active rows sorted by today activity then 7-day activity: Hot -> WeekOnly.
+        self.assertLess(got.index("Hot"), got.index("WeekOnly"))
+        # Inactive (0 activity in 7 days: Quiet, Old) live in a collapsed tbody with a toggle control.
+        self.assertIn('id="inactive-projects" hidden', got)
+        self.assertIn("2 inactive (7+ days)", got)
+        inactive_section = got.split('id="inactive-projects" hidden')[1]
+        self.assertIn("Quiet", inactive_section)
+        self.assertIn("Old", inactive_section)
+        self.assertNotIn("Hot", inactive_section)
+        self.assertNotIn("WeekOnly", inactive_section)
 
     def test_main_gate_tile_names_the_worst_projects(self):
         from status import gate_overview

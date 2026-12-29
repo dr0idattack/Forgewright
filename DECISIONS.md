@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-29: Projects panel sorts by activity and collapses 7-day inactive projects
+**Why:** Static config order buried active lanes below idle ones and cluttered the Projects table with projects that had zero activity in 7 days.
+**Change:** `mac/status.py` `project_table()` sorts rows by today's activity (reviews + PRs + issues done + uploads), then 7-day activity, then config order. Rows with zero 7-day activity render inside a collapsed `<tbody id="inactive-projects" hidden>` behind a toggle button whose state persists in `localStorage` across the 5-second page refresh.
+**Undo:** revert the PR.
+
 ## 2026-12-29: keep Antigravity out of default general builds, last in review ties, and stop tag edits from busting the router cache
 **Why:** Headless Antigravity builders share the owner's interactive quota pool and hung repeatedly on general builds, while tie-break reviews put Antigravity first and factory `[agent=...]` tag edits busted `st["router"]` and re-ran classification 2–3 times per card.
 **Change:** Removed `"antigravity"` from `routing.DEFAULT_POOL` and `route_github_issue`'s default order (projects/issues can still opt in via `route_pool` or `[agent=antigravity]`). Moved `"antigravity"` behind `"codex"` and `"claude"` in `review.REVIEWERS`. Updated `review.issue_label()` to hash and classify `spec_text(desc)` so factory tags, Linear bracket escapes, and dispatch rules do not invalidate the router cache.
