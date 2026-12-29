@@ -952,7 +952,7 @@ def live_sessions(log_text, now=None, lsof_text=None):
     return live
 
 
-SILENT_IDLE = 2700  # busy sessions log tool_progress every few seconds, even while a test run waits on a lock
+SILENT_IDLE = 2700  # a session whose test runs in the background logs nothing: stop_hung looks for its `lockf`
 def hung_kill_target(command):
     """Only Claude sessions log tool_progress to Cyrus while busy; OpenCode and Codex stay silent until they end."""
     return command == "claude"
@@ -1077,11 +1077,18 @@ def stop_duplicates():
 
 
 def stop_hung(st, issues, live, now):
-    """Kill a hung session's agent process so its slot frees, then wake the issue to start again."""
+    """Kill a hung session's agent process so its slot frees, then wake the issue to start again.
+    A session with a `lockf` in its worktree waits in line for a build or test, or runs it: not hung (Dec 28)."""
     by_key = {i["identifier"]: i for i in issues}
     lsof_text = sh("lsof", "-a", "-d", "cwd", "-Fpcn").stdout
     stop_idle_opencode(issues, live, now, lsof_text)
-    for key in silent_sessions(read_cyrus_log(), live & set(by_key), now):  # each lane heals only its own issues
+    busy, command = set(), ""
+    for line in lsof_text.splitlines():
+        if line.startswith("c"):
+            command = line[1:]
+        elif line.startswith("n") and command == "lockf" and (m := WORKTREE_CWD.search(line)):
+            busy.add(m.group(1))
+    for key in silent_sessions(read_cyrus_log(), (live & set(by_key)) - busy, now):  # each lane heals only its own issues
         pid, command, killed = None, "", []
         for line in lsof_text.splitlines():
             if line.startswith("p"):
