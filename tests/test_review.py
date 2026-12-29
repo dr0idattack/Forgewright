@@ -4876,6 +4876,24 @@ class CodexOutRerouteTests(unittest.TestCase):
                              epoch_of("2026-12-15T07:00:00Z"))
         self.assertEqual(killed, [])
 
+    def test_silent_session_that_waits_for_the_test_lock_is_not_hung(self):
+        # Dec 28: a session waited 45 minutes in line for the one simulator and was killed as hung. `lockf` has its own
+        # time limit, so a session with a `lockf` in its worktree is busy. A silent one without it still stops.
+        from unittest import mock
+        import review
+        log = "".join(f"2026-12-28T06:00:00.000Z [INFO ] [EdgeWorker] {{session=a, platform=linear, issue={k}}} [event:x]\n"
+                      for k in ("PLA-1", "PLA-2"))
+        lsof = ("p41\ncclaude\nn/Users/x/.cyrus/worktrees/PLA-1\np42\nclockf\nn/Users/x/.cyrus/worktrees/PLA-1\n"
+                "p51\ncclaude\nn/Users/x/.cyrus/worktrees/PLA-2\n")
+        killed, issues = [], [{"identifier": k, "id": k, "description": ""} for k in ("PLA-1", "PLA-2")]
+        with mock.patch.object(review, "read_cyrus_log", return_value=log), \
+                mock.patch.object(review, "sh", return_value=mock.Mock(stdout=lsof)), \
+                mock.patch.object(review, "stop_idle_opencode"), \
+                mock.patch.object(review, "comment"), \
+                mock.patch.object(review.os, "kill", side_effect=lambda pid, sig: killed.append(pid)):
+            review.stop_hung({}, issues, {"PLA-1", "PLA-2"}, epoch_of("2026-12-28T07:00:00Z"))
+        self.assertEqual(killed, [51])
+
     def test_older_duplicate_session_in_one_worktree_is_stopped(self):
         # Nov 22: PLA-526, 531, 532 and 515 each ran two Claude sessions in one worktree after a second @mention;
         # they fight over the same files. Keep the newest, which has the latest instructions.

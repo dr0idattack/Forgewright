@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-28: a session that waits for the test lock is not hung
+**Why:** On a busy Mac a Claude session waited 45 minutes with its test in the background. It logged nothing, so `stop_hung` killed it and its test lost its place in line.
+**Change:** `stop_hung` skips a session with a `lockf` in its worktree, as `stop_idle_opencode` does. `lockf` and `xcodebuild` have their own time limits, so a real hang still ends.
+**Undo:** remove `busy` from `stop_hung`.
+
 ## 2026-12-28: the local model tries medium code cards (`local_medium`)
 **Why:** The owner finds the local model good when the work is planned well, and it is free. Only easy cards went to it, and most code cards are medium.
 **Change:** With `FACTORY_LOCAL_MEDIUM=1` or `local_medium`, Linear `dispatch()` gives one medium code card at a time per project to the local model. Claude writes the step plan first; no plan means no local build. Urgent, tagged, title-only, art, sound and hard cards keep their builder. A card in the trial carries `[trial=local-medium]`; a failed review or a crash sends it to Claude. Off by default.
