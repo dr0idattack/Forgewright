@@ -576,39 +576,68 @@ def store_apps(text, repo, app):
 
 
 def project_table(lanes, data, today):
-    """One row per project. A value that could not be read is "?", never 0; a project with no store app has a dash."""
+    """One row per project, sorted by activity (today then 7-day). Projects with no activity in 7 days
+    collapse behind a toggle. A value that could not be read is "?", never 0; no store app has a dash."""
     e = html.escape
 
     def cell(main, sub="", tone=""):
         return f'<td><b class="{tone}">{e(str(main))}</b><div class="ms">{e(sub)}</div></td>'
 
-    def pair(good, bad):
+    def pair_counts(good, bad):
         (gt, gw, _), (bt, bw, _) = period_counts(good, today), period_counts(bad, today)
-        return (f'<td><b class="{"good" if gt else ""}">{gt}</b> / <b class="{"bad" if bt else ""}">{bt}</b>'
-                f'<div class="ms">{gw} / {bw} in 7 days</div></td>')
+        cell_html = (f'<td><b class="{"good" if gt else ""}">{gt}</b> / <b class="{"bad" if bt else ""}">{bt}</b>'
+                     f'<div class="ms">{gw} / {bw} in 7 days</div></td>')
+        return cell_html, gt + bt, gw + bw
 
-    rows = ""
-    for lane in lanes:
+    entries = []
+    for idx, lane in enumerate(lanes):
         d, ls = data.get(lane["repo"]) or {}, lane["st"].get("linear_stats") or {}
         rv = review_days(lane["log"], today.year)
+        rv_html, rv_t, rv_w = pair_counts(rv["pass"], rv["fail"])
         pr = pr_days(d["prs"]) if d.get("prs") is not None else None
+        pr_html, pr_t, pr_w = pair_counts(pr["merged"], pr["closed"]) if pr else (cell("?"), 0, 0)
+        done_t, done_w = (ls["done_today"], ls["done_7d"]) if ls else (0, 0)
         work, pace = linear_line(ls)
         if d.get("testflight") == "–":
-            tf = cell("–")
+            tf, up_t, up_w = cell("–"), 0, 0
         else:
             up = period_counts(d.get("uploads") or [], today)
+            up_t, up_w = (up[0], up[1]) if d.get("uploads") is not None else (0, 0)
             tf = cell(d.get("testflight", "?"), (f"{up[0]} today, {up[1]} in 7 days · " if d.get("uploads") is not None else "")
                       + f'next {d.get("local", "?")}')
         version, _, state = d.get("store", "?").partition(" · ")
         value, detail, tone = lane["gate"]
-        rows += (f'<tr><td><a href="https://github.com/{e(lane["repo"])}/pulls"><b>{e(lane["name"])}</b></a></td>'
-                 + pair(rv["pass"], rv["fail"]) + (pair(pr["merged"], pr["closed"]) if pr else cell("?"))
-                 + (cell(ls["done_today"], f'{ls["done_7d"]} in 7 days', "good" if ls["done_today"] else "") if ls else cell("?"))
-                 + f'<td>{e(work or "?")}<div class="ms">{e(pace)}</div></td>'
-                 + cell(value, detail if value != "none" else "", tone if value != "PASS" else "")
-                 + tf + cell(version, state) + "</tr>")
+        row_html = (f'<tr><td><a href="https://github.com/{e(lane["repo"])}/pulls"><b>{e(lane["name"])}</b></a></td>'
+                    + rv_html + pr_html
+                    + (cell(done_t, f'{done_w} in 7 days', "good" if done_t else "") if ls else cell("?"))
+                    + f'<td>{e(work or "?")}<div class="ms">{e(pace)}</div></td>'
+                    + cell(value, detail if value != "none" else "", tone if value != "PASS" else "")
+                    + tf + cell(version, state) + "</tr>")
+        today_act = rv_t + pr_t + done_t + up_t
+        week_act = rv_w + pr_w + done_w + up_w
+        entries.append((today_act, week_act, idx, row_html))
+
+    entries.sort(key=lambda x: (-x[0], -x[1], x[2]))
+    active_rows = "".join(r for _, w, _, r in entries if w > 0)
+    inactive_list = [r for _, w, _, r in entries if w == 0]
     heads = ("Project", "Reviews passed / failed", "PRs merged / closed", "Issues done", "Open issues", "Main gate", "TestFlight", "App Store")
-    return ('<div class="wide"><table class="projects"><tr>' + "".join(f"<th>{h}</th>" for h in heads) + f"</tr>{rows}</table></div>")
+    toggle_html = ""
+    if inactive_list:
+        n = len(inactive_list)
+        label = f"{n} inactive (7+ days)"
+        toggle_html = (
+            f'<tbody><tr class="inactive-toggle"><td colspan="{len(heads)}">'
+            f'<button type="button" class="toggle-btn" id="toggle-inactive" '
+            f'data-label="{e(label)}">&#9656; Show {e(label)}</button></td></tr></tbody>'
+            f'<tbody id="inactive-projects" hidden>{"".join(inactive_list)}</tbody>'
+            "<script>(function(){var b=document.getElementById('toggle-inactive'),t=document.getElementById('inactive-projects');"
+            "if(!b||!t)return;var l=b.dataset.label,k='fw_show_inactive';"
+            "function set(v){t.hidden=!v;b.textContent=(v?'\\u25be Hide ':'\\u25b8 Show ')+l;}"
+            "set(localStorage.getItem(k)==='1');"
+            "b.onclick=function(){var v=t.hidden;localStorage.setItem(k,v?'1':'0');set(v);};})();</script>"
+        )
+    return (f'<div class="wide"><table class="projects"><thead><tr>{"".join(f"<th>{h}</th>" for h in heads)}</tr></thead>'
+            f'<tbody>{active_rows}</tbody>{toggle_html}</table></div>')
 
 
 _project = {"at": 0, "data": None}
@@ -979,6 +1008,7 @@ td.n,th.n{text-align:right;width:70px;font-variant-numeric:tabular-nums}
 .runs{padding:6px 12px}.run{display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 0;white-space:nowrap}
 .run .why{color:var(--muted);overflow:hidden;text-overflow:ellipsis;flex:1}.run .m{font:12px var(--mono)}
 .wide{overflow-x:auto}.projects td,.projects th{white-space:nowrap;padding-right:18px;font-variant-numeric:tabular-nums}.projects b{font-weight:600}
+.inactive-toggle td{padding:6px 0;border-top:1px solid var(--line)}.toggle-btn{background:none;border:0;padding:2px 0;font:12px var(--sans);color:var(--muted);cursor:pointer}.toggle-btn:hover{color:var(--text)}
 .ms{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}.nums{margin-top:6px}.nl{font-weight:600;color:var(--text);min-width:52px}
 .detail{padding:20px 24px;max-width:1100px;margin:0 auto}.detail h2{margin-top:24px}
 </style>"""
