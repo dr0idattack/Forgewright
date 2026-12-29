@@ -6,7 +6,8 @@ import time
 import calendar
 
 from supervise import (find_problems, held_builders, last_events, loop_age, new_problems, newest_process_starts, no_pr_counts,
-                       queued_only, queued_sessions, review_issues, reviewed_lately, session_starts)
+                       queued_only, queued_sessions, quiet_issues, review_issues, reviewed_lately, session_activity,
+                       session_starts)
 
 NOW = 1_000_000.0
 MIN = 60
@@ -172,6 +173,21 @@ class LastEventsTests(unittest.TestCase):
                  "2026-12-07T23:11:44.038Z [WARN ] [AgentSessionManager] {session=a, platform=linear, issue=PLA-1227} Unknown message type",
                  "2026-12-07T23:12:00.000Z [INFO ] other"]
         self.assertEqual(last_events(lines), {"PLA-1227": calendar.timegm((2026, 12, 7, 23, 11, 44, 0, 0, 0))})
+
+
+class SessionActivityTests(unittest.TestCase):
+    """PLA-1786 (2026-12-29): an OpenCode builder waited 70 min for the simulator lock. It posted Linear thoughts,
+    but OpenCode logs nothing to Cyrus and the worktree did not change, so supervise woke Claude for 'may be hung'."""
+
+    def test_newest_activity_per_issue(self):
+        nodes = [{"issue": {"identifier": "PLA-1786"}, "updatedAt": "2026-12-29T06:49:12.150Z"},
+                 {"issue": {"identifier": "PLA-1786"}, "updatedAt": "2026-12-28T20:00:00.000Z"},
+                 {"issue": None, "updatedAt": "2026-12-29T06:00:00.000Z"}]
+        self.assertEqual(session_activity(nodes), {"PLA-1786": calendar.timegm((2026, 12, 29, 6, 49, 12, 0, 0, 0))})
+
+    def test_linear_activity_makes_builder_not_quiet(self):
+        quiet = quiet_issues(["PLA-999999"], [], NOW, activity={"PLA-999999": NOW - 5 * MIN})
+        self.assertEqual(quiet, {"PLA-999999": 5 * MIN})
 
 
 class ProcessStartTests(unittest.TestCase):

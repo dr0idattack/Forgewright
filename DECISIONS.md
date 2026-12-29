@@ -1220,3 +1220,8 @@ A line that names unfinished work keeps the card open. A second approval in the 
 - 2026-12-28 — `owner_held` no longer holds `"Decide ..."` cards whose description says `"Do not ask the owner"` (auto-filed PR
 follow-ups) unless they carry `owner:human`. Follow-ups titled `"Decide whether ..."` were silently skipped by `github_queue`
 and sat in `fx:plan` until the 3-hour supervisor check. **Undo:** remove the `"do not ask the owner"` check in `owner_held`.
+
+- 2026-12-29 — The Mac supervise check reads each builder's newest Linear agent session update (`linear_activity`) before
+it calls a long builder hung. OpenCode builders log nothing to Cyrus, and a builder that waits for the simulator lock changes
+no file, so a working builder woke a supervisor twice in two days. A failed Linear call returns `{}` and the check works as
+before. **Undo:** drop the `linear_activity()` argument to `quiet_issues` in `main`.
