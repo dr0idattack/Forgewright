@@ -1230,3 +1230,9 @@ and sat in `fx:plan` until the 3-hour supervisor check. **Undo:** remove the `"d
 it calls a long builder hung. OpenCode builders log nothing to Cyrus, and a builder that waits for the simulator lock changes
 no file, so a working builder woke a supervisor twice in two days. A failed Linear call returns `{}` and the check works as
 before. **Undo:** drop the `linear_activity()` argument to `quiet_issues` in `main`.
+
+- 2026-12-29 — `github_prompt` now tells adversarial reviewers that autonomous builders cannot listen to audio, playtest by
+hand, or post to the owner inbox (the factory holds audio and owner-gated PRs after a pass, matching the Linear prompt);
+and `evidence_images` falls back to `https://github.com/<repo>/raw/<sha>/<path>` when release upload fails so committed
+PNGs still render inline in PR bodies instead of failing review on missing embeds. **Undo:** remove the prompt sentences
+and restore the `failed` text in `evidence_images`.

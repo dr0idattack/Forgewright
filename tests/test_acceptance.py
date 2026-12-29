@@ -258,7 +258,16 @@ class Commands(unittest.TestCase):
         self.assertIn("![docs/review/hero_turntable.png](https://github.com/", text)
         self.assertIn("releases/download/playtest-media/dr-5-abc1234-party.png", text)
         self.assertNotIn("x.png", text)
-        self.assertIn("upload failed", none)
+        self.assertIn("![docs/review/hero_turntable.png](https://github.com/", none)
+        self.assertIn("/raw/abc1234/docs/review/hero_turntable.png)", none)
+        self.assertNotIn("upload failed", none)
+
+    def test_github_prompt_exempts_human_only_owner_steps(self):
+        """Reviewers failed audio/playtest PRs for unsent owner-inbox or hands-on playtest steps an agent cannot do."""
+        text = self.r.github_prompt("DR-5", "Playtest and gate new WAVs in Owner Inbox before merge.", 7)
+        self.assertIn("owner inbox", text.lower())
+        self.assertIn("playtest by hand", text.lower())
+        self.assertIn("holds", text.lower())
 
     def _release_sh(self, tags, full):
         """A GitHub stand-in: `tags` exist, uploads to a tag in `full` fail as GitHub does at 1000 files."""

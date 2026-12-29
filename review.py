@@ -2155,6 +2155,10 @@ breaks; changes to files or interfaces the spec did not ask for; test claims wit
 PR must not add (scratch, logs, caches, generated files outside the manifest). A test that also fails on
 origin/main is never a finding. If the PR adds images, open them (you can see images) and check them against
 AGENTS.md's art rules.
+The builder is an autonomous agent: it cannot listen to audio, playtest by hand, or post to the owner inbox.
+After a review pass, the factory holds PRs with changed audio or pre-merge owner review gates until the owner
+approves, so an unperformed owner inbox, listening, or hands-on playtest step is not a finding by itself
+(still verify the code, assets, and automated checks).
 Do not edit any file. Do not post anything.
 
 {VERDICT_RULE}
@@ -5364,9 +5368,10 @@ def evidence_images(tree, key, upload=None):
              if EVIDENCE_PNG.match(n) and os.path.isfile(os.path.join(tree, n))][:8]
     if not names:
         return ""
-    head = sh("git", "rev-parse", "--short", "HEAD", cwd=tree).stdout.strip() or "head"
+    full_head = sh("git", "rev-parse", "HEAD", cwd=tree).stdout.strip() or "head"
+    head = full_head[:7]
     upload = upload or release_upload
-    out, failed = ["## Images in this PR", ""], []
+    out = ["## Images in this PR", ""]
     for n in names:
         name = f"{key.lower()}-{head}-{os.path.basename(n)}"
         dst = os.path.join(HOME, "media", name)
@@ -5376,9 +5381,7 @@ def evidence_images(tree, key, upload=None):
         if tag:
             out.append(f"![{n}]({media_url(tag, name)})\n")
         else:
-            failed.append(n)
-    if failed:
-        out.append("The upload failed for: " + ", ".join(f"`{n}`" for n in failed) + " (open them in the diff).")
+            out.append(f"![{n}](https://github.com/{REPO}/raw/{full_head}/{n})\n")
     return "\n".join(out).strip()
 
 
