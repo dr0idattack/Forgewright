@@ -1259,3 +1259,7 @@ The PR lint accepts `No screen change: <reason>`, but the review guard only acce
 ## 2026-12-29: Reviewer prompt: existing sound files need no new audio
 
 A spec said "use the existing sound files; a review must not ask for one", and a model reviewer still failed the PR for "no audio file" because the prompt told it to. `sound_guard` already skips such specs; the prompt now says the same. **Undo:** remove the sentence after "haptics or code alone are not a new sound."
+
+## 2026-12-29: A stopped main gate also stops its child process groups
+
+A main gate stopped because main moved on kept running: GNU `timeout` puts itself in a new process group, so `killpg` on the gate's shell left `timeout` and the gate script alive in the shared gate tree, queued for the simulator lock. `stop_gate` now sends SIGTERM to each child's group, then the gate's group. **Undo:** call `os.killpg(gate["pid"], ...)` only.
