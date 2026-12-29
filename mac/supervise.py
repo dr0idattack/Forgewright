@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared scripts in the repo root
 import head  # noqa: E402
@@ -339,11 +340,36 @@ def newest_process_starts(lsof_out, ps_out, now):
     return out
 
 
-def quiet_issues(keys, lines, now, procs=None):
-    """{issue key: seconds since its last Cyrus event, worktree change or new worktree process}."""
+def quiet_issues(keys, lines, now, procs=None, activity=None):
+    """{issue key: seconds since its last Cyrus event, Linear session activity, worktree change or new worktree process}."""
     events = last_events(lines)
-    return {k: max(0, now - max(events.get(k, 0), (procs or {}).get(k, 0),
+    return {k: max(0, now - max(events.get(k, 0), (procs or {}).get(k, 0), (activity or {}).get(k, 0),
                                 worktree_newest(os.path.join(WORKTREES, k)))) for k in keys}
+
+
+def session_activity(nodes):
+    """{issue key: UTC epoch of its newest Linear agent session update}. OpenCode builders post thoughts there only."""
+    out = {}
+    for n in nodes:
+        key = (n.get("issue") or {}).get("identifier")
+        if key:
+            t = calendar.timegm(time.strptime(n["updatedAt"][:19], "%Y-%m-%dT%H:%M:%S"))
+            out[key] = max(out.get(key, 0), t)
+    return out
+
+
+def linear_activity():
+    """Newest agent session updates from Linear; {} when Linear cannot answer (the check then works as before)."""
+    try:
+        cfg = json.load(open(os.path.expanduser("~/.cyrus/config.json")))
+        token = next(iter(cfg["linearWorkspaces"].values()))["linearToken"]
+        req = urllib.request.Request(
+            "https://api.linear.app/graphql",
+            data=json.dumps({"query": "{agentSessions(first:50,orderBy:updatedAt){nodes{issue{identifier} updatedAt}}}"}).encode(),
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + token})
+        return session_activity(json.load(urllib.request.urlopen(req, timeout=30))["data"]["agentSessions"]["nodes"])
+    except Exception:
+        return {}
 
 
 def worktree_process_starts(now):
@@ -417,7 +443,7 @@ def main():
             moving.add(repo)
     cyrus = cyrus_lines()
     live = {**held_builders(states), **live_issues(now, cyrus)}
-    problems = find_problems(red, prs, live, log_age, now, no_pr_counts(lines, now), quiet_issues(live, cyrus, now, worktree_process_starts(now)),
+    problems = find_problems(red, prs, live, log_age, now, no_pr_counts(lines, now), quiet_issues(live, cyrus, now, worktree_process_starts(now), linear_activity()),
                              queued_only(cyrus, now, process_issues()),
                              review_issues(subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True,
                                                           text=True).stdout), moving)
