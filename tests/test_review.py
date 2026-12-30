@@ -1928,6 +1928,23 @@ class HealTest(unittest.TestCase):
         self.assertEqual(len(creates), 2)
         self.assertEqual(st["pr_opened"], [branch])
 
+    def test_branch_deleted_on_github_is_pruned_before_pr_open(self):
+        """2026-12-29: a closed PR's branch was deleted on GitHub, but its stale origin/ ref made heal retry
+        gh pr create every pass ("No commits between main and ...")."""
+        import review
+        calls = []
+
+        def fake(*args, **kw):
+            calls.append(args)
+            if args[:3] == ("gh", "pr", "list"):
+                return mock.Mock(stdout="[]", stderr="", returncode=0)
+            return mock.Mock(stdout="", stderr="", returncode=0)
+
+        with mock.patch.object(review, "sh", side_effect=fake), mock.patch("builtins.print"):
+            review.open_missing_prs({}, [], [], set())
+        fetch = next(c for c in calls if c[:2] == ("git", "fetch"))
+        self.assertIn("--prune", fetch)
+
     def test_a_pr_the_builder_opened_during_the_pass_is_not_opened_twice(self):
         """2026-11-29: PLA-880 opened #665 (base: the PLA-879 branch) after the pass read the PR list, so heal opened #667."""
         import review
