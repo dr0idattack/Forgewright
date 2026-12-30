@@ -3,6 +3,7 @@
 gitleaks findings block the PR (a secret in the diff). Findings from the other tools on changed lines go to the
 reviewer as notes, so it confirms them instead of searching for them. Owner OK 2026-11-28: warn-only except gitleaks.
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -205,14 +206,22 @@ def diff_guard_notes(diff):
 def scan(tree, names, diff):
     """{'block': [...], 'warn': [...]} for a PR worktree. names: changed files that still exist (no deletions)."""
     lines = changed_lines(diff)
-    gl_out = run_tool("gitleaks", [], tree)
+    tool_map = tools_for(names)
+    tasks = [("gitleaks", [])] + list(tool_map.items())
+    if len(tasks) > 1:
+        with ThreadPoolExecutor(max_workers=min(4, len(tasks))) as pool:
+            futs = [(t, pool.submit(run_tool, t, f, tree)) for t, f in tasks]
+            outputs = {t: fut.result() for t, fut in futs}
+    else:
+        outputs = {t: run_tool(t, f, tree) for t, f in tasks}
+    gl_out = outputs.get("gitleaks")
     if gl_out is None:
         block = ["gitleaks: scanner failed or timed out; secret check did not complete."]
     else:
         block = parse("gitleaks", gl_out, tree, lines)
     warn = diff_guard_notes(diff)
-    for tool, files in tools_for(names).items():
-        warn += parse(tool, run_tool(tool, files, tree), tree, lines)
+    for tool in tool_map:
+        warn += parse(tool, outputs[tool], tree, lines)
     return {"block": block, "warn": warn, "missing": missing_tools(names)}
 
 

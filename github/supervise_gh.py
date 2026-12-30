@@ -145,10 +145,10 @@ def _lane_busy(st, job, working, pass_running=False):
         return False
     if job in working:
         return True
-    active = st.get(job)
-    if not active:
+    slots = [s for s in ([st.get(job)] + list(st.get(f"{job}_extra") or ())) if isinstance(s, dict)]
+    if not slots:
         return False
-    return pass_running or not active.get("pid") or pid_alive(active["pid"])
+    return any(pass_running or not s.get("pid") or pid_alive(s["pid"]) for s in slots)
 
 
 def _job_ended(job, home=None):
@@ -322,7 +322,7 @@ def main(project):
         st = json.load(open(state_path))
     except (OSError, ValueError):
         st = {}
-    r = subprocess.run(["gh", "issue", "list", "--repo", repo, "--state", "open", "--limit", "200",
+    r = subprocess.run(["gh", "issue", "list", "--repo", repo, "--state", "open", "--limit", "1000",
                         "--json", "number,title,labels,updatedAt,body"], capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         return 0  # GitHub down: the next tick tries again
@@ -345,7 +345,10 @@ def main(project):
     fresh = new_problems(problems, seen, now)
     lessons = cfg.get("lessons_file")
     retro = bool(lessons) and not fresh and retro_due(seen, now)
-    json.dump(seen, open(seen_path, "w"))
+    tmp_seen = seen_path + ".tmp"
+    with open(tmp_seen, "w") as fh:
+        json.dump(seen, fh)
+    os.replace(tmp_seen, seen_path)
     log = open(os.path.join(home, "supervise.log"), "a")
     stamp = time.strftime("%m-%d %H:%M")
     if pushed:

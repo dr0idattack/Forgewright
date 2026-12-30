@@ -253,6 +253,17 @@ def last_factory_note(comments):
     return ""
 
 
+def branch_issue_number(branch, prefix="DR"):
+    """Extract the issue number from a PR branch name, preferring the project's key prefix."""
+    b = branch or ""
+    if prefix:
+        m = re.search(rf"(?<![a-z0-9]){re.escape(prefix)}-(\d+)(?!\d)", b, re.I)
+        if m:
+            return int(m.group(1))
+    matches = re.findall(r"(?:^|[/-])(?:[a-z]+-)?(\d+)(?!\d)", b, re.I)
+    return int(matches[-1]) if matches else None
+
+
 def inbox(repo):
     """Everything that waits for the owner, with what the factory said and the play command for sound PRs."""
     items = []
@@ -262,8 +273,8 @@ def inbox(repo):
         play = next((re.search(r"```bash\n(.*?)\n```", n, re.S).group(1) for n in reversed(notes)
                      if "waits for the owner to listen" in n and "```bash" in n), "")
         sounds = re.findall(r"origin/\S+?:(assets/\S+\.(?:wav|ogg|mp3))", play)
-        m = re.search(r"(?:dr|[a-z]+)-(\d+)", p["headRefName"], re.I)
-        items.append({"kind": "pr", "number": p["number"], "issue": int(m.group(1)) if m else None, "title": p["title"],
+        num = branch_issue_number(p["headRefName"])
+        items.append({"kind": "pr", "number": p["number"], "issue": num, "title": p["title"],
                       "url": p["url"], "why": "Waits for your approval" + (" (it adds sound: listen first)" if play else "."),
                       "play": play, "branch": p["headRefName"], "sounds": sounds})
     pr_issues = {it["issue"] for it in items if it.get("issue") is not None}
@@ -371,12 +382,12 @@ def act(project, action, number, text=""):
             msg = f"Approved #{n}; the factory merges its PR on the next pass (within about 2 min)."
         elif action == "reject":
             pr = json.loads(gh("pr", "view", n, "--repo", repo, "--json", "headRefName"))
-            m = re.search(r"-(\d+)$", pr["headRefName"])
+            num = branch_issue_number(pr["headRefName"], cfg.get("key_prefix") or "DR")
             gh("pr", "close", n, "--repo", repo, "--comment", "Rejected by the owner" + (f": {text}" if text else "."))
-            if m:
-                to_plan(m.group(1), f"## Owner rejected PR #{n} ({stamp})\n\n{text or 'No reason given.'}\n\n"
+            if num is not None:
+                to_plan(str(num), f"## Owner rejected PR #{n} ({stamp})\n\n{text or 'No reason given.'}\n\n"
                                     "Planner: plan again and address this.", note=text)
-            msg = f"Closed PR #{n}" + (f"; issue #{m.group(1)} goes back to planning with your reason." if m else ".")
+            msg = f"Closed PR #{n}" + (f"; issue #{num} goes back to planning with your reason." if num is not None else ".")
         elif action == "answer":
             if not text:
                 return {"ok": False, "message": "Write an answer first."}
