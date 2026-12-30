@@ -137,3 +137,49 @@ def test_local_fix_text_passes_pr_branch_to_local_plan(monkeypatch):
     monkeypatch.setattr(review, "local_plan", fake_local_plan)
     review.local_fix_text("Title", "Fix", "model", key="DR-1", branch="opencode/dr-1")
     assert seen["ref"] == "origin/opencode/dr-1"
+
+
+def test_release_upload_caches_release_list(monkeypatch, tmp_path):
+    calls = []
+
+    class Proc:
+        def __init__(self, stdout="", returncode=0, stderr=""):
+            self.stdout = stdout
+            self.stderr = stderr
+            self.returncode = returncode
+
+    def fake_sh(*cmd, **kw):
+        calls.append(cmd[:3])
+        if cmd[:3] == ("gh", "release", "list"):
+            return Proc(stdout="playtest-media-2\n")
+        return Proc(returncode=0)
+
+    monkeypatch.setattr(review, "sh", fake_sh)
+    tag_cache = {}
+    p1 = tmp_path / "a.png"
+    p2 = tmp_path / "b.png"
+    p1.write_bytes(b"x")
+    p2.write_bytes(b"y")
+    assert review.release_upload(str(p1), tag_cache=tag_cache) == "playtest-media-2"
+    assert review.release_upload(str(p2), tag_cache=tag_cache) == "playtest-media-2"
+    list_calls = [c for c in calls if c == ("gh", "release", "list")]
+    assert len(list_calls) == 1
+
+
+def test_run_arbiter_avoids_same_vendor_as_builder(monkeypatch, tmp_path):
+    seen = {}
+
+    class Proc:
+        stdout = "verdict"
+        stderr = ""
+        returncode = 0
+
+    def fake_sh(*cmd, **kw):
+        seen["cmd"] = cmd
+        return Proc()
+
+    monkeypatch.setattr(review, "sh", fake_sh)
+    monkeypatch.setattr(review, "HEAD", "antigravity")
+    review.run_arbiter(str(tmp_path), "arbitrate this", builder="antigravity")
+    # Must NOT invoke antigravity when builder is antigravity
+    assert "claude" in os.path.basename(seen["cmd"][0]).lower()

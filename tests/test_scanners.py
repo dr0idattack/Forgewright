@@ -200,3 +200,37 @@ def test_gitleaks_fails_closed_on_timeout_or_error(monkeypatch):
     monkeypatch.setattr(scanners.subprocess, "run", lambda *a, **kw: BadProc())
     got2 = scanners.scan("/t", ["a.py"], "")
     assert got2["block"] and any("gitleaks" in b.lower() for b in got2["block"])
+
+
+def test_gitleaks_history_only_hit_warns_instead_of_blocking_head(monkeypatch, tmp_path):
+    f = tmp_path / "tools" / "script.py"
+    f.parent.mkdir(parents=True)
+    f.write_text('EXTRAS_TAG = "dr1425_gauntlet_axe"\n')  # MARKER_KEY already renamed at HEAD
+    # Still blocks when secret IS present at HEAD
+    g_head = tmp_path / "keys.py"
+    g_head.write_text('API_KEY = "real-secret-value"\n')
+
+    payload = json.dumps([
+        {"File": "tools/script.py", "StartLine": 1, "RuleID": "generic-api-key",
+         "Secret": "MARKER_KEY_OLD", "Commit": "6e23cebf0000"},
+    ])
+    monkeypatch.setattr(scanners, "find_tool", lambda t: "/usr/bin/gitleaks" if t == "gitleaks" else None)
+
+    class OkProc:
+        returncode = 0
+        stdout = payload
+        stderr = ""
+
+    monkeypatch.setattr(scanners.subprocess, "run", lambda *a, **kw: OkProc())
+    got = scanners.scan(str(tmp_path), ["tools/script.py"], "")
+    assert got["block"] == []
+    assert any("history-only" in w.lower() and "tools/script.py" in w for w in got["warn"])
+
+    # When secret IS still present in HEAD file, it MUST still block
+    payload2 = json.dumps([
+        {"File": "keys.py", "StartLine": 1, "RuleID": "generic-api-key",
+         "Secret": "real-secret-value", "Commit": "abcdef000000"},
+    ])
+    OkProc.stdout = payload2
+    got2 = scanners.scan(str(tmp_path), ["keys.py"], "")
+    assert got2["block"] and "keys.py:1 gitleaks generic-api-key" in got2["block"][0]

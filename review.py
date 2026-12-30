@@ -2704,9 +2704,16 @@ def head_command(prompt, claude_model, claude_flags, claude=None):
     return headmod.command(spec, prompt, claude_model, claude_flags, claude=claude or CLAUDE, opencode=OPENCODE)
 
 
-def run_arbiter(cwd, text):
-    args, stdin = head_command(text, TIERS["claude"]["plan"], ["--output-format", "text", "--allowedTools", CLAUDE_READ_ONLY],
-                               claude="claude" if shutil.which("claude") else CLAUDE)
+def run_arbiter(cwd, text, builder=""):
+    claude_exe = "claude" if shutil.which("claude") else CLAUDE
+    head_vendor = str(HEAD).split(":")[0].lower()
+    if builder and head_vendor == builder.lower():
+        fallback = "claude" if builder.lower() != "claude" else "antigravity"
+        args, stdin = headmod.command(fallback, text, TIERS["claude"]["plan"], ["--output-format", "text", "--allowedTools", CLAUDE_READ_ONLY],
+                                      claude=claude_exe, opencode=OPENCODE)
+    else:
+        args, stdin = head_command(text, TIERS["claude"]["plan"], ["--output-format", "text", "--allowedTools", CLAUDE_READ_ONLY],
+                                   claude=claude_exe)
     r = sh(*args, cwd=cwd, input=stdin)
     return r.stdout + "\n" + r.stderr[-2000:]
 
@@ -3114,7 +3121,8 @@ def escalate(pr, iss, st, body, failures, blocked=""):
         bodies = json.loads(sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "comments", "--jq",
                                '[.comments[].body | select(startswith("**Adversarial review"))] | .[-2:]').stdout or "[]")
         with pr_tree(key, sha) as tree:
-            out = run_arbiter(tree, arbiter_prompt(key, iss["description"], number, bodies, blocked=blocked))
+            out = run_arbiter(tree, arbiter_prompt(key, iss["description"], number, bodies, blocked=blocked),
+                              builder=builder_for(iss["description"]))
         files = json.loads(sh("gh", "pr", "view", str(number), "--repo", REPO, "--json", "files").stdout or "{}").get("files") or []
         v = final_decision(parse_arbiter(out), st.get("arbiter_fixed", []).count(number), touches_rules(files))
         if v["decision"] == "merge":
@@ -5347,7 +5355,8 @@ def playtest_video(tree, key, runner=None, upload=None):
     if code != 0 or not os.path.exists(out):
         tail = "\n".join([ln for ln in clean_output(log, tree).splitlines() if ln.strip()][-8:])
         return f"## Playtest video\n\n**FAIL** `{cmd}` (exit {code})\n\n```\n{tail or '(no output)'}\n```"
-    upload = upload or release_upload
+    tag_cache = {}
+    upload = upload or (lambda p: release_upload(p, tag_cache=tag_cache))
     tag = upload(out)
     if not tag:
         return f"## Playtest video\n\nRecorded at {head} but the upload failed; the GIF is on the factory host."
@@ -5358,9 +5367,18 @@ def playtest_video(tree, key, runner=None, upload=None):
 EVIDENCE_PNG = re.compile(r"^docs/(review|screenshots)/[^ ]+\.png$", re.I)
 
 
-def release_upload(path):
+def release_upload(path, tag_cache=None):
     """Upload a file to the newest playtest-media release (created on first use). Returns its tag, "" on failure.
     GitHub takes 1000 files per release; a full one rolls over to playtest-media-2, -3, ..."""
+    cached = tag_cache.get(REPO) if tag_cache is not None else None
+    if cached:
+        r = sh("gh", "release", "upload", cached, path, "--repo", REPO, "--clobber")
+        if r.returncode == 0:
+            return cached
+        tag_cache.pop(REPO, None)
+        if "assets per release" not in r.stderr:
+            print(f"upload of {os.path.basename(path)} failed: {(r.stderr or '').strip()[-200:]}")
+            return ""
     r = sh("gh", "release", "list", "--repo", REPO, "--limit", "1000", "--json", "tagName", "--jq", ".[].tagName")
     if r.returncode != 0:
         return ""
@@ -5375,6 +5393,8 @@ def release_upload(path):
         if n > 0:
             r = sh("gh", "release", "upload", tag, path, "--repo", REPO, "--clobber")
             if r.returncode == 0:
+                if tag_cache is not None:
+                    tag_cache[REPO] = tag
                 return tag
             if "assets per release" not in r.stderr:
                 print(f"upload of {os.path.basename(path)} failed: {(r.stderr or '').strip()[-200:]}")
@@ -5397,7 +5417,8 @@ def evidence_images(tree, key, upload=None):
         return ""
     full_head = sh("git", "rev-parse", "HEAD", cwd=tree).stdout.strip() or "head"
     head = full_head[:7]
-    upload = upload or release_upload
+    tag_cache = {}
+    upload = upload or (lambda p: release_upload(p, tag_cache=tag_cache))
     out = ["## Images in this PR", ""]
     for n in names:
         name = f"{key.lower()}-{head}-{os.path.basename(n)}"
@@ -5963,6 +5984,10 @@ def run_pass(st):
     if pr_list_res.returncode != 0:
         raise RuntimeError(f"gh pr list failed: {pr_list_res.stderr.strip()[:200]}")
     prs = json.loads(pr_list_res.stdout or "[]")
+    try:
+        review_job_step(st)
+    except Exception as e:  # collect finished reviews before builders run so FAILs fix on the same pass
+        print(f"review job: {e}", file=sys.stderr)
     try:
         retarget_merged_bases(prs)
     except Exception as e:  # tried again on the next pass
@@ -6789,6 +6814,10 @@ def heal_prs(st, prs, issues, live, now):
                        art=is_art_issue(iss), crashed=key in crashed_keys):
             st["rerouted"].append(pr["headRefOid"])
             set_description(iss["id"], to_claude(iss["description"]))
+            if BACKEND == "github":
+                for lb in list(iss.get("labels") or ()):
+                    if lb.startswith("owner:") and lb != "owner:claude":
+                        swap_owner(iss["id"], lb, "owner:claude")
             comment(iss["id"], with_spec(f"{AT} [agent=claude] The fix round on PR #{pr['number']} ended "
                                          "with no new commit, so Claude takes over. Merge origin/main, fix every blocker and major "
                                          f"finding from the last review {on_branch(pr['headRefName'])}, run the targeted tests, then mark "
