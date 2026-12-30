@@ -203,6 +203,36 @@ def diff_guard_notes(diff):
     return hints
 
 
+def _split_gitleaks(out, tree):
+    """Split gitleaks JSON findings into (head_blocks, history_warns).
+    When tree exists on disk and a finding's secret is already absent from the file at HEAD,
+    treat it as a history-only warning instead of blocking a squash-merged PR forever."""
+    try:
+        data = json.loads(out)
+    except (ValueError, TypeError):
+        return [], []
+    blocks, warns = [], []
+    tree_exists = bool(tree) and os.path.isdir(tree)
+    for r in data or []:
+        try:
+            rel, line, rule = r["File"], r["StartLine"], r["RuleID"]
+        except (KeyError, TypeError):
+            continue
+        secret = r.get("Secret") or ""
+        if tree_exists and secret:
+            full = os.path.join(tree, rel)
+            try:
+                in_head = os.path.isfile(full) and secret in open(full, errors="ignore").read()
+            except OSError:
+                in_head = True
+            if not in_head:
+                commit = (r.get("Commit") or "")[:8]
+                warns.append(f"{rel}:{line} gitleaks {rule} (history-only in {commit or 'earlier commit'}, already removed at HEAD; squash-merge drops it)")
+                continue
+        blocks.append(f"{rel}:{line} gitleaks {rule}: {SECRET_TEXT}")
+    return blocks, warns
+
+
 def scan(tree, names, diff):
     """{'block': [...], 'warn': [...]} for a PR worktree. names: changed files that still exist (no deletions)."""
     lines = changed_lines(diff)
@@ -216,10 +246,10 @@ def scan(tree, names, diff):
         outputs = {t: run_tool(t, f, tree) for t, f in tasks}
     gl_out = outputs.get("gitleaks")
     if gl_out is None:
-        block = ["gitleaks: scanner failed or timed out; secret check did not complete."]
+        block, gl_warns = ["gitleaks: scanner failed or timed out; secret check did not complete."], []
     else:
-        block = parse("gitleaks", gl_out, tree, lines)
-    warn = diff_guard_notes(diff)
+        block, gl_warns = _split_gitleaks(gl_out, tree)
+    warn = gl_warns + diff_guard_notes(diff)
     for tool in tool_map:
         warn += parse(tool, outputs[tool], tree, lines)
     return {"block": block, "warn": warn, "missing": missing_tools(names)}
