@@ -17,8 +17,11 @@ class GhError(RuntimeError):
     pass
 
 
-def run(*args: str, input: str | None = None) -> str:
-    r = subprocess.run([GH, *args], capture_output=True, text=True, input=input)
+def run(*args: str, input: str | None = None, timeout: int = 120) -> str:
+    try:
+        r = subprocess.run([GH, *args], capture_output=True, text=True, input=input, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise GhError(f"gh {' '.join(args[:4])}: timed out after {timeout}s") from exc
     if r.returncode != 0:
         raise GhError(f"gh {' '.join(args[:4])}: {r.stderr.strip()}")
     return r.stdout
