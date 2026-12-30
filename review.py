@@ -2156,8 +2156,10 @@ observed at the head it names: use it as evidence, and run commands yourself onl
 breaks; changes to files or interfaces the spec did not ask for; test claims with no run behind them; files the
 PR must not add (scratch, logs, caches, generated files outside the manifest). A test that also fails on
 origin/main is never a finding. If the PR adds or changes images, renders, or screenshots, open them (you can see images) and verify against
-AGENTS.md's art rules: clean silhouette and proportions, zero melted/detached/floating parts, weathered PBR
-material contrast (never flat untextured primitive boxes or blobs), and sensible in-game scale.
+AGENTS.md's art rules: clean silhouette and proportions, exact anatomy (count limbs/legs/arms/wings—e.g. beetles have
+6 legs, bipeds 2 arms and 2 legs—and verify a distinct, readable face/eyes rather than a melted stump), zero
+melted/detached/floating parts, weathered PBR material contrast (never flat untextured primitive boxes or blobs),
+fidelity to reference concept art when present, and sensible in-game scale.
 The builder is an autonomous agent: it cannot listen to audio, playtest by hand, or post to the owner inbox.
 After a review pass, the factory holds PRs with changed audio or pre-merge owner review gates until the owner
 approves, so an unperformed owner inbox, listening, or hands-on playtest step is not a finding by itself
