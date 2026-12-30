@@ -635,6 +635,7 @@ def codex_ok(st):
 CYRUS_LOG = os.path.expanduser("~/.cyrus/cyrus.log")
 DOWN_SECS = 600  # a model that failed for a reason other than quota is tried again after 10 minutes
 PROBE_EVERY = 600
+SCHEMA_CRASH = "Recursive JSON schemas are not currently supported"
 RETRY_EVERY = 3600
 RETRY_WINDOW = 6 * 3600
 
@@ -896,12 +897,15 @@ def restart_kills(log_text, now, window=6 * 3600):
     return out
 
 
-def opencode_crashes(log_text, now, window=3600):
+def opencode_crashes(log_text, now, window=3600, cause=None):
     """[(epoch, issue key or None)] for each `OpenCode exited` error Cyrus logged in the window. Cyrus logs the
-    issue on the `error_during_execution` line that follows within a second."""
-    out, pending = [], None
+    issue on the `error_during_execution` line that follows within a second. With cause, only crashes whose
+    OpenCode output holds that text."""
+    out, pending, causes = [], None, set()
     for line in (log_text or "").splitlines():
         m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S* (.*)", line)
+        if cause and pending is not None and cause in line:
+            causes.add(pending)
         if not m:
             continue
         ts, rest = log_epoch(m.group(1)), m.group(2)
@@ -919,7 +923,7 @@ def opencode_crashes(log_text, now, window=3600):
                 pending = None
     if pending is not None:
         out.append((pending, None))
-    return [(t, k) for t, k in out if 0 <= now - t < window]
+    return [(t, k) for t, k in out if 0 <= now - t < window and (not cause or t in causes)]
 
 
 WORKTREE_CWD = re.compile(r"/\.cyrus/(?:agy-)?worktrees/(PLA-\d+)(?:[-/]|$)")
@@ -1191,7 +1195,7 @@ def desc_model(desc):
     return m.group(1) if m else None
 
 
-def mark_crashed(st, crashes, descs):
+def mark_crashed(st, crashes, descs, hold=None):
     """A crash takes the model of its issue (else the cloud exec model) down for 10 minutes from the crash.
     A second crash within 12 hours holds it 6 hours: a tool-schema crash passes the plain probe (Dec 24).
     A third crash within 24 hours holds it 24 hours: the crash came back after each 6-hour hold (Dec 26)."""
@@ -1203,8 +1207,8 @@ def mark_crashed(st, crashes, descs):
         times = sorted({t for t in seen.get(model, []) if ts - t < 24 * 3600} | {ts})
         seen[model] = times
         recent = sum(ts - t < 12 * 3600 for t in times)
-        hold = 24 * 3600 if len(times) > 2 else 6 * 3600 if recent > 1 else DOWN_SECS
-        down[model] = max(down.get(model, 0), ts + hold)
+        secs = hold or (24 * 3600 if len(times) > 2 else 6 * 3600 if recent > 1 else DOWN_SECS)
+        down[model] = max(down.get(model, 0), ts + secs)
 
 
 def errored_sessions(log_text, now, window=6 * 3600):
@@ -1225,8 +1229,10 @@ def read_cyrus_log(size=1_000_000):
 def refresh_crashes(st, issues, now=None):
     now = now or time.time()
     # 24 h, the span mark_crashed counts: a new lane (empty state) must see crashes that hold the model elsewhere
-    mark_crashed(st, opencode_crashes(read_cyrus_log(), now, window=24 * 3600),
-                 {i["identifier"]: i["description"] for i in issues})
+    log, descs = read_cyrus_log(), {i["identifier"]: i["description"] for i in issues}
+    mark_crashed(st, opencode_crashes(log, now, window=24 * 3600), descs)
+    # the model cannot take the tool schemas: waiting a day does not fix it (Dec 24-30, every start crashed)
+    mark_crashed(st, opencode_crashes(log, now, window=24 * 3600, cause=SCHEMA_CRASH), descs, hold=7 * 24 * 3600)
 
 
 def retag_model(desc, model):
@@ -2261,7 +2267,7 @@ SOUND_WORDS = re.compile(r"\b(sound|sounds|audio|music|sfx)\b", re.I)  # not AGY
 # A make-a-sound phrase: "new sound", "need bell signature sound", "add sfx" (up to 3 words between).
 # Separate "music" and "new" words in one issue are not a request (PR #441).
 # The sound word must be a word, not a path segment: "add scripts/core/audio.gd" asks for code (DR #220, #222).
-ASKS_FOR_SOUND = re.compile(r"\b(?:new|add|adds|need|needs|signature|replace|make)\b(?:\W+\w+){0,3}?\W+(?<![/_])(?<!--)(?:sound|sounds|audio|music|sfx)\b(?![/_]|\.\w)(?!\s+(?:tests?|coverage)\b)", re.I)  # "new music tests" (2026-12-23)
+ASKS_FOR_SOUND = re.compile(r"\b(?:new|add|adds|need|needs|signature|replace|make)\b(?:\W+\w+){0,3}?\W+(?<![/_])(?<!--)(?:sound|sounds|audio|music|sfx)\b(?![/_]|\.\w)(?!\s+(?:tests?|coverage|trivia|facts?|history)\b)", re.I)  # "new music tests" (2026-12-23), "music trivia facts" (12-30)
 # "add `--sfx` to the check list" names a command flag, not a sound (DR #259).
 # Cards that play or wire sounds that are already in the repo ask for no new file (DR #223, "existing bundled audio").
 WIRES_EXISTING_SOUND = re.compile(r"\b(?:already imported|imported (?:sfx|sounds?|audio)|existing (?:\w+ )?(?:sfx|sounds?|audio files?))\b", re.I)

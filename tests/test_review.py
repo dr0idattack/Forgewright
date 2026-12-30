@@ -2611,6 +2611,25 @@ class CrashTest(unittest.TestCase):
         mark_crashed(st2, [(1000 + 13 * 3600, "PLA-2")], d)  # older than 12 h: a single crash again
         self.assertEqual(st2["model_down"][LOCAL], 1000 + 13 * 3600 + 600)
 
+    def test_unsupported_schema_crash_holds_the_model_a_week(self):
+        # Dec 24-30: the free cloud model crashed on every start ("Recursive JSON schemas are not currently
+        # supported"); each hold ran out and the next card crashed again (10 crashes in 6 days)
+        import review
+        t = 1794492600
+        log = ("2026-11-12T14:10:00.875Z [ERROR] [EdgeWorker] Unhandled claude error: Error: OpenCode exited with code 1: x\n"
+               'timestamp=2026-11-12T14:10:00.700Z level=ERROR run=1 message="Failed to drain Session" '
+               'cause="AI.Error: Recursive JSON schemas are not currently supported\n'
+               "2026-11-12T14:10:01.701Z [INFO ] [AgentSessionManager] {session=9f, platform=linear, issue=PLA-74} "
+               "Session completed (subtype: error_during_execution)\n")
+        st, d = {}, [{"identifier": "PLA-74", "description": f"[agent=opencode] [model={FLINT}] x"}]
+        with mock.patch.object(review, "read_cyrus_log", return_value=log):
+            review.refresh_crashes(st, d, now=t + 60)
+        self.assertEqual(st["model_down"][FLINT], t + 7 * 24 * 3600)
+        st2 = {}
+        with mock.patch.object(review, "read_cyrus_log", return_value=LOG):  # a plain crash: 10 minutes
+            review.refresh_crashes(st2, d, now=t + 60)
+        self.assertEqual(st2["model_down"][FLINT], t + 600)
+
     def test_third_crash_in_24_hours_keeps_the_model_down_24_hours(self):
         # Dec 25-26: the tool-schema crash came back after each 6 h hold (crashes at 22:35, 07:36, 11:25)
         from review import mark_crashed
@@ -4110,6 +4129,13 @@ class SoundGuardTests(unittest.TestCase):
                "description": "Add music rules so the new maps play the right zone music."}
         self.assertEqual(sound_guard(iss, ["Appone/Resources/music.json", "ApponeTests/MusicTests.swift"], v)["verdict"], "pass")
         self.assertEqual(sound_guard(iss, ["ApponeTests/MusicTests.swift"], v)["verdict"], "fail")
+
+    def test_music_trivia_facts_need_no_audio(self):
+        # 2026-12-30: a card to "Replace 23 music trivia facts" (JSON text only) got "the spec asks for a sound"
+        from review import sound_guard
+        v = {"verdict": "pass", "findings": []}
+        iss = {"title": "Replace 23 non-4+ music trivia facts across 1960s-2010s", "description": "Keep 40 facts per era."}
+        self.assertEqual(sound_guard(iss, ["Core/Resources/facts-sixties.json"], v)["verdict"], "pass")
 
     def test_sound_issue_with_no_audio_in_diff_fails(self):
         from review import sound_guard
