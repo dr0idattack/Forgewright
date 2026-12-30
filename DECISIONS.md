@@ -1281,3 +1281,7 @@ A follow-up titled "Owner: check ... in play" (play on a device, judge feel) bec
 ## 2026-12-29: The waiting mark does not stop heal from readying a draft
 
 A builder opened its PR ready, the factory put the "review pending" waiting mark on the head, then the PR went back to draft. Heal read the mark as a review status and left the finished draft untouched for 37 minutes. `heal_prs` now counts the head as reviewed only when its newest status is not the waiting mark. **Undo:** pass `bool(ps)` to `forgotten_draft` again.
+
+## 2026-12-30: A tool-schema crash holds the model a week
+
+The free cloud model crashed on every start for six days ("Recursive JSON schemas are not currently supported"). The 10-minute to 24-hour crash holds ran out and each next card crashed again. `refresh_crashes` now holds a model seven days after such a crash. **Undo:** remove the `SCHEMA_CRASH` call in `refresh_crashes`.
