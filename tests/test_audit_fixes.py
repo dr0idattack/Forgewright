@@ -124,7 +124,9 @@ def test_ghstatus_branch_issue_number_prefers_project_prefix():
 
 def test_github_prompt_includes_3d_visual_rubric():
     p = review.github_prompt("DR-1", "spec", 10, "body")
-    assert "silhouette" in p.lower() and "primitive" in p.lower()
+    low = p.lower()
+    assert "silhouette" in low and "primitive" in low
+    assert "limb" in low and "face" in low and "concept art" in low
 
 
 def test_local_fix_text_passes_pr_branch_to_local_plan(monkeypatch):
