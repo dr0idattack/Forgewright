@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-29: a review's targeted tests go first for the simulator lock
+**Why:** Five builders in one lane kept taking the simulator lock. A review waited 40 minutes for it three times, gave up each time, and its PR sat ready but unreviewed for over two hours.
+**Change:** `targeted_runner` sets `SIM_LOCK_PRIORITY=1`, as the main gate does, so new builder runs hold back while a review waits.
+**Undo:** remove `SIM_LOCK_PRIORITY` from `targeted_runner`.
+
 ## 2026-12-29: Projects panel sorts by activity and collapses 7-day inactive projects
 **Why:** Static config order buried active lanes below idle ones and cluttered the Projects table with projects that had zero activity in 7 days.
 **Change:** `mac/status.py` `project_table()` sorts rows by today's activity (reviews + PRs + issues done + uploads), then 7-day activity, then config order. Rows with zero 7-day activity render inside a collapsed `<tbody id="inactive-projects" hidden>` behind a toggle button whose state persists in `localStorage` across the 5-second page refresh.
