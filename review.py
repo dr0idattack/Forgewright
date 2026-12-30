@@ -2466,7 +2466,8 @@ def targeted_commands(tree):
 def targeted_runner(tree):
     return lambda c: subprocess.run(["timeout", str(SELF_CHECK_TIMEOUT), "bash", "-lc", c], cwd=tree, capture_output=True,
                                     text=True, timeout=SELF_CHECK_TIMEOUT + 60,
-                                    env={**os.environ, "PWD": tree, "SWIFT_LOCK_HELD": "1"})  # no wait: see mac/swift
+                                    env={**os.environ, "PWD": tree, "SWIFT_LOCK_HELD": "1",  # no wait: see mac/swift
+                                         "SIM_LOCK_PRIORITY": "1"})  # builders cannot starve a review
 
 
 def self_check(pr, tree, body, findings, spec=""):

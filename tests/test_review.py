@@ -3086,6 +3086,10 @@ class TargetedRunnerTests(unittest.TestCase):
         """The run has a time limit: a wait behind a builder's solver run would be reported as a failed test."""
         self.assertEqual(_review.targeted_runner("/tmp")('printf %s "$SWIFT_LOCK_HELD"').stdout, "1")
 
+    def test_the_factorys_own_test_run_goes_first_for_the_simulator_lock(self):
+        """Five builders kept taking the simulator lock; a review waited 40 min three times and never ran its tests."""
+        self.assertEqual(_review.targeted_runner("/tmp")('printf %s "$SIM_LOCK_PRIORITY"').stdout, "1")
+
 
 if __name__ == "__main__":
     unittest.main()
