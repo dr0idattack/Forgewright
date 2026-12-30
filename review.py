@@ -6579,7 +6579,7 @@ def missing_prs(issues, prs, branches, live, merged=()):
 
 
 def open_missing_prs(st, prs, issues, live):
-    sh("git", "fetch", "-q", "origin", cwd=SOURCE)
+    sh("git", "fetch", "-q", "--prune", "origin", cwd=SOURCE)  # a deleted branch's stale ref loops gh pr create
     heads = sh("git", "for-each-ref", "--format=%(refname:lstrip=3)", f"refs/remotes/origin/{localcfg.BOT}/", cwd=SOURCE).stdout
     branches = [b for b in heads.split()
                 if sh("git", "rev-list", "--count", f"origin/main..origin/{b}", cwd=SOURCE).stdout.strip() not in ("", "0")]
