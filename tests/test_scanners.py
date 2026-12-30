@@ -165,3 +165,38 @@ def test_diff_guard_notes_ignores_added_assertions_and_non_test_files():
         "+    assert y == 2\n"
     )
     assert scanners.diff_guard_notes(diff) == []
+
+
+def test_diff_guard_notes_flags_deleted_test_file():
+    diff = (
+        "diff --git a/tests/test_deleted.py b/tests/test_deleted.py\n"
+        "deleted file mode 100644\n"
+        "--- a/tests/test_deleted.py\n"
+        "+++ /dev/null\n"
+        "@@ -1,3 +0,0 @@\n"
+        "-def test_important():\n"
+        "-    assert 1 == 1\n"
+        "-    assert 2 == 2\n"
+    )
+    hints = scanners.diff_guard_notes(diff)
+    assert any("test_deleted.py" in h and "assertion" in h.lower() for h in hints)
+
+
+def test_gitleaks_fails_closed_on_timeout_or_error(monkeypatch):
+    monkeypatch.setattr(scanners, "find_tool", lambda t: "/usr/bin/gitleaks" if t == "gitleaks" else None)
+
+    def raise_timeout(*a, **kw):
+        raise scanners.subprocess.TimeoutExpired(cmd="gitleaks", timeout=1)
+
+    monkeypatch.setattr(scanners.subprocess, "run", raise_timeout)
+    got = scanners.scan("/t", ["a.py"], "")
+    assert got["block"] and any("gitleaks" in b.lower() for b in got["block"])
+
+    class BadProc:
+        returncode = 2
+        stdout = ""
+        stderr = "boom"
+
+    monkeypatch.setattr(scanners.subprocess, "run", lambda *a, **kw: BadProc())
+    got2 = scanners.scan("/t", ["a.py"], "")
+    assert got2["block"] and any("gitleaks" in b.lower() for b in got2["block"])

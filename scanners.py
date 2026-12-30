@@ -147,7 +147,9 @@ def run_tool(tool, files, tree):
     try:
         r = subprocess.run(cmd, cwd=tree, capture_output=True, text=True, timeout=TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
-        return ""
+        return None if tool == "gitleaks" else ""
+    if tool == "gitleaks" and r.returncode != 0:
+        return None
     if report:
         try:
             with open(report) as fh:
@@ -167,11 +169,13 @@ CONST_NUM_RE = re.compile(r"^\s*(?:const\s+|var\s+|let\s+|val\s+)?([A-Z][A-Z0-9_
 
 def diff_guard_notes(diff):
     """Deterministic reviewer hints when a diff loosens numeric constants or removes assertions in test files."""
-    path, removed_assert, added_assert = "", {}, {}
+    path, old_path, removed_assert, added_assert = "", "", {}, {}
     removed_const, added_const = {}, {}
     for line in (diff or "").splitlines():
-        if line.startswith("+++ "):
-            path = "" if line[4:] == "/dev/null" else line[4:].removeprefix("b/")
+        if line.startswith("--- "):
+            old_path = "" if line[4:] == "/dev/null" else line[4:].removeprefix("a/")
+        elif line.startswith("+++ "):
+            path = old_path if line[4:] == "/dev/null" else line[4:].removeprefix("b/")
         elif not TEST_PATH.search(path):
             continue
         elif line.startswith("-") and not line.startswith("---"):
@@ -201,7 +205,11 @@ def diff_guard_notes(diff):
 def scan(tree, names, diff):
     """{'block': [...], 'warn': [...]} for a PR worktree. names: changed files that still exist (no deletions)."""
     lines = changed_lines(diff)
-    block = parse("gitleaks", run_tool("gitleaks", [], tree), tree, lines)
+    gl_out = run_tool("gitleaks", [], tree)
+    if gl_out is None:
+        block = ["gitleaks: scanner failed or timed out; secret check did not complete."]
+    else:
+        block = parse("gitleaks", gl_out, tree, lines)
     warn = diff_guard_notes(diff)
     for tool, files in tools_for(names).items():
         warn += parse(tool, run_tool(tool, files, tree), tree, lines)

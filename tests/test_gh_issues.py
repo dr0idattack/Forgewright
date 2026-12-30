@@ -56,3 +56,31 @@ def test_pick_order_in_flight_first_then_factory_then_milestone():
 def test_transition_replaces_state():
     add, rm = states.transition(mk(1, ["fx:ready", "m1"]), "fx:building")
     assert add == ["fx:building"] and rm == ["fx:ready"]
+
+
+def test_run_passes_timeout_and_wraps_timeout_expired(monkeypatch):
+    import subprocess
+    import pytest
+    import gh_issues
+
+    seen = {}
+
+    class Ok:
+        returncode = 0
+        stdout = "ok"
+        stderr = ""
+
+    def fake_run(*a, **kw):
+        seen["timeout"] = kw.get("timeout")
+        return Ok()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert gh_issues.run("issue", "list") == "ok"
+    assert seen["timeout"] and seen["timeout"] > 0
+
+    def fake_timeout(*a, **kw):
+        raise subprocess.TimeoutExpired(cmd="gh", timeout=120)
+
+    monkeypatch.setattr(subprocess, "run", fake_timeout)
+    with pytest.raises(gh_issues.GhError, match="timed out"):
+        gh_issues.run("issue", "list")

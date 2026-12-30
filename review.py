@@ -236,7 +236,8 @@ def parse_verdict(text):
         if isinstance(v, dict) and "verdict" in v:
             found = v
     if found:
-        if any(f.get("severity") in ("blocker", "major") for f in found.get("findings", [])):
+        if (any(f.get("severity") in ("blocker", "major") for f in found.get("findings", []))
+                or any(c.get("met") is False for c in found.get("criteria") or [])):
             found["verdict"] = "fail"
         elif found["verdict"] == "fail" and found.get("findings") and all(
                 f.get("severity") == "minor" for f in found["findings"]) and all(
@@ -2508,6 +2509,15 @@ def scan_pr(tree):
     return scanners.scan(tree, names, sh("git", "diff", "--unified=0", base, cwd=tree).stdout)
 
 
+def _is_github_host(url):
+    p = urllib.parse.urlparse(url or "")
+    host = (p.hostname or "").lower()
+    return p.scheme == "https" and (
+        host in ("github.com", "githubusercontent.com")
+        or host.endswith((".github.com", ".githubusercontent.com"))
+    )
+
+
 def screenshot_previews(tree, body):
     """Download the PR body's screenshots into .review-images/ so the reviewer can open them."""
     urls = pr_image_urls(body)[:8]
@@ -2518,7 +2528,7 @@ def screenshot_previews(tree, body):
     for n, url in enumerate(urls, 1):
         dst = f".review-images/shot-{n}.png"
         os.makedirs(os.path.join(tree, ".review-images"), exist_ok=True)
-        auth = ["-H", f"Authorization: token {token}"] if "github" in url and token else []
+        auth = ["-H", f"Authorization: token {token}"] if _is_github_host(url) and token else []
         if sh("curl", "-sfL", "--max-time", "60", *auth, "-o", dst, url, cwd=tree).returncode == 0:
             paths.append(dst)
     return ("\n\nScreenshots from the PR body and comments, downloaded for you to open:\n" + "\n".join(f"- {p}" for p in paths)) if paths else ""
@@ -5225,6 +5235,11 @@ def main_fails(cmds, st, runner=None):
                 except Exception:
                     pass
             for c in todo:
+                refs = [m.group(1) for m in re.finditer(r"(?<!\S)([\w./-]+\.(?:py|gd|swift|kt|ts|tsx|js|sh))\b", c)
+                        if not m.group(1).startswith("-") and "://" not in m.group(1)]
+                if refs and any(not os.path.exists(os.path.join(tree, p)) for p in refs):
+                    cache["pass"].append(c)
+                    continue
                 doing(f"checking `{c[:60]}` on main ({main[:7]})")
                 try:
                     ok = run(c).returncode == 0
@@ -5939,8 +5954,11 @@ def run_pass(st):
             flush_mail()
     except Exception as e:  # never block the run on mail
         print(f"held mail flush crashed: {e}", file=sys.stderr)
-    prs = json.loads(sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--json",
-                        "number,title,labels,headRefName,baseRefName,headRefOid,isDraft,body,mergeable").stdout or "[]")
+    pr_list_res = sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--limit", "200", "--json",
+                     "number,title,labels,headRefName,baseRefName,headRefOid,isDraft,body,mergeable")
+    if pr_list_res.returncode != 0:
+        raise RuntimeError(f"gh pr list failed: {pr_list_res.stderr.strip()[:200]}")
+    prs = json.loads(pr_list_res.stdout or "[]")
     try:
         retarget_merged_bases(prs)
     except Exception as e:  # tried again on the next pass
@@ -6856,7 +6874,7 @@ def ask_owner(pr, reason, review_text=""):
 
 # ---- sound PRs: give the owner before/after files to play (owner 2026-12-02, PLA-1011) ----
 
-AUDIO = re.compile(r"\.(caf|wav|m4a|mp3|aiff?)$", re.I)
+AUDIO = re.compile(r"\.(caf|wav|m4a|mp3|ogg|aiff?)$", re.I)
 
 
 def audio_files(names):
