@@ -2155,8 +2155,9 @@ from the diff or files; the PR body's "Acceptance (run by the factory ...)" sect
 observed at the head it names: use it as evidence, and run commands yourself only when you can); bugs; missing or weak tests; AGENTS.md rule
 breaks; changes to files or interfaces the spec did not ask for; test claims with no run behind them; files the
 PR must not add (scratch, logs, caches, generated files outside the manifest). A test that also fails on
-origin/main is never a finding. If the PR adds images, open them (you can see images) and check them against
-AGENTS.md's art rules.
+origin/main is never a finding. If the PR adds or changes images, renders, or screenshots, open them (you can see images) and verify against
+AGENTS.md's art rules: clean silhouette and proportions, zero melted/detached/floating parts, weathered PBR
+material contrast (never flat untextured primitive boxes or blobs), and sensible in-game scale.
 The builder is an autonomous agent: it cannot listen to audio, playtest by hand, or post to the owner inbox.
 After a review pass, the factory holds PRs with changed audio or pre-merge owner review gates until the owner
 approves, so an unperformed owner inbox, listening, or hands-on playtest step is not a finding by itself
@@ -2893,7 +2894,6 @@ def review(pr, st=None):
         if BACKEND != "github" and not small and linuxbox_may_review(builder, todays_reviews(st)) and check_model(st, oc_local_model()):
             up.add(localcfg.BOX)
         reviewer = reviewer_for(builder, up, None if small else todays_reviews(st))  # small: fastest first, by tie order
-        note_review(st, reviewer)
     else:
         reviewer = reviewer_for(builder)
     set_status(sha, "pending", f"{reviewer} reviewing")
@@ -2926,6 +2926,7 @@ def review(pr, st=None):
                 reviewer = alt
                 out = run_reviewer(reviewer, tree, text, builder)
             if st is not None:
+                note_review(st, reviewer)
                 record_run(st, key, time.time() - began, run_tokens(out), time.time())
             v = parse_verdict(out)
         if v.get("verdict") == "pass":
@@ -3461,8 +3462,7 @@ def with_local_plan(desc, model, plan):
 - Follow the steps below in order. Do not explore files that the steps do not name.
 - Run one command per step. Read only the lines you need (`grep -n`, `sed -n`), not whole files.
 - When a command takes long, wait for it to end. Do not check its status again and again.
-- If the shell says a command moved to the background, no notification comes. Run `sleep 120; tail -5 <its output file>`
-  until the output shows the end, then go on. Never end your reply to wait.
+{("- Run long commands in the foreground and wait for them to finish; never background and poll." if BACKEND == "github" else "- If the shell says a command moved to the background, no notification comes. Run `sleep 120; tail -5 <its output file>`" + chr(10) + "  until the output shows the end, then go on. Never end your reply to wait.")}
 - Do not count lines, files or items by reading them. Use `wc -l`, `rg -c` or `jq`.
 - Make small edits. After each edit, run the check command of that step.
 - Never loosen test thresholds, skip suites, or delete assertions to make a check pass; fix the root cause or report BLOCKED.
@@ -3658,7 +3658,7 @@ def lessons_version():
     return (r.stdout or "").strip()[:7] if r.returncode == 0 else ""
 
 
-def local_plan(title, desc, key=""):
+def local_plan(title, desc, key="", ref="origin/main"):
     """A short step plan from Claude (read-only tools) for a small local model."""
     lint_cmd = "python3 ~/.forgewright/factory/pr_lint.py" if BACKEND == "github" else "python3 ~/.cyrus/factory/pr_lint.py"
     last = (f"Last step: commit on the current branch, then run `{lint_cmd}` (it inspects committed `origin/main...HEAD`), "
@@ -3675,8 +3675,9 @@ def local_plan(title, desc, key=""):
            f"{GITHUB_BUILDER_RULE if BACKEND == 'github' else BUILDER_PR_RULE} No preamble.")
     sh("git", "fetch", "-q", "origin", cwd=SOURCE)
     os.makedirs(WORK, exist_ok=True)
-    tree = tempfile.mkdtemp(prefix="plan-", dir=WORK)  # plan against current main, not the clone's old checkout
-    sh("git", "worktree", "add", "-q", "--detach", tree, "origin/main", cwd=SOURCE)
+    tree = tempfile.mkdtemp(prefix="plan-", dir=WORK)  # plan against target ref (main or PR branch), not stale clone
+    target = ref if sh("git", "rev-parse", "--verify", "-q", ref, cwd=SOURCE).returncode == 0 else "origin/main"
+    sh("git", "worktree", "add", "-q", "--detach", tree, target, cwd=SOURCE)
     try:
         args, stdin = head_command(ask, "sonnet", ["--allowedTools", "Read,Grep,Glob", "--disallowedTools", "Bash,Edit,Write"])
         r = sh(*args, cwd=tree, input=stdin, timeout=900)
@@ -4494,12 +4495,14 @@ def run_side(lane, issues, st, prs):
             i = by_key.get(key)
             if not i or key in active_keys or session_running(live, key) or lease_active(key):  # one builder per branch: the round stays due (PLA-1640, 2026-12-22)
                 continue
+            plan = arbiter_fix_text(st, pr["headRefOid"]) if BACKEND == "github" and lane == "claude" else ""
+            if builder_for(i["description"]) != lane and not plan:
+                continue
             reviews = json.loads(sh("gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "comments", "--jq",
                                     '[.comments[].body | select(startswith("**Adversarial review"))] | .[-2:]').stdout or "[]")
             review_text = reviews[-1] if reviews else ""
             status = fix_status(statuses(pr["headRefOid"]), review_text)
             fails = pr_fail_rounds(pr["number"])
-            plan = arbiter_fix_text(st, pr["headRefOid"]) if BACKEND == "github" and lane == "claude" else ""
             kind = agy_round_due(pr, status, builder_for(i["description"]), st.setdefault(f"{J}_fixed", []), int(fails or 0), lane,
                                  arbiter=bool(plan))
             if not kind:
@@ -4519,7 +4522,7 @@ def run_side(lane, issues, st, prs):
             fix_text = agy_fix_text(pr["number"], task, i["title"], i["description"], review_text if kind == "fix" else "")
             if BACKEND == "github" and lane == "opencode" and is_local_model(fix_model):
                 doing(f"Claude sonnet writing a fix plan for PR #{pr['number']} ({key}) for the local model", st)
-                fix_text = local_fix_text(i["title"], fix_text, fix_model, i["identifier"])
+                fix_text = local_fix_text(i["title"], fix_text, fix_model, i["identifier"], branch=pr["headRefName"])
             start_agy(key, i["id"], pr["headRefName"], f"origin/{pr['headRefName']}", fix_text, st,
                       model=fix_model, effort=fix_effort, lane=lane)
             if BACKEND == "github":
@@ -4742,7 +4745,8 @@ def plan_github(issues, st):
                 loads = {}
                 for other in issues:
                     ol = github_lane(other)
-                    if ol and other["state"]["type"] not in ("completed", "canceled"):
+                    olbs = set(other.get("labels") or ())
+                    if ol and other["state"]["type"] not in ("completed", "canceled", "backlog") and not (olbs & {"fx:paused", "fx:blocked"}):
                         loads[ol] = loads.get(ol, 0) + 1
                 ok_map = {l: lane_ok(l, st) for l in GITHUB_LANES}
                 picked = routing.route_github_issue(
@@ -4901,9 +4905,9 @@ def swap_owner(issue_id, old, new):
         TRACKER.swap_label(issue_id, old, new)
 
 
-def local_fix_text(title, fix_text, model, key=""):
+def local_fix_text(title, fix_text, model, key="", branch=""):
     """A fix round for the local model: Claude turns the review findings into a step plan."""
-    plan = local_plan(title, fix_text, key)
+    plan = local_plan(title, fix_text, key, ref=f"origin/{branch}") if branch else local_plan(title, fix_text, key)
     return with_local_plan(fix_text, model, plan) if plan else fix_text
 
 

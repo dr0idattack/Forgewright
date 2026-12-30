@@ -48,7 +48,9 @@ def form(project, token, action, number, label, text=None):
 
 
 def file_url(project, branch, path):
-    return e(f"/file?project={project}&branch={branch}&path={path}")
+    q = urllib.parse.urlencode({"project": project, "branch": branch, "path": path},
+                               quote_via=lambda s, safe, enc, err: urllib.parse.quote(s, safe="/"))
+    return e(f"/file?{q}")
 
 
 def inbox_card(it, project, token):

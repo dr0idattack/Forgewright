@@ -341,7 +341,7 @@ def screenshot_findings(changed_files, body, diff_text):
 
 TEST_PATH = re.compile(r"(?:^|/)(?:test_[^/]+\.py|[^/]+_test\.(?:py|gd)|[^/]+Tests?\.swift|[^/]+Tests?\.kt)$")
 TEST_SKIP = re.compile(r"@pytest\.mark\.skip\b|pytest\.skip\(|@unittest\.skip\b|\bXCTSkip\(")
-SPEC_ASKS_SKIP = re.compile(r"\b(?:skip|xfail|disable\s+test)\b", re.I)
+SPEC_ASKS_SKIP = re.compile(r"\b(?:skip\s+(?:the\s+|this\s+)?test\w*|xfail|disable\s+test\w*)\b", re.I)
 
 
 def test_skip_findings(diff_text, spec=None):

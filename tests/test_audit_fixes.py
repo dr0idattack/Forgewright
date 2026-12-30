@@ -83,3 +83,57 @@ def test_main_fails_ignores_command_targeting_missing_new_test_file(monkeypatch,
     failed = review.main_fails([cmd], st, runner=fake_runner)
     assert cmd not in failed
     assert ran == []
+
+
+def test_pr_lint_spec_asks_skip_ignores_prose_skip():
+    import pr_lint
+    diff = (
+        "diff --git a/tests/test_foo.py b/tests/test_foo.py\n"
+        "--- a/tests/test_foo.py\n"
+        "+++ b/tests/test_foo.py\n"
+        "@@ -1,1 +1,2 @@\n"
+        "+@pytest.mark.skip(reason='flaky')\n"
+    )
+    # "skip the intro" is NOT asking to skip tests!
+    assert pr_lint.test_skip_findings(diff, spec="Allow player to skip the intro cutscene.") != []
+    # Explicit request to skip test still allowed
+    assert pr_lint.test_skip_findings(diff, spec="Temporarily skip this test while migrating.") == []
+
+
+def test_ghdash_file_url_encodes_special_chars():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "github"))
+    import ghdash
+    url = ghdash.file_url("proj", "feat/a+b", "assets/sfx #1.ogg")
+    assert "%2B" in url and "%23" in url and "%20" in url
+
+
+def test_supervise_gh_lane_busy_checks_extra_slots():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "github"))
+    import supervise_gh
+    st = {"agy": None, "agy_extra": [{"issue": "DR-1469", "pid": os.getpid()}]}
+    assert supervise_gh._lane_busy(st, "agy", set(), pass_running=False) is True
+
+
+def test_ghstatus_branch_issue_number_prefers_project_prefix():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "github"))
+    import ghstatus
+    assert ghstatus.branch_issue_number("feat/phase-2-dr-1429", "DR") == 1429
+    assert ghstatus.branch_issue_number("task/DR-1429-fix-foo", "DR") == 1429
+    assert ghstatus.branch_issue_number("antigravity/dr-1425", "DR") == 1425
+
+
+def test_github_prompt_includes_3d_visual_rubric():
+    p = review.github_prompt("DR-1", "spec", 10, "body")
+    assert "silhouette" in p.lower() and "primitive" in p.lower()
+
+
+def test_local_fix_text_passes_pr_branch_to_local_plan(monkeypatch):
+    seen = {}
+
+    def fake_local_plan(title, desc, key="", ref="origin/main"):
+        seen["ref"] = ref
+        return "1. Fix it"
+
+    monkeypatch.setattr(review, "local_plan", fake_local_plan)
+    review.local_fix_text("Title", "Fix", "model", key="DR-1", branch="opencode/dr-1")
+    assert seen["ref"] == "origin/opencode/dr-1"
