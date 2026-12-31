@@ -380,6 +380,21 @@ class StraySidecarTests(unittest.TestCase):
                                        "scripts/a.gd", "scripts/a.gd.uid"], "", "MERGEABLE")
         self.assertFalse([f for f in out if "Stray sidecar" in f])
 
+    def test_modified_import_named_in_spec_passes(self):
+        diff = ("diff --git a/assets/audio/theme.ogg.import b/assets/audio/theme.ogg.import\n"
+                "--- a/assets/audio/theme.ogg.import\n+++ b/assets/audio/theme.ogg.import\n"
+                "@@ -1 +1 @@\n-loop=false\n+loop=true\n")
+        spec = "Set loop=true in assets/audio/*.ogg.import for looping tracks."
+        out = pr_lint.lint(None, SHA, ["assets/audio/theme.ogg.import"], diff, "MERGEABLE", spec=spec)
+        self.assertFalse([f for f in out if "Stray sidecar" in f])
+
+    def test_added_import_still_flagged_even_when_spec_mentions_import(self):
+        diff = ("diff --git a/assets/audio/stray.ogg.import b/assets/audio/stray.ogg.import\n"
+                "new file mode 100644\n")
+        spec = "Set loop=true in assets/audio/*.ogg.import for looping tracks."
+        out = pr_lint.lint(None, SHA, ["assets/audio/stray.ogg.import"], diff, "MERGEABLE", spec=spec)
+        self.assertTrue(any("Stray sidecar" in f for f in out))
+
 
 class MissingScreenTests(unittest.TestCase):
     """Two cards asked for things on the map and results screens; the PRs changed only the data layer and failed five
