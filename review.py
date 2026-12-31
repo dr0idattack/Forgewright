@@ -6002,13 +6002,18 @@ def run_pass(st):
             flush_mail()
     except Exception as e:  # never block the run on mail
         print(f"held mail flush crashed: {e}", file=sys.stderr)
-    pr_list_res = sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--limit", "200", "--json",
-                     "number,title,labels,headRefName,baseRefName,headRefOid,isDraft,body,mergeable")
-    if pr_list_res.returncode != 0:
-        raise RuntimeError(f"gh pr list failed: {pr_list_res.stderr.strip()[:200]}")
-    prs = json.loads(pr_list_res.stdout or "[]")
+    def fetch_prs():
+        res = sh("gh", "pr", "list", "--repo", REPO, "--state", "open", "--limit", "200", "--json",
+                 "number,title,labels,headRefName,baseRefName,headRefOid,isDraft,body,mergeable")
+        if res.returncode != 0:
+            raise RuntimeError(f"gh pr list failed: {res.stderr.strip()[:200]}")
+        return json.loads(res.stdout or "[]")
+    prs = fetch_prs()
     try:
+        had_job = bool(st.get("review_job"))
         review_job_step(st)
+        if had_job and not st.get("review_job"):
+            prs = fetch_prs()
     except Exception as e:  # collect finished reviews before builders run so FAILs fix on the same pass
         print(f"review job: {e}", file=sys.stderr)
     try:
@@ -6086,7 +6091,10 @@ def run_pass(st):
     except Exception as e:  # never let the main gate stop reviews
         print(f"main gate: {e}", file=sys.stderr)
     try:
+        had_job = bool(st.get("review_job"))
         review_job_step(st)
+        if had_job and not st.get("review_job"):
+            prs = fetch_prs()
     except Exception as e:  # never let the job check stop merges
         print(f"review job: {e}", file=sys.stderr)
     live = live_sessions(read_cyrus_log(), time.time())
@@ -6823,7 +6831,8 @@ def heal_prs(st, prs, issues, live, now):
             continue
         state = ps[0]["state"]
         age = now - calendar.timegm(time.strptime(ps[0]["updated_at"], "%Y-%m-%dT%H:%M:%SZ"))
-        if rereview_due(pr, state, age, st.setdefault("rereviewed", []), ps[0].get("description") or ""):
+        if (not arbiter_fix_pending(st, pr["headRefOid"], now, running=session_running(live, key))
+                and rereview_due(pr, state, age, st.setdefault("rereviewed", []), ps[0].get("description") or "")):
             if not inline_review() and st.get("review_job"):
                 continue  # the lane's one review job is busy: next pass
             st["rereviewed"] += ([pr["headRefOid"] + ":stale"] if state == "pending"

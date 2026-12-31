@@ -459,6 +459,43 @@ class PassTests(unittest.TestCase):
         iss.assert_not_called()
         self.assertEqual(st.get("rereviewed"), [])
 
+    def test_heal_rereview_waits_while_arbiter_fix_is_pending(self):
+        now = r.calendar.timegm((2026, 12, 20, 11, 0, 0))
+        st = {"arbiter_fix_at": {"abc123": now - 600}, "arbiter_fix_text": {"abc123": "fix plan"}}
+        with mock.patch.object(r, "read_cyrus_log", return_value=""), \
+             mock.patch.object(r, "pr_key", return_value="PLA-7"), \
+             mock.patch.object(r, "statuses", return_value=[{"state": "failure", "updated_at": "2026-12-20T10:40:00Z",
+                                                             "description": "pre-check: fail"}]), \
+             mock.patch.object(r, "review_or_start") as rev, mock.patch.object(r, "issue", return_value={"id": "1", "description": ""}), \
+             mock.patch.object(r, "escalate") as esc:
+            r.heal_prs(st, [PR], [], set(), now)
+        rev.assert_not_called()
+        esc.assert_not_called()
+        self.assertEqual(st.get("rereviewed", []), [])
+
+    def test_pass_refreshes_prs_after_review_job_finishes(self):
+        now = time.time()
+        st = {"review_job": {"pr": 7, "sha": "abc123", "started": now - 60, "pid": 4242, "pid_start": "t0", "file": "/tmp/j"}}
+        draft_pr = dict(PR, isDraft=True)
+        pr_lists = iter([json.dumps([PR]), json.dumps([draft_pr])])
+        healed = []
+
+        def fake_sh(*args, **kw):
+            if args[:3] == ("gh", "pr", "list"):
+                return mock.Mock(stdout=next(pr_lists), returncode=0)
+            return mock.Mock(stdout="", returncode=0)
+
+        def finish_on_second(s):
+            if s.get("_seen"):
+                s["review_job"] = None
+            else:
+                s["_seen"] = True
+
+        self.run_one_pass(st, [PR], sh=fake_sh,
+                          review_job_step=finish_on_second,
+                          heal=lambda s, prs, issues: healed.append([p["isDraft"] for p in prs]))
+        self.assertEqual(healed, [[True]])
+
 
 class MergeTests(unittest.TestCase):
     def test_three_way_merge(self):

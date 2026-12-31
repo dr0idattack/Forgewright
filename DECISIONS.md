@@ -1289,3 +1289,7 @@ The free cloud model crashed on every start for six days ("Recursive JSON schema
 ## 2026-12-31: The nightly gate files no card while main is red
 
 The main gate found main red and filed a fix card. Later that night the nightly gate failed on the same commit and filed a second card. The fix merged first, so the second builder had nothing to change and ended twice with no PR. `nightly` now files no gate.sh card while the state holds an open red-main card. **Undo:** remove the `main_red` check in `nightly`.
+
+## 2026-12-31: Refresh open PRs after a review job ends, and do not re-review a pending arbiter fix
+
+A review job ended mid-pass and converted its PR to draft with an arbiter fix queued. `heal_prs` still saw the pass-start snapshot (`isDraft=False`), re-reviewed the same head, and sent it straight to `needs-owner` before the fix lane could run. `run_pass` now refreshes `prs` whenever `review_job_step` collects a finished job, and `heal_prs` skips `rereview_due` while `arbiter_fix_pending` is true. **Undo:** remove the `fetch_prs()` refresh after `review_job_step` and the `arbiter_fix_pending` guard before `rereview_due`.
