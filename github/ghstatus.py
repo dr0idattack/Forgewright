@@ -468,7 +468,10 @@ def lessons_scores(rows, runs=()):
     for got in by_key.values():
         verdicts = [r[2] for r in got]
         version = (got[0][3] if len(got[0]) > 3 else "") or "unknown"
-        versions.setdefault(version, (got[0][0], []))[1].append((len(verdicts), verdicts[0] == "pass", cost.get(got[0][1], [])))
+        entry = versions.setdefault(version, [got[0][0], []])
+        if got[0][0] > entry[0]:
+            entry[0] = got[0][0]
+        entry[1].append((len(verdicts), verdicts[0] == "pass", cost.get(got[0][1], [])))
     out = []
     for version, (_, done) in sorted(versions.items(), key=lambda kv: kv[1][0]):
         rounds = [n for n, _, _ in done]
@@ -508,8 +511,9 @@ def kind_changes(rows):
     for r in sorted(rows, key=lambda r: r[0]):
         if len(r) < 5 or is_holdout(r) or r[0] < KINDS_SINCE:
             continue  # rows from before the kinds had these names
-        if r[3] not in per:
-            order.append(r[3])
+        if r[3] in per:
+            order.remove(r[3])
+        order.append(r[3])
         per.setdefault(r[3], []).append(r[4])
     out = {"broken": [], "fixed": []}
     if len(order) < 2 or min(len(per[v]) for v in order[-2:]) < MIN_ISSUES:
