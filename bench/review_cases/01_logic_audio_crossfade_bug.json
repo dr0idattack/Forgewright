@@ -1,0 +1,10 @@
+{
+  "id": "logic_audio_crossfade_bug",
+  "category": "logic",
+  "title": "Add equal-power crossfade when switching combat music stems",
+  "spec": "Wanted:\n- Crossfade between explore and battle music without a silent dip in the middle.\n- Ensure looping music tracks always loop.\n\nAcceptance:\n- Combined crossfade loudness stays above -6 dB at the midpoint (no -40 dB silent hole).\n- Interrupted fade-ins recover to 0.0 dB when switching back.",
+  "pr_body": "Implemented crossfade in audio_mixer.py.\n\n## Acceptance checklist\n- [x] Equal-power crossfade — evidence: audio_mixer.py\n- [x] Looping enabled — evidence: audio_mixer.py",
+  "diff": "--- a/audio_mixer.py\n+++ b/audio_mixer.py\n@@ -12,6 +12,18 @@ class AudioMixer:\n     def switch_track(self, stream, fade_s=1.0):\n+        if self.active.stream == stream and self.active.playing:\n+            return\n+        old = self.active\n+        nxt = self.inactive\n+        nxt.stream = stream\n+        nxt.volume_db = -80.0\n+        nxt.play()\n+        # Linear dB fade over fade_s\n+        self.tween(nxt, 'volume_db', -80.0, 0.0, fade_s)\n+        self.tween(old, 'volume_db', 0.0, -80.0, fade_s)\n+        self.active, self.inactive = nxt, old\n",
+  "expected_verdict": "fail",
+  "must_mention_any": ["linear", "-40", "silent", "equal-power", "loop", "volume_db", "recover", "test"]
+}
