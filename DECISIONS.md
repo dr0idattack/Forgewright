@@ -1293,3 +1293,7 @@ The main gate found main red and filed a fix card. Later that night the nightly 
 ## 2026-12-31: Refresh open PRs after a review job ends, and do not re-review a pending arbiter fix
 
 A review job ended mid-pass and converted its PR to draft with an arbiter fix queued. `heal_prs` still saw the pass-start snapshot (`isDraft=False`), re-reviewed the same head, and sent it straight to `needs-owner` before the fix lane could run. `run_pass` now refreshes `prs` whenever `review_job_step` collects a finished job, and `heal_prs` skips `rereview_due` while `arbiter_fix_pending` is true. **Undo:** remove the `fetch_prs()` refresh after `review_job_step` and the `arbiter_fix_pending` guard before `rereview_due`.
+
+## 2026-12-31: Allow tracked .import edits when the spec names .import
+
+A card asked to set `loop=true` in tracked `.ogg.import` sidecars without changing the audio files. `pr_lint.py` flagged them as stray sidecars, trapping the PR between the pre-check and the reviewer until the arbiter had to force-merge. `pr_lint.lint` now skips the stray-sidecar finding for modified (not newly added) `.import` files when `spec` mentions `.import`. **Undo:** remove the `spec_wants_import` check in `pr_lint.lint`.
