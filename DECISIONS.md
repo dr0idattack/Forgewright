@@ -1285,3 +1285,7 @@ A builder opened its PR ready, the factory put the "review pending" waiting mark
 ## 2026-12-30: A tool-schema crash holds the model a week
 
 The free cloud model crashed on every start for six days ("Recursive JSON schemas are not currently supported"). The 10-minute to 24-hour crash holds ran out and each next card crashed again. `refresh_crashes` now holds a model seven days after such a crash. **Undo:** remove the `SCHEMA_CRASH` call in `refresh_crashes`.
+
+## 2026-12-31: The nightly gate files no card while main is red
+
+The main gate found main red and filed a fix card. Later that night the nightly gate failed on the same commit and filed a second card. The fix merged first, so the second builder had nothing to change and ended twice with no PR. `nightly` now files no gate.sh card while the state holds an open red-main card. **Undo:** remove the `main_red` check in `nightly`.
