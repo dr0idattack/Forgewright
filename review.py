@@ -7401,6 +7401,10 @@ def nightly():
     if r.returncode == 0:
         print(f"nightly gate and balance passed on {sha}")
         return
+    red = load_state().get("main_red")
+    if check == "gate.sh" and red:  # the main gate's card already owns this fault
+        print(f"nightly gate.sh failed on {sha}; main is red with {red.get('issue')} open, so no new issue")
+        return
     tail = (r.stdout + r.stderr)[-3000:]
     title = f"Nightly {check} failed on main ({sha})"
     desc = (f"[agent=codex]\n\n`scripts/{check}` failed on `origin/main` at `{sha}`.\n\n"

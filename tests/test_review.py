@@ -7340,3 +7340,22 @@ class BackgroundWaitBanTests(unittest.TestCase):
     def test_no_change_when_already_banned(self):
         cfg = {"repositories": [{"name": "a", "disallowedTools": ["Monitor", "ScheduleWakeup"]}]}
         self.assertFalse(_review.ban_background_waits(cfg))
+
+
+class NightlySkipsOpenRedMain(unittest.TestCase):
+    """A nightly gate.sh failure while the main gate's red-main card is open files no second card for the same fault."""
+
+    def run_nightly(self, state):
+        fail = mock.Mock(returncode=1, stdout="TEST FAILED", stderr="")
+        with mock.patch.object(_review, "sh", side_effect=lambda *a, **k: mock.Mock(returncode=0, stdout="abc1234\n", stderr="") if a[:2] in (("git", "fetch"), ("git", "worktree"), ("git", "rev-parse")) else fail), \
+                mock.patch.object(_review, "load_state", return_value=state), \
+                mock.patch.object(_review.tempfile, "mkdtemp", return_value="/tmp/nightly-x"), \
+                mock.patch.object(_review, "file_issue") as filed, contextlib.redirect_stdout(io.StringIO()):
+            _review.nightly()
+        return filed
+
+    def test_skips_while_red_main_card_open(self):
+        self.assertFalse(self.run_nightly({"main_red": {"sha": "abc1234", "issue": "X-1"}}).called)
+
+    def test_files_when_main_not_red(self):
+        self.assertTrue(self.run_nightly({"main_red": None}).called)
