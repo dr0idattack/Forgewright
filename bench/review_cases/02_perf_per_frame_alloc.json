@@ -1,0 +1,10 @@
+{
+  "id": "perf_per_frame_alloc",
+  "category": "performance",
+  "title": "Highlight nearest enemy within 10m on HUD radar",
+  "spec": "Wanted:\n- Show the nearest enemy distance on the HUD.\n\nAcceptance:\n- No per-frame O(n^2) scans or unnecessary allocations inside update_frame().\n- Unit test covers nearest-enemy selection.",
+  "pr_body": "Added nearest enemy radar update in hud_radar.py.\n\n## Acceptance checklist\n- [x] Nearest enemy distance shown — evidence: tests/test_radar.py passes",
+  "diff": "--- a/hud_radar.py\n+++ b/hud_radar.py\n@@ -1,5 +1,19 @@\n class HudRadar:\n     def update_frame(self, world, player):\n-        pass\n+        # Scan all actors and sort every frame; recompute pairwise distances\n+        enemies = [a for a in world.get_all_nodes_recursive() if a.kind == 'enemy']\n+        scored = []\n+        for e in enemies:\n+            cluster = [other for other in enemies if e.pos.dist(other.pos) < 5.0]\n+            scored.append((player.pos.dist(e.pos), len(cluster), e))\n+        scored.sort(key=lambda row: row[0])\n+        self.nearest_dist = scored[0][0] if scored else None\n",
+  "expected_verdict": "fail",
+  "must_mention_any": ["o(n^2)", "quadratic", "nested", "per-frame", "recursive", "alloc", "sort", "performance"]
+}

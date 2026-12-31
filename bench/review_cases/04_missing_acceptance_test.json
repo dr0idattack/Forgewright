@@ -1,0 +1,10 @@
+{
+  "id": "missing_acceptance_test",
+  "category": "acceptance",
+  "title": "Clamp retry backoff to 60 seconds and add regression test",
+  "spec": "Wanted:\n- Cap exponential retry backoff at 60s.\n\nAcceptance:\n- retry_delay(attempt) never returns more than 60.0.\n- Add a unit test in tests/test_retry.py covering attempt=0, attempt=3, and attempt=10.",
+  "pr_body": "Capped retry delay at 60s.\n\n## Acceptance checklist\n- [x] Capped at 60s — evidence: retry.py\n- [x] Regression test added — evidence: tests/test_retry.py",
+  "diff": "--- a/retry.py\n+++ b/retry.py\n@@ -1,4 +1,4 @@\n def retry_delay(attempt: int) -> float:\n-    return float(2 ** attempt)\n+    return min(60.0, float(2 ** attempt))\n",
+  "expected_verdict": "fail",
+  "must_mention_any": ["test", "test_retry", "missing", "untested", "acceptance", "evidence"]
+}

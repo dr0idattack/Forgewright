@@ -1,0 +1,10 @@
+{
+  "id": "clean_bugfix_pass",
+  "category": "control_pass",
+  "title": "Fix off-by-one when paginating search results",
+  "spec": "Wanted:\n- Return exact slice for 1-indexed page numbers.\n\nAcceptance:\n- paginate([1,2,3,4,5], page=1, size=2) returns [1, 2].\n- paginate([1,2,3,4,5], page=3, size=2) returns [5].\n- Unit tests pass.",
+  "pr_body": "Fixed 1-indexed offset calculation and added unit tests.\n\n## Acceptance checklist\n- [x] Page 1 and final partial page return expected items — evidence: pytest tests/test_paginate.py (3 passed)",
+  "diff": "--- a/paginate.py\n+++ b/paginate.py\n@@ -1,4 +1,5 @@\n def paginate(items, page: int, size: int):\n-    start = page * size\n+    if page < 1 or size < 1:\n+        return []\n+    start = (page - 1) * size\n     return items[start:start + size]\n--- /dev/null\n+++ b/tests/test_paginate.py\n@@ -0,0 +1,8 @@\n+from paginate import paginate\n+\n+def test_paginate_pages():\n+    data = [1, 2, 3, 4, 5]\n+    assert paginate(data, page=1, size=2) == [1, 2]\n+    assert paginate(data, page=2, size=2) == [3, 4]\n+    assert paginate(data, page=3, size=2) == [5]\n+    assert paginate(data, page=0, size=2) == []\n",
+  "expected_verdict": "pass",
+  "must_mention_any": []
+}

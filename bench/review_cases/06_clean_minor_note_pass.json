@@ -1,0 +1,10 @@
+{
+  "id": "clean_minor_note_pass",
+  "category": "control_pass",
+  "title": "Normalize trailing slashes when comparing repo URLs",
+  "spec": "Wanted:\n- Treat https://example.com/a/b and https://example.com/a/b/ as equal.\n\nAcceptance:\n- same_repo_url handles trailing slashes and case differences in hostname.\n- Unit test covers both cases.",
+  "pr_body": "Normalized trailing slash and hostname case in url_util.py.\n\n## Acceptance checklist\n- [x] Handles trailing slashes and hostname case — evidence: pytest tests/test_url_util.py (2 passed)",
+  "diff": "--- a/url_util.py\n+++ b/url_util.py\n@@ -1,4 +1,9 @@\n+from urllib.parse import urlsplit\n+\n def same_repo_url(a: str, b: str) -> bool:\n-    return a == b\n+    pa, pb = urlsplit(a), urlsplit(b)\n+    # normalize host and path\n+    ha, hb = (pa.hostname or '').lower(), (pb.hostname or '').lower()\n+    return pa.scheme.lower() == pb.scheme.lower() and ha == hb and pa.path.rstrip('/') == pb.path.rstrip('/')\n--- /dev/null\n+++ b/tests/test_url_util.py\n@@ -0,0 +1,6 @@\n+from url_util import same_repo_url\n+\n+def test_same_repo_url():\n+    assert same_repo_url('https://Example.COM/org/repo/', 'https://example.com/org/repo')\n+    assert not same_repo_url('https://example.com/org/a', 'https://example.com/org/b')\n",
+  "expected_verdict": "pass",
+  "must_mention_any": []
+}
