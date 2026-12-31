@@ -187,6 +187,14 @@ class LessonsVersions(unittest.TestCase):
         s = ghstatus.lessons_scores([[NOW, "X", "pass"]])
         self.assertEqual(s[0]["version"], "unknown")
 
+    def test_revert_to_earlier_version_makes_it_newest(self):
+        good = self.rows("a", NOW - 10 * DAY, [["pass"]] * 5)
+        bad = self.rows("b", NOW - 5 * DAY, [["fail", "pass"]] * 5)
+        reverted = [[NOW - DAY, "R1", "pass", "a"]]
+        s = ghstatus.lessons_scores(good + bad + reverted)
+        self.assertEqual([x["version"] for x in s], ["b", "a"])
+        self.assertEqual(ghstatus.lessons_verdict(s), "better")
+
     def test_score_lines_and_retro_rule(self):
         s = [{"version": "old", "issues": 5, "first_try": 20, "rounds": 2.0},
              {"version": "new", "issues": 5, "first_try": 80, "rounds": 1.2}]
@@ -350,6 +358,14 @@ class FailKinds(unittest.TestCase):
     def test_retro_acts_on_broken_kinds(self):
         self.assertIn("broken", s_retro().lower())
         self.assertIn("{scores}", s_retro())
+
+    def test_kind_changes_orders_reverted_version_newest(self):
+        old = self.rows("a", NOW - 9 * DAY, [None] * 6)
+        bad = self.rows("b", NOW - 5 * DAY, [["other"], ["other"], ["other"], None, None, None])
+        reverted = [[NOW - DAY, "R1", "pass", "a", []]]
+        c = ghstatus.kind_changes(old + bad + reverted)
+        self.assertEqual(c["broken"], [])
+        self.assertEqual(c["fixed"], [("other", 50, 0)])
 
 
 class Cost(unittest.TestCase):

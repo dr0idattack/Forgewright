@@ -31,6 +31,21 @@ class ParsePlanReview(unittest.TestCase):
         for part in ("assume it is wrong", "Acceptance commands", "AGENTS.md", "ISSUE BODY", PLAN, '"verdict"'):
             self.assertIn(part, t)
 
+    def test_strip_plan_tree_removes_temp_worktree_prefixes(self):
+        raw = (
+            "1. Edit `/tmp/work/plan-ti70mr12/src/app.py` lines 10-20.\n"
+            "2. See [util.py](file:///tmp/work/plan-9nca2are/src/util.py#L4) and "
+            "`/tmp/work/planreview-abc123/tests/test_app.py`.\n"
+            "3. Keep `/usr/bin/python3` intact."
+        )
+        got = review.strip_plan_tree(raw)
+        self.assertEqual(
+            got,
+            "1. Edit `src/app.py` lines 10-20.\n"
+            "2. See [util.py](src/util.py#L4) and `tests/test_app.py`.\n"
+            "3. Keep `/usr/bin/python3` intact.",
+        )
+
 
 class PlanStage(unittest.TestCase):
     @classmethod

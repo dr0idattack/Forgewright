@@ -3674,6 +3674,18 @@ def lessons_version():
     return (r.stdout or "").strip()[:7] if r.returncode == 0 else ""
 
 
+PLAN_TREE_PATH = re.compile(r"(?:file://)?(?:/[^\s`'\"()]+)?/(?:plan|planreview)-[A-Za-z0-9_.-]+/")
+
+
+def strip_plan_tree(text, tree=""):
+    """Turn temporary plan worktree paths into repo-relative paths so local builders never see dead temp dirs."""
+    if not text:
+        return text
+    if tree:
+        text = text.replace(tree.rstrip(os.sep) + os.sep, "")
+    return PLAN_TREE_PATH.sub("", text)
+
+
 def local_plan(title, desc, key="", ref="origin/main"):
     """A short step plan from Claude (read-only tools) for a small local model."""
     lint_cmd = "python3 ~/.forgewright/factory/pr_lint.py" if BACKEND == "github" else "python3 ~/.cyrus/factory/pr_lint.py"
@@ -3699,7 +3711,7 @@ def local_plan(title, desc, key="", ref="origin/main"):
         r = sh(*args, cwd=tree, input=stdin, timeout=900)
     finally:
         sh("git", "worktree", "remove", "--force", tree, cwd=SOURCE)
-    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+    return strip_plan_tree(r.stdout.strip(), tree) if r.returncode == 0 and r.stdout.strip() else None
 
 
 PRIORITY_RANK = {1: 0, 2: 1, 3: 2, 0: 3, 4: 4}  # Urgent, High, Medium, no priority, Low
@@ -4630,7 +4642,10 @@ def review_plan(title, desc, plan, key=""):
         r = sh(*args, cwd=tree, input=stdin, timeout=900)
     finally:
         sh("git", "worktree", "remove", "--force", tree, cwd=SOURCE)
-    return parse_plan_review(r.stdout) if r.returncode == 0 else None
+    v = parse_plan_review(r.stdout) if r.returncode == 0 else None
+    if v and v.get("plan"):
+        v["plan"] = strip_plan_tree(v["plan"], tree)
+    return v
 
 
 def plan_for_local(i, desc, model):
