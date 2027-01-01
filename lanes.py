@@ -142,3 +142,27 @@ def no_commit_escalation(backend, lane, is_new_work):
         if lane != "claude":
             return "fix_to_claude"
     return "needs_owner"
+
+
+def should_self_review(lane, action, job, enabled=False):
+    """True when a local opencode build should run one bounded fresh-session self-review before PR push."""
+    return bool(enabled) and lane == "opencode" and action == "create" and not job.get("self_reviewed")
+
+
+def local_self_review_prompt(key, title, desc, base="origin/main", lint_findings=None):
+    """Lean fresh-session self-review prompt; injects pre-PR lint nudges only when findings exist."""
+    nudge = ""
+    if lint_findings:
+        bullets = "\n".join(f"- {f}" for f in lint_findings)
+        nudge = f"\n\nPre-PR lint findings to fix now:\n{bullets}"
+    return (
+        f"You are doing a bounded fresh-session self-review of {key} before opening the PR.\n\n"
+        f"Title: {title}\n\n"
+        f"## Issue\n{desc or '(no description)'}\n\n"
+        f"Steps:\n"
+        f"1. Inspect `git diff {base}...HEAD` and `git status --short` in this worktree.\n"
+        f"2. Check every Wanted and Acceptance item, edge cases, missing or weak tests, and any stray/scratch files.\n"
+        f"3. If you find real defects or missing tests, fix them, re-run the targeted test commands, and commit your fixes on HEAD.\n"
+        f"4. Never create or switch branches and never push. If everything is clean and verified, make no commit and state what you checked."
+        f"{nudge}"
+    )
