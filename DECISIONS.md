@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-31: bounded fresh-session local self-review before PR push (`local_self_review`)
+**Why:** Local open-weight builds often stop before verifying edge cases or missing tests, spending a cloud review round on defects the same local model can catch cleanly in a fresh session with zero cloud tokens.
+**Change:** Added `lanes.should_self_review()` and `lanes.local_self_review_prompt()` (injecting pre-PR lint nudges only when findings exist) and wired `_start_local_self_review()` into `review._reap_side_job()` with a strict 1-pass cap (`job["self_reviewed"] = True`). Off by default; opt in per project/host via `local_self_review = true` (`FACTORY_LOCAL_SELF_REVIEW=1`), registered in `projectcfg.KNOWN`.
+**Undo:** set `local_self_review = false` in `projects/<project>.toml` or revert the PR.
+
 ## 2026-12-31: builders wait for a test lock and push before they end
 **Why:** in one lane, three Codex builder sessions in one day stopped a targeted test that waited for the shared
 simulator lock (held by the main gate or another worktree), then ended with work uncommitted or unpushed and no PR.

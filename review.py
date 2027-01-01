@@ -4372,6 +4372,47 @@ def stop_job(pid, tree, lsof_text=None, killpg=os.killpg, kill=os.kill):
                 pass
 
 
+LOCAL_SELF_REVIEW = projectcfg.flag("local_self_review")
+
+
+def _start_local_self_review(job, st):
+    """Launch one bounded fresh-session local opencode self-review in the job's worktree before PR push."""
+    tree, key, iid = job["tree"], job["key"], job["issue"]
+    base = job.get("base", "origin/main")
+    try:
+        i = issue(key)
+        title, desc = i.get("title", ""), i.get("description") or ""
+    except Exception:
+        title, desc = "", ""
+    head_sha = sh("git", "rev-parse", "HEAD", cwd=tree).stdout.strip()
+    lint_findings = side_pre_lint({"headRefOid": head_sha}, tree, "", desc) if head_sha else []
+    prompt_text = lanes.local_self_review_prompt(key, title, desc, base=base, lint_findings=lint_findings)
+    model = job.get("model") or SIDE_LANES["opencode"]["model"]
+    effort = job.get("effort") or ""
+    folder = SIDE_LANES["opencode"]["dir"]
+    os.makedirs(folder, exist_ok=True)
+    logp = os.path.join(folder, f"{key}-oc-selfreview.log")
+    github = BACKEND == "github" and "opencode" in GITHUB_LANES
+    try:
+        proc = subprocess.Popen(
+            lane_command("opencode", model, prompt_text, effort=effort, tree=tree if github else None),
+            cwd=tree, stdout=open(logp, "w"), stderr=subprocess.STDOUT, start_new_session=True,
+            env=dict(os.environ, PWD=tree) if github else None,
+        )
+    except OSError as e:
+        print(f"heal: local self-review could not start on {key}: {e}; proceeding to push")
+        return False
+    job["pid"] = proc.pid
+    job["pid_start"] = pid_start(proc.pid)
+    job["log"] = logp
+    job["started"] = time.time()
+    job["self_reviewed"] = True
+    save_state(st)
+    nudge_note = f" ({len(lint_findings)} pre-PR lint finding(s) flagged)" if lint_findings else ""
+    comment(iid, f"OpenCode (local) started a bounded fresh-session self-review before opening the PR{nudge_note}.")
+    return True
+
+
 def _reap_side_job(lane, job, st, prs):
     """Check one active side-lane job. Returns (keep, prs) where keep=True keeps the job in the lane."""
     J, NAME = SIDE_LANES[lane]["job"], SIDE_LANES[lane]["name"]
@@ -4411,6 +4452,8 @@ def _reap_side_job(lane, job, st, prs):
         return True, prs  # keep the job and its worktree: a failed lookup is not "no PR"
     if action == "drop":
         comment(iid, f"{NAME} finished a fix round, but its PR was merged or closed meanwhile, so the work was dropped.\n\n```\n{log}\n```")
+    elif lanes.should_self_review(lane, action, job, enabled=LOCAL_SELF_REVIEW) and _start_local_self_review(job, st):
+        return True, prs
     elif action:
         pushed = push_branch(tree, job["branch"], replace=action == "create", lease=job.get("base_sha"))
         if pushed is None:

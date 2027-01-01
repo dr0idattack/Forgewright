@@ -54,7 +54,7 @@ FILE = load(PROJECT)
 KNOWN = frozenset("""
 acceptance_aliases acceptance_default acceptance_setup agy_auto_model agy_build_lane agy_model agy_off_until auto_route backend borrow_from_claude
 borrow_min_backlog borrow_per_day bot_id classifier claude_bin claude_model dashboard_url display_name escalate_to gate_command
-head home host key_prefix lane_concurrency lane_timeout lessons_file lessons_holdout local_attempts local_medium max_active opencode_backup_model
+head home host key_prefix lane_concurrency lane_timeout lessons_file lessons_holdout local_attempts local_medium local_self_review max_active opencode_backup_model
 opencode_bin opencode_model owner_id owner_login owner_name plan_review_model playtest_record post_gate_testflight
 prebuild_plan promote_idle_lanes replay_check replay_hide replay_show_tests replay_tests repo
 review_notes reviewers route_pool route_specialists secondary source targeted_tests tiers vendor_caps app_test_script
