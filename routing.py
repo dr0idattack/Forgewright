@@ -224,7 +224,9 @@ def balance(agent, art, codex_ok, loads, opencode_ok=True, agy_ok=True, grok_ok=
         candidates.remove("grok")
     if not candidates:
         return "claude"
-    return min(candidates, key=lambda a: (loads.get(a, 0), candidates.index(a)))
+    # Give opencode (local + free models) a -1 load bias so it takes two general builds before spilling
+    # to paid Codex quota, saving Claude and Codex for planning, reviews, hard/art cards, and rescues.
+    return min(candidates, key=lambda a: (loads.get(a, 0) - (1 if a == "opencode" else 0), candidates.index(a)))
 
 
 def route_github_issue(issue, label, available_lanes, loads, lane_ok_map,
