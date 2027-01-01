@@ -963,7 +963,7 @@ def page():
         project = '<div class="empty">Loading project stats…</div>'
     chips = lambda pr: "".join(f'<span class=chip>{e(l["name"])}</span>' for l in pr.get("labels", []))
     pr_rows = "".join(
-        f'<tr><td class=m><a href="https://github.com/{pr.get("repo", REPO)}/pull/{pr["number"]}">#{pr["number"]}</a></td>'
+        f'<tr><td class=m><a href="https://github.com/{pr.get("repo", REPO)}/pull/{pr["number"]}" target="_blank" rel="noopener">#{pr["number"]}</a></td>'
         f'<td>{e(pr.get("repo", REPO).split("/")[-1])}: {e(pr["title"])}{" <span class=tag>draft</span>" if pr.get("isDraft") else ""}</td>'
         f'<td>{chips(pr)}</td>'
         f'<td class=sec>{e(status or "not reviewed")}</td></tr>' for pr, status in pr_list)
@@ -972,7 +972,7 @@ def page():
 
     inbox_prs = owner_inbox_prs(pr_list)
     inbox_rows = "".join(
-        f'<tr><td class=m><a href="https://github.com/{e(pr.get("repo", REPO))}/pull/{pr["number"]}">#{pr["number"]}</a></td>'
+        f'<tr><td class=m><a href="https://github.com/{e(pr.get("repo", REPO))}/pull/{pr["number"]}" target="_blank" rel="noopener">#{pr["number"]}</a></td>'
         f'<td>{e(pr.get("repo", REPO).split("/")[-1])}: {e(pr["title"])}</td>'
         f'<td class=sec>{e(status or "not reviewed")}</td>'
         f'<td><form method=post action="/action" style="margin:0"><input type=hidden name=token value="{ACTION_TOKEN}">'

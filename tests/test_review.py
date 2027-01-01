@@ -575,6 +575,8 @@ class ModelTierTests(unittest.TestCase):
             "exec": ("gemini-helium", "medium"),  # owner 2026-12-22: Helium for easy/medium exec, Neon for hard/plan
             "art": ("gemini-4-neon", "medium"),
             "easy": ("gemini-helium", "medium"),
+            "claude_exec": ("Claude Sonnet 5.5 (Medium)", ""),
+            "claude_plan": ("Claude Opus 5.5 (Medium)", ""),
         })
         self.assertEqual(TIERS["codex"], {"plan": "gpt-6.1-terra", "exec": "gpt-6.1-terra", "easy": "gpt-6-luna"})
         self.assertEqual(TIERS["opencode"], {

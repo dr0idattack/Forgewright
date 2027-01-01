@@ -141,13 +141,18 @@ def agent_config(agent, title, description, tiers, art=False, difficulty=None, p
     if tier not in tiers.get(agent, {}):
         tier = "exec"
 
-    m_override = re.search(r"\bmodel=([\w./:-]+)", desc)
+    m_override = re.search(r"\[model=([^\]\\]+)\]", desc) or re.search(r"\bmodel=([\w./:-]+)", desc)
     e_override = re.search(r"\beffort=([a-z]+)", desc)
 
     if agent in ("antigravity", "grok"):
         default_model, default_effort = tiers[agent]["art" if art else tier]
-        model = m_override.group(1) if m_override and not NEVER_MODELS.search(m_override.group(1)) else default_model
-        effort = e_override.group(1) if e_override else default_effort
+        model = m_override.group(1).strip() if m_override and not NEVER_MODELS.search(m_override.group(1)) else default_model
+        if e_override:
+            effort = e_override.group(1)
+        elif re.search(r"\((?:Low|Medium|High|XHigh|Max)\)$", model or ""):
+            effort = ""  # model name already encodes effort (e.g. "Claude Sonnet 5.5 (Medium)")
+        else:
+            effort = default_effort
         return {"agent": agent, "tier": tier, "model": model, "effort": effort}
 
     default_model = tiers.get(agent, {}).get(tier)

@@ -723,3 +723,8 @@ class OwnerInboxTests(unittest.TestCase):
         ok, msg = run_inbox_action("approve", "o/r", "10", "good", "good", runner=lambda *a: ran.append(a) or "")
         self.assertTrue(ok)
         self.assertEqual(ran[0][:4], ("gh", "pr", "merge", "10"))
+
+    def test_needs_you_and_pr_links_open_in_new_tab(self):
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parent.parent / "mac" / "status.py").read_text()
+        self.assertIn('/pull/{pr["number"]}" target="_blank" rel="noopener">#{pr["number"]}</a>', src)
