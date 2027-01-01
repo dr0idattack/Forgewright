@@ -145,6 +145,33 @@ class Commands(unittest.TestCase):
         cmds = self.r.acceptance_commands("PR #10 is merged.\n\nFollow-up from PR #10" + sec)
         self.assertEqual(cmds, ["timeout 120 ~/tools/godot --headless --path . -- --t autosave"])
 
+    def test_headless_skips_gpu_only_perf_and_bench(self):
+        import os, tempfile
+        card = (
+            "## Acceptance\n"
+            "- `--t perf`\n"
+            "- `--t perf --mission m1 --frames 120`\n"
+            "- `--bench`\n"
+            "- `--t autosave`\n"
+            "- `perf_test`\n"
+        )
+        self.assertEqual(self.r.acceptance_commands(card), [
+            "timeout 120 ~/tools/godot --headless --path . -- --t autosave",
+        ])
+        sec = self.r.followup_acceptance(
+            "Re-run `--t perf`, `--bench`, and --t perf after fixing `--t autosave`."
+        )
+        self.assertNotIn("--t perf", sec)
+        self.assertNotIn("--bench", sec)
+        self.assertIn("--t autosave", sec)
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(os.path.join(t, "scripts/core"), exist_ok=True)
+            with open(os.path.join(t, "scripts/core/perf_test.gd"), "w") as f:
+                f.write("static func run() -> bool:\n\treturn true\n")
+            fake_sh = lambda *a, **k: mock.Mock(returncode=0, stdout="scripts/core/perf_test.gd\n", stderr="")
+            with mock.patch.object(self.r, "sh", fake_sh):
+                self.assertEqual(self.r.branch_acceptance_commands(t, card), [])
+
     def test_section_block(self):
         r = self.r
         ran = []

@@ -2572,6 +2572,14 @@ FOLLOWUP_SKIP_FLAGS = {
 }
 
 
+def _gpu_only_arg(arg):
+    """Test modes that need a GPU window and cannot run under a --headless alias."""
+    parts = (arg or "").split()
+    if not parts:
+        return False
+    return parts[0] in ("--shot", "--bench") or (parts[0] == "--t" and len(parts) >= 2 and parts[1] == "perf")
+
+
 def followup_acceptance(text):
     """An Acceptance section from the commands the follow-up names, so the factory runs them on the new PR."""
     t = text or ""
@@ -2583,14 +2591,14 @@ def followup_acceptance(text):
             cmds.append(c)
         elif c.startswith("--") and "--" in ACCEPTANCE_ALIASES:
             arg = re.sub(r"^--\s+", "", c)
-            if arg and arg != "--" and arg.split()[0] not in FOLLOWUP_SKIP_FLAGS and not (headless_alias and arg.split()[0] == "--shot"):
+            if arg and arg != "--" and arg.split()[0] not in FOLLOWUP_SKIP_FLAGS and not (headless_alias and _gpu_only_arg(arg)):
                 cmds.append(arg)
     if "--" in ACCEPTANCE_ALIASES:
         plain = re.sub(r"`[^`\n]+`", " ", t)
         for m in re.finditer(r"(?<!\S)(--(?:t|shot|skilltest|playthrough|mission)\s+[a-z0-9_.-]+|--[a-z][a-z0-9_-]{2,})\b", plain):
             c = m.group(1).strip()
             flag = c.split()[0]
-            if flag not in FOLLOWUP_SKIP_FLAGS and not (headless_alias and flag == "--shot"):
+            if flag not in FOLLOWUP_SKIP_FLAGS and not (headless_alias and _gpu_only_arg(c)):
                 cmds.append(c)
     cmds = list(dict.fromkeys(cmds))
     return ("\n\n## Acceptance\n" + "\n".join(f"- `{c}`" for c in cmds)) if cmds else ""
@@ -5171,7 +5179,7 @@ def _acceptance_section(desc):
     return ""
 
 
-SKIP_AUTO_GD_TESTS = {"playthrough", "actsweep"}
+SKIP_AUTO_GD_TESTS = {"playthrough", "actsweep", "perf"}
 GD_TEST_PATH = re.compile(r"^scripts/(?:core|audio)/([A-Za-z0-9_]+)_test\.gd$")
 GD_TEST_SPAN = re.compile(r"^(?:scripts/(?:core|audio)/)?([A-Za-z0-9_]+)_test(?:\.gd)?$")
 
@@ -5196,7 +5204,7 @@ def branch_acceptance_commands(tree, desc, own=()):
     if "--" in ACCEPTANCE_ALIASES:
         for span in re.findall(r"`([^`\n]+)`", section):
             m = GD_TEST_SPAN.match(span.strip())
-            if m and _resolve_gd_test(tree, m.group(1)):
+            if m and m.group(1) not in SKIP_AUTO_GD_TESTS and _resolve_gd_test(tree, m.group(1)):
                 cmd = ACCEPTANCE_ALIASES["--"] + f"--t {m.group(1)}"
                 if cmd not in out:
                     out.append(cmd)
@@ -5251,7 +5259,7 @@ def acceptance_commands(desc):
                 arg = re.sub(r"^--\s+", "", span)
                 if not arg or arg == "--":
                     continue
-                if arg.split()[0] == "--shot" and "--headless" in ACCEPTANCE_ALIASES["--"]:
+                if "--headless" in ACCEPTANCE_ALIASES["--"] and _gpu_only_arg(arg):
                     continue
                 cmd = ACCEPTANCE_ALIASES["--"] + arg
             elif ACCEPTANCE_COMMANDS.match(span):
