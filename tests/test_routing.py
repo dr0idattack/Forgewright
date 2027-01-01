@@ -99,9 +99,10 @@ class SharedRoutingModuleTests(unittest.TestCase):
             routing.route_agent("Add chime", "Audio cue", {"kind": "sound", "difficulty": "easy"}, specialists=specs),
             "claude",
         )
-        # Configurable tie-break pool
+        # Configurable tie-break pool (at equal cost weights, pool order breaks ties)
         self.assertEqual(
-            routing.balance("codex", False, True, {"codex": 0, "antigravity": 0}, pool=("codex", "antigravity")),
+            routing.balance("codex", False, True, {"codex": 0, "antigravity": 0}, pool=("codex", "antigravity"),
+                            cost_weights={"codex": 0.5, "antigravity": 0.5}),
             "codex",
         )
 

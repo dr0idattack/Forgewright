@@ -308,23 +308,23 @@ class QuotaTests(unittest.TestCase):
 
 class BalanceTests(unittest.TestCase):
     def test_least_busy_agent_gets_codex_work(self):
-        # Owner 2026-12-29: keep Antigravity out of default general builds; ties go to opencode, then codex.
+        # Learned routing cold start: opencode (free), then antigravity (Ultra), then codex.
         self.assertEqual(balance("codex", art=False, codex_ok=True, loads={}), "opencode")
-        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"opencode": 1}), "opencode")
-        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"opencode": 2}), "codex")
-        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 2, "opencode": 1}), "opencode")
-        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 1, "opencode": 1}), "opencode")
+        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"opencode": 1}), "antigravity")
+        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"opencode": 1, "antigravity": 1}), "codex")
+        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 2, "antigravity": 1, "opencode": 1}), "opencode")
+        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 1, "antigravity": 1, "opencode": 1}), "opencode")
 
     def test_codex_out_of_quota_falls_back_to_opencode_and_claude(self):
         self.assertEqual(balance("codex", art=False, codex_ok=False, loads={}), "opencode")
-        self.assertEqual(balance("codex", art=False, codex_ok=False, loads={"opencode": 1}), "opencode")
+        self.assertEqual(balance("codex", art=False, codex_ok=False, loads={"opencode": 1}), "antigravity")
         # Antigravity out of quota: never pick it.
         self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 1, "opencode": 1}, agy_ok=False), "opencode")
         self.assertEqual(balance("codex", art=True, codex_ok=False, loads={}, agy_ok=False), "claude")  # linuxbox paints; Claude may run it
 
     def test_art_never_goes_to_opencode(self):
-        self.assertEqual(balance("codex", art=True, codex_ok=False, loads={"antigravity": 5}), "claude")
-        self.assertEqual(balance("codex", art=True, codex_ok=True, loads={"codex": 1}), "codex")
+        self.assertEqual(balance("codex", art=True, codex_ok=False, loads={"antigravity": 5}, agy_ok=False), "claude")
+        self.assertEqual(balance("codex", art=True, codex_ok=True, loads={"codex": 1, "antigravity": 2}), "codex")
 
     def test_animation_and_pose_issues_count_as_art(self):  # PLA-225 went to opencode
         from review import ART_WORDS
@@ -761,8 +761,8 @@ class AgyPrTextTests(unittest.TestCase):
         self.assertEqual(title, "PLA-9: Spinner sound too loud")
 
     def test_balance_skips_opencode_when_out_of_quota(self):
-        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 3}, opencode_ok=False), "codex")
-        self.assertEqual(balance("codex", art=False, codex_ok=False, loads={"antigravity": 3}, opencode_ok=False), "claude")
+        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 3}, opencode_ok=False, agy_ok=False), "codex")
+        self.assertEqual(balance("codex", art=False, codex_ok=False, loads={"antigravity": 3}, opencode_ok=False, agy_ok=False), "claude")
 
     def test_open_blocker_holds_issue(self):
         def issue(state):
@@ -1271,7 +1271,7 @@ class AgyPauseTest(unittest.TestCase):
         finally:
             review.linear, review.issue_label, review.log_label, review.check_model, review.local_trial, review.with_local_plan = saved
             review.local_plan = saved_plan
-        self.assertEqual(sorted(picks), ["codex", "opencode", "opencode"])
+        self.assertEqual(sorted(picks), ["antigravity", "codex", "opencode"])
 
     def test_router_difficulty_picks_the_claude_model(self):
         from review import agent_config
