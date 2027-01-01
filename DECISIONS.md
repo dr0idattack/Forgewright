@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2026-12-31: builders wait for a test lock and push before they end
+**Why:** in one lane, three Codex builder sessions in one day stopped a targeted test that waited for the shared
+simulator lock (held by the main gate or another worktree), then ended with work uncommitted or unpushed and no PR.
+Each one needed a rescue session; one issue needed two.
+**What:** `PR_LINT_RULE` (sent to every builder) says a lock wait is normal and to wait in the foreground, and to
+commit, push and open the PR with a failed or blocked check named, never to end with unsaved work.
+**Undo:** remove the two sentences from `PR_LINT_RULE` and the test `test_builders_wait_for_a_test_lock_and_push_before_they_end`.
+
 ## 2026-12-29: a review's targeted tests go first for the simulator lock
 **Why:** Five builders in one lane kept taking the simulator lock. A review waited 40 minutes for it three times, gave up each time, and its PR sat ready but unreviewed for over two hours.
 **Change:** `targeted_runner` sets `SIM_LOCK_PRIORITY=1`, as the main gate does, so new builder runs hold back while a review waits.

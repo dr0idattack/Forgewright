@@ -91,7 +91,9 @@ def targeted_tests(project, override=""):
 
 
 TARGETED_TESTS = targeted_tests(PROJECT, projectcfg.get("targeted_tests", "", local=False))
-PR_LINT_RULE = (TARGETED_TESTS + " Before you push, run `python3 ~/.cyrus/factory/pr_lint.py` in your worktree and fix every finding. "
+PR_LINT_RULE = (TARGETED_TESTS + " A test that waits for a shared lock is normal: wait for it in the foreground, never stop it. "
+                "When a check fails or cannot run, commit, push and open the PR with the failure named; "
+                "never end with work uncommitted or unpushed. Before you push, run `python3 ~/.cyrus/factory/pr_lint.py` in your worktree and fix every finding. "
                 "After you open or update the PR, run it with `--pr <N> --repo <repo>`. "
                 "The reviewer checks: every acceptance criterion in the spec; tests for each change; no bugs in the diff; "
                 "the PR body names the targeted test results and the head SHA, with no 'pending' or 'TODO'; "
