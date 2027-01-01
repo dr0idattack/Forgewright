@@ -6436,6 +6436,13 @@ def test_pr_work_runs_targeted_tests_not_the_full_gate():
     assert "names the gate result" not in _review.PR_LINT_RULE
 
 
+def test_builders_wait_for_a_test_lock_and_push_before_they_end():
+    # Three builder sessions in one day stopped a test that waited for the shared simulator lock, then ended
+    # with work uncommitted or unpushed and no PR; each needed a rescue session.
+    assert "wait for it in the foreground" in _review.PR_LINT_RULE
+    assert "never end with work uncommitted or unpushed" in _review.PR_LINT_RULE
+
+
 class SharedProbeTests(unittest.TestCase):
     def test_a_newer_probe_from_another_factory_wins(self):
         """2026-11-28: Apptwo still thought Codex was up (probe 17 min old) after Appone saw it out of quota;
