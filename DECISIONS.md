@@ -1322,3 +1322,7 @@ Static pool rules kept Antigravity out of general builds even on an Ultra subscr
 ## 2027-01-01: Tap Antigravity Ultra's separate weekly Claude Opus and Sonnet quota
 
 The owner's Antigravity Ultra subscription includes a separate weekly quota for `Claude Opus 5.5 (Medium)` and `Claude Sonnet 5.5 (Medium)` independent of the standalone Claude CLI limit. `TIERS["antigravity"]` now defines `claude_exec` and `claude_plan`, `routing.agent_config` parses spaced bracketed `[model=...]` tags without passing duplicate `--effort`, `agy_live_model` falls back to Antigravity's Claude bucket when both Gemini models are out of quota, `agy_claude_offload` paces up to 2 Claude builds per 24h onto Antigravity's Claude bucket (or unlimited when standalone Claude CLI is out of quota), and `run_reviewer` falls back to Antigravity's Claude bucket on a Claude CLI quota error. **Undo:** remove `agy_claude_offload` in `dispatch`, the quota fallback in `run_reviewer`, and `claude_exec`/`claude_plan` in `TIERS["antigravity"]`.
+
+## 2027-01-01: A builder that waits on a lock is not hung
+
+A builder's test runs waited over an hour on the shared simulator lock behind the main gate, and `mac/supervise.py` woke a supervisor for "may be hung". `lock_waiters` now counts a worktree whose `lockf` has no child process as waiting, like a queued session. A `lockf` that holds the lock has a child, so a hung test still shows. **Undo:** drop `lock_waiters` from the `queued` argument in `main`.

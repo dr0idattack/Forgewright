@@ -5,7 +5,7 @@ import tempfile
 import time
 import calendar
 
-from supervise import (find_problems, held_builders, last_events, loop_age, new_problems, newest_process_starts, no_pr_counts,
+from supervise import (find_problems, held_builders, last_events, lock_waiters, loop_age, new_problems, newest_process_starts, no_pr_counts,
                        queued_only, queued_sessions, quiet_issues, review_issues, reviewed_lately, session_activity,
                        session_starts)
 
@@ -200,6 +200,17 @@ class ProcessStartTests(unittest.TestCase):
         ps = "  3679   05:42\n  290   07:38\n   11 1-02:03:04\n   12   00:01\n"
         self.assertEqual(newest_process_starts(lsof, ps, NOW),
                          {"PLA-1495": NOW - (5 * 60 + 42), "PLA-9": NOW - (26 * 3600 + 3 * 60 + 4)})
+
+
+class LockWaitTests(unittest.TestCase):
+    """2027-01-01: a builder's test and balance runs waited 67 min on the shared simulator lock behind the
+    main gate. supervise woke Claude for 'may be hung'; a lockf with no child only waits for its turn."""
+
+    def test_lockf_with_no_child_waits(self):
+        lsof = "p21077\nn/Users/x/.cyrus/worktrees/PLA-44\np500\nn/Users/x/.cyrus/worktrees/PLA-45\n" \
+               "p600\nn/Users/x/dev/other\n"
+        ps = "21077 21076 lockf\n  500   499 lockf\n  501   500 bash\n  600     1 lockf\n"
+        self.assertEqual(lock_waiters(lsof, ps), {"PLA-44"})
 
 
 class NewProblemsTests(unittest.TestCase):

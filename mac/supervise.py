@@ -391,6 +391,21 @@ def process_issues():
     return set(re.findall(r"/\.cyrus/(?:agy-)?worktrees/(PLA-\d+)", out))
 
 
+def lock_waiters(lsof_out, ps_out):
+    """Issue keys with a worktree lockf that has no child (lsof -Fpn cwd, ps pid= ppid= comm=): it waits for a lock, not hung."""
+    rows = [l.split(None, 2) for l in ps_out.splitlines() if len(l.split()) >= 3]
+    parents = {r[1] for r in rows}
+    waiting = {r[0] for r in rows if os.path.basename(r[2].strip()) == "lockf" and r[0] not in parents}
+    out, pid = set(), None
+    for line in lsof_out.splitlines():
+        if line.startswith("p"):
+            pid = line[1:]
+        m = re.search(r"^n.*/\.cyrus/(?:agy-)?worktrees/(PLA-\d+)$", line)
+        if m and pid in waiting:
+            out.add(m.group(1))
+    return out
+
+
 def review_issues(out):
     """Issue keys with a live process in a review worktree (lsof -Fn cwd output): their review runs now."""
     return set(re.findall(r"/review-worktrees/(PLA-\d+)-", out))
@@ -444,7 +459,9 @@ def main():
     cyrus = cyrus_lines()
     live = {**held_builders(states), **live_issues(now, cyrus)}
     problems = find_problems(red, prs, live, log_age, now, no_pr_counts(lines, now), quiet_issues(live, cyrus, now, worktree_process_starts(now), linear_activity()),
-                             queued_only(cyrus, now, process_issues()),
+                             queued_only(cyrus, now, process_issues()) | lock_waiters(
+                                 subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpn"], capture_output=True, text=True).stdout,
+                                 subprocess.run(["ps", "-axo", "pid=,ppid=,comm="], capture_output=True, text=True).stdout),
                              review_issues(subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True,
                                                           text=True).stdout), moving)
     problems += setting_problems(BAD_REPOS)
