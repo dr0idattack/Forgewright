@@ -13,17 +13,17 @@ import routing  # noqa: E402
 
 
 class AgyQuotaGuardTests(unittest.TestCase):
-    def test_default_pool_excludes_antigravity(self):
-        self.assertNotIn("antigravity", routing.DEFAULT_POOL)
+    def test_default_pool_includes_antigravity_with_learned_scoring(self):
+        self.assertIn("antigravity", routing.DEFAULT_POOL)
         self.assertEqual(review.balance("codex", art=False, codex_ok=True, loads={}, agy_ok=True), "opencode")
-        self.assertEqual(review.balance("codex", art=True, codex_ok=False, loads={}, agy_ok=True), "claude")
+        self.assertEqual(review.balance("codex", art=True, codex_ok=False, loads={}, agy_ok=False), "claude")
         # Explicit project opt-in via pool still works.
         self.assertEqual(
             review.balance("codex", art=False, codex_ok=True, loads={}, agy_ok=True, pool=("antigravity", "codex")),
             "antigravity",
         )
 
-    def test_github_default_order_excludes_antigravity(self):
+    def test_github_default_order_prefers_opencode_and_respects_health(self):
         issue = {"title": "Fix crash", "description": "Fix startup crash"}
         label = {"kind": "code", "difficulty": "medium", "reason": "bug"}
         picked = routing.route_github_issue(
@@ -34,13 +34,13 @@ class AgyQuotaGuardTests(unittest.TestCase):
             lane_ok_map={"antigravity": True, "opencode": True, "codex": True},
         )
         self.assertEqual(picked, "opencode")
-        # Even when opencode and codex are busy/down, default general routing falls back to claude over antigravity.
+        # When antigravity is down, falls back to claude.
         picked2 = routing.route_github_issue(
             issue,
             label,
             available_lanes=("antigravity", "claude"),
             loads={},
-            lane_ok_map={"antigravity": True, "claude": True},
+            lane_ok_map={"antigravity": False, "claude": True},
         )
         self.assertEqual(picked2, "claude")
 

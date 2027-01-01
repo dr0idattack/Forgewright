@@ -149,6 +149,7 @@ TIERS = routing.merge_tiers(TIERS, projectcfg.get("tiers", {}, local=False))
 ROUTE_POOL = routing.parse_list_setting(projectcfg.get("route_pool", (), local=False)) or None
 ROUTE_SPECIALISTS = {k: routing.canonical_vendor(v)
                      for k, v in routing.parse_dict_setting(projectcfg.get("route_specialists", {}, local=False)).items()} or None
+ROUTE_COST_WEIGHTS = routing.merge_cost_weights(routing.DEFAULT_COST_WEIGHTS, projectcfg.get("route_cost_weights", {}, local=False))
 CODEX_MODEL = TIERS["codex"]["exec"]
 AGY_MODEL = TIERS["antigravity"]["exec"][0]
 GROK_MODEL = TIERS["grok"]["exec"][0]
@@ -547,11 +548,33 @@ def route_agent(title, description, label=None):
                                keyword_fn=keyword_label, specialists=ROUTE_SPECIALISTS)
 
 
-def balance(agent, art, codex_ok, loads, opencode_ok=True, agy_ok=True, grok_ok=False, pool=None):
-    """Spread general work over the least busy builder. Specialists keep their builder. Art never goes to
-    opencode. Default pool keeps antigravity out of general builds (owner 2026-12-29): ties prefer opencode, then codex."""
-    return routing.balance(agent, art, codex_ok, loads, opencode_ok=opencode_ok, agy_ok=agy_ok,
-                           grok_ok=grok_ok, pool=ROUTE_POOL if pool is None else pool)
+def current_models():
+    """Active default execution model per vendor, used to auto-reset learned scores when a model changes."""
+    return {
+        "opencode": oc_local_model(),
+        "codex": TIERS["codex"]["exec"],
+        "antigravity": TIERS["antigravity"]["exec"][0],
+        "claude": TIERS["claude"]["exec"],
+        "grok": TIERS["grok"]["exec"][0],
+    }
+
+
+def balance(agent, art, codex_ok, loads, opencode_ok=True, agy_ok=True, grok_ok=False, pool=None,
+            st=None, label=None, outcomes=None, models=None, quota_hits=None, cost_weights=None, now=None):
+    """Pick the highest-scoring healthy builder in `pool`. Specialists keep their builder. Art/hard never goes to
+    opencode. Cold start prefers opencode twice, then codex, then antigravity."""
+    if st is not None:
+        outcomes = st.get("builder_outcomes") if outcomes is None else outcomes
+        quota_hits = st.get("quota_hits") if quota_hits is None else quota_hits
+        models = current_models() if models is None else models
+        now = time.time() if now is None else now
+    cw = ROUTE_COST_WEIGHTS if cost_weights is None else cost_weights
+    return routing.balance(
+        agent, art, codex_ok, loads, opencode_ok=opencode_ok, agy_ok=agy_ok,
+        grok_ok=grok_ok, pool=ROUTE_POOL if pool is None else pool,
+        outcomes=outcomes, models=models, quota_hits=quota_hits, cost_weights=cw,
+        kind=(label or {}).get("kind"), difficulty=(label or {}).get("difficulty"), now=now,
+    )
 
 
 def agent_loads(issues):
@@ -620,6 +643,8 @@ def probe_cached(st, name, args, input=None, seen=None):
         return st.get(f"{name}_ok", True)
     ok, problem = probe(args, cwd=SOURCE, input=input, seen=seen)
     st[f"{name}_checked"], st[f"{name}_ok"] = time.time(), ok
+    if not ok and not problem:
+        record_quota_hit(st, routing.canonical_vendor(name.split("-")[0]))
     if problem:
         alarm(st, f"probe-{name}", f"{PROJECT} factory: {name} CLI is broken",
               f"The {name} probe failed for a reason other than quota, so the factory stopped routing to it.\n\n"
@@ -673,6 +698,8 @@ def record_probe(st, model, returncode, output, now):
     if returncode == 0 and re.search(r"\bok\b", output or "", re.I):
         down.pop(model, None)
         return True
+    if parse_quota(output) is not None:
+        record_quota_hit(st, "opencode", now=now)
     down[model] = now + (parse_quota(output) or DOWN_SECS)
     return False
 
@@ -2973,10 +3000,19 @@ def review(pr, st=None):
     ok = v["verdict"] == "pass"
     set_status(sha, "success" if ok else "failure", f"{reviewer}: {v['verdict']}" + (f", {FAST_TRACK}" if small else ""))
     print(f"review PR #{pr['number']} ({key}): {v['verdict']} by {reviewer}")
-    if CURRENT.get("st") is not None:  # pass state, saved at the end of the pass (or merged from review-job)
-        record_review(CURRENT["st"], key, v["verdict"], time.time(), lessons_version(), fail_kinds(v, reviewer),
-                      lessons_arm(key), reviewer=reviewer, builder=builder)
     failures = pr_fail_rounds(pr["number"])
+    if CURRENT.get("st") is not None:  # pass state, saved at the end of the pass (or merged from review-job)
+        now_ts = time.time()
+        record_review(CURRENT["st"], key, v["verdict"], now_ts, lessons_version(), fail_kinds(v, reviewer),
+                      lessons_arm(key), reviewer=reviewer, builder=builder)
+        if builder and ((ok and failures == 0) or (not ok and failures == 1)):
+            lbl = (CURRENT["st"].get("router") or {}).get(iss["id"], {}).get("label") or {}
+            started = (CURRENT["st"].get("dispatched_at") or {}).get(key)
+            elapsed = max(0, int(now_ts - started)) if started else None
+            m_tag = re.search(r"\bmodel=([\w./:-]+)", (iss.get("description") or "").replace("\\", ""))
+            model = m_tag.group(1) if m_tag else current_models().get(builder, "")
+            record_outcome(CURRENT["st"], builder, model, lbl.get("kind", "code"), lbl.get("difficulty", "medium"),
+                           "pass_1st" if ok else "fail_1st", elapsed_s=elapsed, now=now_ts)
     if ok:
         if not small and not auto_merge_ok(pr_files(pr["number"]), iss["description"]):
             set_state(iss["id"], "fx:needs-owner")
@@ -3653,6 +3689,30 @@ def record_review(st, key, verdict, now, version="", kinds=(), arm="", reviewer=
         st["reviewer_verdicts"] = rv
 
 
+def record_outcome(st, vendor, model, kind, difficulty, outcome, elapsed_s=None, now=None):
+    """Keep rolling 28-day builder outcomes for learned routing: [ts, vendor, model, kind, difficulty, outcome, elapsed_s]."""
+    now = time.time() if now is None else now
+    cutoff = now - routing.OUTCOME_PERIOD
+    rows = [r for r in st.get("builder_outcomes", []) if len(r) >= 6 and r[0] >= cutoff]
+    rows.append([
+        int(now), routing.canonical_vendor(vendor), model or "",
+        kind or "code", difficulty or "medium", outcome,
+        int(elapsed_s) if elapsed_s is not None else 0,
+    ])
+    st["builder_outcomes"] = rows
+
+
+def record_quota_hit(st, vendor, now=None):
+    """Keep rolling 7-day quota hit timestamps per vendor so learned routing backs off pressured subscriptions."""
+    now = time.time() if now is None else now
+    cutoff = now - routing.QUOTA_PERIOD
+    v = routing.canonical_vendor(vendor)
+    qh = st.setdefault("quota_hits", {})
+    hits = [ts for ts in (qh.get(v) or ()) if isinstance(ts, (int, float)) and ts >= cutoff]
+    hits.append(int(now))
+    qh[v] = hits
+
+
 TOKENS_USED = re.compile(r"tokens used[:\s]*([\d,]+)", re.I)  # codex exec prints "tokens used" then the count
 TOKENS_JSON = re.compile(r'"(?:input|output)_tokens":\s*(\d+)')
 
@@ -3905,7 +3965,7 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
                 desc, agent = trial, "opencode"
         if agent == "codex" and "agent=" not in desc.replace("\\", "") and not routing.is_specialist(label, ROUTE_SPECIALISTS):
             agent = balance(agent, no_opencode(label), codex_ok(st), agent_loads(issues),
-                            opencode_up(st), agy_ok(st), grok_ok(st))  # balanced work runs on Kimi (Go)
+                            opencode_up(st), agy_ok(st), grok_ok(st), st=st, label=label)
         log_label(i, label, agent)
         art = bool(label) and label.get("kind") == "art"
         difficulty = label.get("difficulty") if label else None
@@ -3924,6 +3984,7 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
             active -= 1  # this builder is full: the issue waits for a later pass
             continue
         used[agent] = used.get(agent, 0) + 1
+        st.setdefault("dispatched_at", {})[i["identifier"]] = int(time.time())
         if needs_prebuild_plan(desc, difficulty, cfg.get("model")):
             plan = local_plan(i["title"], desc, i["identifier"])
             if plan:
@@ -4222,6 +4283,7 @@ def note_agy_quota(st, log, now=None, model=None):
             st.setdefault("agy_model_down", {})[model] = now + wait
         else:
             st["agy_down_until"] = now + wait
+        record_quota_hit(st, "antigravity", now=now)
 
 
 def side_quota_hit(lane, st, key, log):
@@ -4837,7 +4899,10 @@ def plan_github(issues, st):
                     i, label, tuple(GITHUB_LANES), loads, ok_map,
                     builder_fn=builder_for, keyword_fn=keyword_label,
                     specialists=ROUTE_SPECIALISTS, pool=ROUTE_POOL,
+                    outcomes=st.get("builder_outcomes"), models=current_models(),
+                    quota_hits=st.get("quota_hits"), cost_weights=ROUTE_COST_WEIGHTS, now=time.time(),
                 )
+                st.setdefault("dispatched_at", {})[i["identifier"]] = int(time.time())
                 log_label(i, label, picked)
                 owner_lb = OWNER_FOR_LANE.get(picked, "owner:local")
                 routed_new = True
@@ -6098,6 +6163,10 @@ def run_pass(st):
                 for k in sorted(idle - set(st.get("idle", []))):  # log each one once
                     i = by_key.get(k)
                     if k not in waiting and i and no_pr_takeover(st.setdefault("no_pr", {}), k, i["description"]):
+                        prev = builder_for(i["description"])
+                        lbl = (st.get("router") or {}).get(i["id"], {}).get("label") or {}
+                        record_outcome(st, prev, current_models().get(prev, ""), lbl.get("kind", "code"),
+                                       lbl.get("difficulty", "medium"), "takeover")
                         new = to_claude(i["description"])
                         set_description(i["id"], new)
                         comment(i["id"], with_spec(f"{AT} [agent=claude] The builder ended twice with no PR, so Claude "
@@ -6898,6 +6967,10 @@ def heal_prs(st, prs, issues, live, now):
                        session_running(live, key) or key in active_lane_keys(st),
                        art=is_art_issue(iss), crashed=key in crashed_keys):
             st["rerouted"].append(pr["headRefOid"])
+            prev = builder_for(iss["description"])
+            lbl = (st.get("router") or {}).get(iss["id"], {}).get("label") or {}
+            record_outcome(st, prev, current_models().get(prev, ""), lbl.get("kind", "code"),
+                           lbl.get("difficulty", "medium"), "takeover")
             set_description(iss["id"], to_claude(iss["description"]))
             if BACKEND == "github":
                 for lb in list(iss.get("labels") or ()):

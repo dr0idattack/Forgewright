@@ -475,6 +475,38 @@ def review_health(lanes, now, days=7):
     return parts
 
 
+def routing_health(lanes, now, models=None, cost_weights=None):
+    """Aggregate 28-day learned routing scorecard across all lane state files."""
+    import routing as _routing
+    outcomes = []
+    quota_hits = {}
+    for st in lanes:
+        outcomes.extend(st.get("builder_outcomes") or ())
+        for v, hits in (st.get("quota_hits") or {}).items():
+            quota_hits.setdefault(v, []).extend(hits or ())
+    if not outcomes and not any(quota_hits.values()):
+        return []
+    vendors = [v for v in ("opencode", "antigravity", "codex", "claude")
+               if any(len(r) >= 6 and r[1] == v for r in outcomes) or quota_hits.get(v)]
+    parts = []
+    for v in vendors:
+        s = _routing.vendor_stats(v, outcomes, model=(models or {}).get(v), now=now)
+        qh = _routing.recent_quota_hits(quota_hits, v, now=now)
+        sc = _routing.builder_score(v, outcomes=outcomes, model=(models or {}).get(v),
+                                    quota_hits=quota_hits, cost_weights=cost_weights, now=now)
+        pct = f"{round(100 * s['passes'] / s['n'])}% 1st ({s['passes']}/{s['n']})" if s["n"] else "no runs"
+        bits = [f"{v} {pct}"]
+        if s["median_s"]:
+            bits.append(f"{max(1, round(s['median_s'] / 60))}m")
+        if s["takeovers"]:
+            bits.append(f"{s['takeovers']} tov")
+        if qh:
+            bits.append(f"{qh}q")
+        bits.append(f"sc {sc:.2f}")
+        parts.append(" · ".join(bits))
+    return parts
+
+
 def test_kind(cmd):
     """Kind of test run from the program (and, for a shell, its script); None when the command only mentions one."""
     argv = cmd.split()
@@ -923,8 +955,10 @@ def page():
     pd = project_data()
     if pd:
         rh = review_health(lanes, now)
+        rth = routing_health(lanes, now)
         project = (project_table(projects, pd, datetime.date.today())
-                   + (f'<div class="nums"><span class="nl">Health 7d, all projects</span>{"".join(f"<span>{e(x)}</span>" for x in rh)}</div>' if rh else ""))
+                   + (f'<div class="nums"><span class="nl">Health 7d, all projects</span>{"".join(f"<span>{e(x)}</span>" for x in rh)}</div>' if rh else "")
+                   + (f'<div class="nums"><span class="nl">Routing 28d, all projects</span>{"".join(f"<span>{e(x)}</span>" for x in rth)}</div>' if rth else ""))
     else:
         project = '<div class="empty">Loading project stats…</div>'
     chips = lambda pr: "".join(f'<span class=chip>{e(l["name"])}</span>' for l in pr.get("labels", []))
