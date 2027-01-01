@@ -310,7 +310,8 @@ class BalanceTests(unittest.TestCase):
     def test_least_busy_agent_gets_codex_work(self):
         # Owner 2026-12-29: keep Antigravity out of default general builds; ties go to opencode, then codex.
         self.assertEqual(balance("codex", art=False, codex_ok=True, loads={}), "opencode")
-        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"opencode": 1}), "codex")
+        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"opencode": 1}), "opencode")
+        self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"opencode": 2}), "codex")
         self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 2, "opencode": 1}), "opencode")
         self.assertEqual(balance("codex", art=False, codex_ok=True, loads={"codex": 1, "opencode": 1}), "opencode")
 
@@ -577,10 +578,10 @@ class ModelTierTests(unittest.TestCase):
         })
         self.assertEqual(TIERS["codex"], {"plan": "gpt-6.1-terra", "exec": "gpt-6.1-terra", "easy": "gpt-6-luna"})
         self.assertEqual(TIERS["opencode"], {
-            "plan": "opencode-go/kimi-k3.1-pro",
+            "plan": "linuxbox/linuxbox-model",
             "exec": "opencode/muse-ember-1.1-free",  # owner 2026-12-18: Ember or brainiac more than Kimi
             "easy": "linuxbox/linuxbox-model",
-            "free": "opencode-go/kimi-k3.1-pro",  # the fallback while Ember is down
+            "free": "opencode/deepseek-v4.1-flash-free",  # free fallback (no OpenCode Go sub)
         })
 
     def test_argon_override_is_replaced_with_the_exec_model(self):  # owner 2026-11-27: never Argon
@@ -646,7 +647,7 @@ class ModelTierTests(unittest.TestCase):
         self.assertEqual(agent_config("codex", "Add unit test", "[model=gpt-6.1-sol]")["model"], "gpt-6.1-terra")
 
         opencode_plan = agent_config("opencode", "Spec dialogue flow for boss intro", "")
-        self.assertEqual(opencode_plan, {"agent": "opencode", "tier": "plan", "model": "opencode-go/kimi-k3.1-pro"})
+        self.assertEqual(opencode_plan, {"agent": "opencode", "tier": "plan", "model": "linuxbox/linuxbox-model"})
         opencode_exec = agent_config("opencode", "Rewrite dialogue quips for rivet vendor", "")
         self.assertEqual(opencode_exec, {"agent": "opencode", "tier": "exec", "model": "opencode/muse-ember-1.1-free"})
 
@@ -1266,11 +1267,11 @@ class AgyPauseTest(unittest.TestCase):
         try:
             issue = lambda k: {"identifier": k, "id": k, "title": "Fix the thing", "delegate": None, "priority": 2,
                                "description": "Fix it.", "state": {"type": "unstarted"}}
-            review.dispatch([issue("PLA-1"), issue("PLA-2")], st)
+            review.dispatch([issue("PLA-1"), issue("PLA-2"), issue("PLA-3")], st)
         finally:
             review.linear, review.issue_label, review.log_label, review.check_model, review.local_trial, review.with_local_plan = saved
             review.local_plan = saved_plan
-        self.assertEqual(sorted(picks), ["codex", "opencode"])
+        self.assertEqual(sorted(picks), ["codex", "opencode", "opencode"])
 
     def test_router_difficulty_picks_the_claude_model(self):
         from review import agent_config
@@ -2473,7 +2474,7 @@ class FallbackModelTest(unittest.TestCase):
     def test_cloud_down_free_up_uses_the_free_model(self):
         from review import fallback_model, TIERS
         free = TIERS["opencode"]["free"]
-        self.assertEqual(free, "opencode-go/kimi-k3.1-pro")  # owner 2026-12-18: Ember builds, Kimi stands in
+        self.assertEqual(free, "opencode/deepseek-v4.1-flash-free")  # free fallback (no OpenCode Go sub)
         self.assertEqual(fallback_model(FLINT, lambda m: m in (free, LOCAL)), free)
 
     def test_opencode_up_when_only_the_free_model_is_up(self):

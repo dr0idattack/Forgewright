@@ -139,10 +139,10 @@ TIERS = {
         "easy": "gpt-6-luna",
     },
     "opencode": {
-        "plan": "opencode-go/kimi-k3.1-pro",  # owner subscribed to OpenCode Go 2026-12-03 (free tier limit is account-wide)
+        "plan": f"{localcfg.BOX}/{localcfg.BOX}-model",  # local model replaces paid OpenCode Go (owner 2027-01-01)
         "exec": "opencode/muse-ember-1.1-free",  # owner 2026-12-18: use Ember or brainiac more than Kimi
         "easy": f"{localcfg.BOX}/{localcfg.BOX}-model",  # linuxbox Qwen4-35B-A3B (opencode.jsonc linuxbox-model, 2026-12-04)
-        "free": "opencode-go/kimi-k3.1-pro",  # the fallback while Ember is down (name kept: fallback_model reads it)
+        "free": "opencode/deepseek-v4.1-flash-free",  # free fallback while Ember is down (name kept: fallback_model reads it)
     },
 }
 TIERS = routing.merge_tiers(TIERS, projectcfg.get("tiers", {}, local=False))

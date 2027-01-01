@@ -1310,3 +1310,7 @@ A review job ended mid-pass and converted its PR to draft with an arbiter fix qu
 ## 2026-12-31: Allow tracked .import edits when the spec names .import
 
 A card asked to set `loop=true` in tracked `.ogg.import` sidecars without changing the audio files. `pr_lint.py` flagged them as stray sidecars, trapping the PR between the pre-check and the reviewer until the arbiter had to force-merge. `pr_lint.lint` now skips the stray-sidecar finding for modified (not newly added) `.import` files when `spec` mentions `.import`. **Undo:** remove the `spec_wants_import` check in `pr_lint.lint`.
+
+## 2027-01-01: Drop OpenCode Go defaults and bias general builds toward local/free OpenCode
+
+Fifty days of factory logs showed paid OpenCode Go (`opencode-go/kimi-k3.1-pro`) handled only 13 reviewed cards, while local Glimmer (63% first-try pass) and free `opencode/deepseek-v4.1-flash-free` (85% first-try pass) outperformed it at zero cloud cost. With lower Claude and Codex subscription capacity, the owner wants Claude and Codex focused on planning, reviews, hard/art cards, and rescues instead of routine coding. `TIERS["opencode"]["plan"]` now uses the local model, `TIERS["opencode"]["free"]` uses `opencode/deepseek-v4.1-flash-free`, and `routing.balance` gives `opencode` a `-1` load bias so it absorbs two general builds before spilling to Codex. **Undo:** restore `opencode-go/kimi-k3.1-pro` in `review.TIERS["opencode"]` and remove the `-1` bias in `routing.balance`.
