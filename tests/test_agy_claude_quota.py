@@ -71,6 +71,39 @@ class AgyClaudeQuotaTests(unittest.TestCase):
         self.assertEqual(calls[1][0], "agy")
         self.assertIn(review.TIERS["antigravity"]["claude_exec"][0], calls[1])
 
+    def test_dispatch_with_empty_state_does_not_probe_claude_or_agy(self):
+        delegated = []
+
+        def fake_delegate(issue_id, desc):
+            delegated.append((issue_id, desc))
+
+        with mock.patch.object(review, "delegate_to_factory", side_effect=fake_delegate), \
+             mock.patch.object(review, "issue_label", return_value=None), \
+             mock.patch.object(review, "claude_ok", side_effect=AssertionError("must not probe")), \
+             mock.patch.object(review, "agy_claude_ok", side_effect=AssertionError("must not probe")):
+            review.dispatch([{"identifier": "PLA-1", "id": "1", "title": "Fix bug", "delegate": None,
+                              "description": "[agent=claude]\n\nFix it.", "state": {"type": "unstarted"}}], {})
+        self.assertTrue(delegated)
+        self.assertIn("agent=claude", delegated[0][1])
+
+    def test_dispatch_offloads_when_claude_checked_and_down(self):
+        st = {"claude_checked": 1_800_000_000, "claude_ok": False}
+        updated = []
+
+        def fake_set_description(issue_id, desc, **kwargs):
+            updated.append((issue_id, desc))
+
+        issue = {"identifier": "PLA-1", "id": "1", "title": "Fix bug", "delegate": None,
+                 "description": "[agent=claude]\n\nFix it.", "state": {"type": "unstarted"}}
+        with mock.patch.object(review, "set_description", side_effect=fake_set_description), \
+             mock.patch.object(review, "issue_label", return_value=None), \
+             mock.patch.object(review, "claude_ok", return_value=False), \
+             mock.patch.object(review, "agy_claude_ok", return_value=True):
+            review.dispatch([issue], st)
+        self.assertTrue(updated)
+        self.assertIn("[agent=antigravity]", updated[0][1])
+        self.assertIn(review.TIERS["antigravity"]["claude_exec"][0], updated[0][1])
+
 
 if __name__ == "__main__":
     unittest.main()

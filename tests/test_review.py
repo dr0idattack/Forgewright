@@ -41,7 +41,7 @@ _real_sh = _review.sh
 
 
 def _local_sh(*args, **kw):
-    if args and args[0] in ("gh", "claude", "codex", "agy", "opencode", "git"):
+    if args and os.path.basename(str(args[0])) in ("gh", "claude", "codex", "agy", "opencode", "git"):
         _no_side_effects()
     return _real_sh(*args, **kw)
 
@@ -4549,7 +4549,7 @@ class RouterTests(unittest.TestCase):
              mock.patch.object(review, "codex_ok", lambda st: False), \
              mock.patch.object(review, "agy_ok", lambda st: False), \
              mock.patch.object(review, "grok_ok", lambda st: False), \
-             mock.patch.object(review, "opencode_ok", lambda st: True), \
+             mock.patch.object(review, "opencode_up", lambda st: True), \
              contextlib.redirect_stdout(out):
             review.dispatch([issue], {})
         self.assertIn("agent=claude", calls[-1]["d"].replace("\\", ""))  # art never opencode; codex and agy out

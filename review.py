@@ -4046,7 +4046,7 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
         difficulty = label.get("difficulty") if label else None
         if agent == "claude" and not fixes_red and (
             (used.get("antigravity", 0) == 0 and (st.get("antigravity_checked") or st.get("antigravity-claude_checked")))
-            or not claude_ok(st)
+            or (st.get("claude_checked") and not claude_ok(st))
         ):
             offload = agy_claude_offload(st, agent, desc, art=art, difficulty=difficulty)
             if offload:
