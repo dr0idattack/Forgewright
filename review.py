@@ -127,6 +127,8 @@ TIERS = {
         "exec": ("gemini-helium", "medium"),  # owner 2026-12-22: Helium for easy/medium execution
         "art": ("gemini-4-neon", "medium"),  # owner 2026-11-19: Neon for art
         "easy": ("gemini-helium", "medium"),  # Helium for easy execution
+        "claude_exec": ("Claude Sonnet 5.5 (Medium)", ""),  # Ultra sub separate weekly Sonnet quota
+        "claude_plan": ("Claude Opus 5.5 (Medium)", ""),  # Ultra sub separate weekly Opus quota
     },
     "grok": {  # owner 2026-11-30: Grok CLI, its own agent and side slot (Cyrus has no Grok runner)
         "plan": ("grok-4.7", "high"),
@@ -1338,10 +1340,73 @@ def agy_other(model):
     return plan if model == ex else ex
 
 
+def agy_claude_model(tier_or_model="exec"):
+    """Antigravity Ultra's separate weekly Claude model for a tier or Claude model name."""
+    s = str(tier_or_model or "").lower()
+    if any(w in s for w in ("opus", "plan", "art", "hard")):
+        return TIERS["antigravity"]["claude_plan"][0]
+    return TIERS["antigravity"]["claude_exec"][0]
+
+
 def agy_live_model(st, model, now=None):
-    """The model to run: the other one while this one's quota is spent (2026-11-27: Hydrogen out 132 h, Neon fine).
-    """
-    return agy_other(model) if st.get("agy_model_down", {}).get(model, 0) > (now or time.time()) else model
+    """The model to run: swap to the other Gemini model if spent, then Antigravity's separate Claude quota."""
+    now = now or time.time()
+    down = st.get("agy_model_down") or {}
+    if down.get(model, 0) <= now:
+        return model
+    other = agy_other(model)
+    if other != model and down.get(other, 0) <= now:
+        return other
+    want_plan = model == TIERS["antigravity"]["plan"][0]
+    cl_model = agy_claude_model("plan" if want_plan else "exec")
+    if down.get(cl_model, 0) <= now:
+        return cl_model
+    return other
+
+
+def agy_claude_ok(st, model=None, now=None):
+    """True when Antigravity's separate weekly Claude Opus/Sonnet quota is available."""
+    now = now or time.time()
+    if agy_off_until(now):
+        return False
+    m = model or agy_claude_model("exec")
+    if (st.get("agy_model_down") or {}).get(m, 0) > now:
+        return False
+    seen = {}
+    ok = probe_cached(st, "antigravity-claude", agy_command(m, "Run: pwd. Then reply with: ok", effort="", timeout="2m"), seen=seen)
+    secs = agy_reset_seconds(seen.get("text"))
+    if secs is not None:
+        st.setdefault("agy_model_down", {})[m] = now + secs + 60
+        record_quota_hit(st, "antigravity", now=now)
+        return False
+    return ok
+
+
+AGY_CLAUDE_DAILY_CAP = 2  # pace Ultra's separate weekly Opus/Sonnet bucket across the week
+
+
+def agy_claude_offload(st, agent, desc, art=False, difficulty=None, now=None, daily_cap=AGY_CLAUDE_DAILY_CAP):
+    """When a card targets `claude`, offload to Antigravity's separate weekly Claude Opus/Sonnet quota
+    up to `daily_cap` times per 24h (or unlimited while standalone Claude CLI is out of quota)."""
+    if agent != "claude":
+        return None
+    now = now or time.time()
+    if agy_off_until(now):
+        return None
+    want_opus = bool(art or difficulty == "hard" or re.search(r"\bmodel=opus\b", (desc or "").replace("\\", "")))
+    target = agy_claude_model("plan" if want_opus else "exec")
+    if (st.get("agy_model_down") or {}).get(target, 0) > now:
+        return None
+    cl_up = claude_ok(st)
+    runs = [ts for ts in (st.get("agy_claude_runs") or ()) if isinstance(ts, (int, float)) and now - ts < 7 * 86400]
+    runs_24h = sum(1 for ts in runs if now - ts < 86400)
+    if cl_up and runs_24h >= daily_cap:
+        return None
+    if not agy_claude_ok(st, target, now=now):
+        return None
+    runs.append(int(now))
+    st["agy_claude_runs"] = runs
+    return ("antigravity", target)
 
 
 AGY_OFF_UNTIL = projectcfg.get("agy_off_until", "")  # owner switch "YYYY-MM-DD HH:MM" (local): no Antigravity until then
@@ -2765,13 +2830,23 @@ def run_arbiter(cwd, text, builder=""):
 
 def run_reviewer(reviewer, cwd, text, builder=""):
     if reviewer == "claude":
+        rm = review_model(reviewer, builder)
         r = sh("claude" if shutil.which("claude") else CLAUDE, "-p", "--output-format", "text",
-               "--model", review_model(reviewer, builder),
+               "--model", rm,
                "--allowedTools", CLAUDE_READ_ONLY,
                cwd=cwd, input=text)
+        out = r.stdout + "\n" + r.stderr[-2000:]
+        if (r.returncode != 0 or not r.stdout.strip()) and parse_quota(out) is not None and not agy_off_until():
+            st = CURRENT.get("st") or {}
+            cl_m = agy_claude_model(rm)
+            if (st.get("agy_model_down") or {}).get(cl_m, 0) <= time.time():
+                r2 = sh(*agy_command(cl_m, text, effort="", timeout="15m"), cwd=cwd)
+                return r2.stdout + "\n" + r2.stderr[-2000:]
+        return out
     elif reviewer == "antigravity":
         m, eff = TIERS["antigravity"]["exec"]
-        r = sh(*agy_command(m, text, effort=eff, timeout="15m"), cwd=cwd)  # reviews take 1-5 min; longer is hung
+        live_m = agy_live_model(CURRENT.get("st") or {}, m)
+        r = sh(*agy_command(live_m, text, effort="" if live_m != m and "(" in live_m else eff, timeout="15m"), cwd=cwd)  # reviews take 1-5 min; longer is hung
     elif reviewer == "opencode":
         r = sh(OPENCODE, "run", "-m", TIERS["opencode"]["exec"], "--format", "default", text, cwd=cwd)
     elif reviewer == localcfg.BOX:
@@ -3969,6 +4044,15 @@ def dispatch(issues, st, idle=frozenset(), others=None, slots=None):
         log_label(i, label, agent)
         art = bool(label) and label.get("kind") == "art"
         difficulty = label.get("difficulty") if label else None
+        if agent == "claude" and not fixes_red and (
+            (used.get("antigravity", 0) == 0 and (st.get("antigravity_checked") or st.get("antigravity-claude_checked")))
+            or not claude_ok(st)
+        ):
+            offload = agy_claude_offload(st, agent, desc, art=art, difficulty=difficulty)
+            if offload:
+                agent, agy_cl_model = offload
+                desc = re.sub(r"\\?\[(?:agent|builder)=[a-z]+\\?\]\s*|\\?\[model=[^\]\\]*\\?\]\s*", "", desc)
+                desc = f"[agent=antigravity] [model={agy_cl_model}]\n\n" + desc.lstrip()
         desc = fable_cap(tagged_description(agent, i["title"], desc, art, difficulty), i, issues)
         cfg = agent_config(agent, i["title"], desc, art, difficulty)
         if agent == "opencode":  # cloud model out of quota: the local model takes the work, else Claude
