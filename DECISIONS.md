@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, and how to undo it.
 
+## 2027-01-01: the last side-lane fix round goes to the back of the queue
+**Why:** a side lane with one slot takes fix rounds oldest PR first. One PR failed and hung round after round, so it
+took the slot each time and a newer failed PR waited 44 minutes with no builder.
+**Change:** `run_side` saves the issue of each fix round in `<job>_last_fix`; `fix_round_order` puts that issue last.
+**Undo:** revert the PR; the state key is then unused.
+
 ## 2026-12-31: bounded fresh-session local self-review before PR push (`local_self_review`)
 **Why:** Local open-weight builds often stop before verifying edge cases or missing tests, spending a cloud review round on defects the same local model can catch cleanly in a fresh session with zero cloud tokens.
 **Change:** Added `lanes.should_self_review()` and `lanes.local_self_review_prompt()` (injecting pre-PR lint nudges only when findings exist) and wired `_start_local_self_review()` into `review._reap_side_job()` with a strict 1-pass cap (`job["self_reviewed"] = True`). Off by default; opt in per project/host via `local_self_review = true` (`FACTORY_LOCAL_SELF_REVIEW=1`), registered in `projectcfg.KNOWN`.

@@ -1809,6 +1809,12 @@ class HealTest(unittest.TestCase):
         self.assertFalse(any(st.get(k) for k in st if k.endswith("_fixed")))  # the round stays due for a later pass
         self.assertTrue(self.side_round_started({"PLA-9"})[0])
 
+    def test_side_fix_round_records_its_issue_as_the_last(self):
+        """2027-01-01: the last fixed issue goes to the back of the next fix-round order."""
+        started, st = self.side_round_started(set())
+        self.assertTrue(started)
+        self.assertEqual(st.get("agy_last_fix"), "PLA-1640")
+
     def test_pr_linked_in_another_repo_counts_as_a_pr(self):
         """PLA-1140 (2026-12-05): its PR was forgewright #8, not a appone PR, so the factory woke it twice."""
         import review
@@ -5194,6 +5200,13 @@ class AgyConflictTests(unittest.TestCase):
         from review import fix_round_order
         prs = [{"number": 869}, {"number": 867}, {"number": 868}]
         self.assertEqual([p["number"] for p in fix_round_order(prs)], [867, 868, 869])
+
+    def test_the_last_fixed_pr_waits_behind_the_others(self):
+        # #956 took the one lane for round after round, so #957 waited 44 minutes with no builder (2027-01-01)
+        from review import fix_round_order
+        prs = [{"number": 957, "headRefName": "antigravity/pla-1847"}, {"number": 956, "headRefName": "antigravity/pla-1842"}]
+        self.assertEqual([p["number"] for p in fix_round_order(prs, last="PLA-1842")], [957, 956])
+        self.assertEqual([p["number"] for p in fix_round_order(prs)], [956, 957])
 
     def test_conflicting_antigravity_pr_gets_a_fix_round(self):
         from review import agy_round_due
