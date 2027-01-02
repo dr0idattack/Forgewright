@@ -1332,3 +1332,7 @@ The owner's Antigravity Ultra subscription includes a separate weekly quota for 
 ## 2027-01-01: A builder that waits on a lock is not hung
 
 A builder's test runs waited over an hour on the shared simulator lock behind the main gate, and `mac/supervise.py` woke a supervisor for "may be hung". `lock_waiters` now counts a worktree whose `lockf` has no child process as waiting, like a queued session. A `lockf` that holds the lock has a child, so a hung test still shows. **Undo:** drop `lock_waiters` from the `queued` argument in `main`.
+
+## 2027-01-02: An arbiter fix round that waits in the Cyrus queue does not go to the owner
+
+The arbiter sent a fix plan for a PR. Cyrus queued the session behind 14 others, and after two hours `heal_prs` asked the owner, though no builder had started. Cyrus logs `Starting agent session` at once and `[event:session_started]` only when a slot frees; queue waits of 3 to 4 hours are normal under load. `queued_sessions` finds starts with no `session_started`, and `arbiter_fix_pending` then holds the owner ask up to `QUEUED_FIX_MAX` (12 hours). **Undo:** drop the `queued=` argument in `heal_prs`.

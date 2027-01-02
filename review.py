@@ -1191,6 +1191,19 @@ def session_running(live, key):
     return key in live
 
 
+def queued_sessions(log_text):
+    """Issue keys whose latest Cyrus start still waits for a session slot: Cyrus logs the start at once and
+    `[event:session_started]` only when a slot frees (Jan 2: a fix round waited over 2 hours behind 15 others)."""
+    latest, started = {}, set()
+    for m in re.finditer(r"\{session=(\w+)(?:, platform=\w+)?, issue=(PLA-\d+)\} (Starting agent session|\[event:session_started\])",
+                         log_text or ""):
+        if m.group(3).startswith("Starting"):
+            latest[m.group(2)] = m.group(1)
+        else:
+            started.add(m.group(1))
+    return {k for k, sid in latest.items() if sid not in started}
+
+
 def builder_busy(live, st, key):
     """A Cyrus session or a side-lane job still builds the issue (PR #139: a side-lane builder attached its video
     after the review had started)."""
@@ -3209,17 +3222,22 @@ def mark_arbiter_fix(st, sha, now=None):
     st.setdefault("arbiter_fix_at", {})[sha] = now or time.time()
 
 
-def arbiter_fix_pending(st, sha, now=None, running=False):
+QUEUED_FIX_MAX = 12 * 3600  # a fix round that waits in the Cyrus queue holds the owner ask this long
+
+
+def arbiter_fix_pending(st, sha, now=None, running=False, queued=False):
     """The arbiter sent this head back with a fix plan less than ARBITER_FIX_WAIT ago (PR #622, Nov 27).
     A fix session that still runs gets twice as long (PR #885, Dec 9: a queued start and a slow Android gate).
-    On GitHub, a queued arbiter fix waiting behind another active job in the Claude lane does not expire early."""
+    On GitHub, a queued arbiter fix waiting behind another active job in the Claude lane does not expire early.
+    A fix session that waits in the Cyrus queue gets QUEUED_FIX_MAX (Jan 2)."""
     at = (st or {}).get("arbiter_fix_at", {}).get(sha)
     if at is None:
         return False
     if (BACKEND == "github" and arbiter_fix_text(st, sha)
             and sha not in ((st or {}).get("cl_fixed") or []) and lane_jobs(st, "cl")):
         return True
-    return (now or time.time()) - at < ARBITER_FIX_WAIT * (2 if running else 1)
+    wait = QUEUED_FIX_MAX if queued else ARBITER_FIX_WAIT * (2 if running else 1)
+    return (now or time.time()) - at < wait
 
 
 def queue_arbiter_fix(st, sha, text):
@@ -7017,6 +7035,7 @@ def heal_prs(st, prs, issues, live, now):
     live |= kicked_keys(issues)
     cyrus_log = read_cyrus_log()
     crashed_keys = {k for _, k in opencode_crashes(cyrus_log, now, window=6 * 3600)} | restart_kills(cyrus_log, now) | errored_sessions(cyrus_log, now)
+    waiting = queued_sessions(cyrus_log)
     for pr in prs:
         key = pr_key(pr)
         # A queued fix can start long after the failed review. Let the lane publish its result first.
@@ -7042,7 +7061,8 @@ def heal_prs(st, prs, issues, live, now):
             continue
         state = ps[0]["state"]
         age = now - calendar.timegm(time.strptime(ps[0]["updated_at"], "%Y-%m-%dT%H:%M:%SZ"))
-        if (not arbiter_fix_pending(st, pr["headRefOid"], now, running=session_running(live, key))
+        if (not arbiter_fix_pending(st, pr["headRefOid"], now, running=session_running(live, key),
+                                   queued=key in waiting)
                 and rereview_due(pr, state, age, st.setdefault("rereviewed", []), ps[0].get("description") or "")):
             if not inline_review() and st.get("review_job"):
                 continue  # the lane's one review job is busy: next pass
@@ -7070,7 +7090,8 @@ def heal_prs(st, prs, issues, live, now):
                                          f"finding from the last review {on_branch(pr['headRefName'])}, run the targeted tests, then mark "
                                          "the PR ready.", iss["description"]), as_owner=True)
             print(f"heal: moved {key} to claude")
-        elif not arbiter_fix_pending(st, pr["headRefOid"], now, running=session_running(live, key)) and owner_due(
+        elif not arbiter_fix_pending(st, pr["headRefOid"], now, running=session_running(live, key),
+                                   queued=key in waiting) and owner_due(
                 pr, state, age, builder_for(iss["description"]), st["rereviewed"], art=is_art_issue(iss),
                 running=session_running(live, key)):
             escalate(pr, iss, st, "The factory could not get this PR through review.", pr_fail_rounds(pr["number"]))
