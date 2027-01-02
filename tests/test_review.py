@@ -2000,6 +2000,12 @@ class HealTest(unittest.TestCase):
         self.assertFalse(rr.body_fix_ready({"number": 48}, "codex: fail"))
         self.assertFalse(rr.body_fix_ready(None, "pre-check: fail"))
 
+    def test_hung_fix_round_with_no_commit_is_not_a_body_fix(self):
+        # A hung fix round was stopped with no commit. Its PR was marked ready and the same head failed
+        # the same targeted test again. A stopped round fixed nothing: the fix goes on, not the review.
+        import review as rr
+        self.assertFalse(rr.body_fix_ready({"number": 48}, "pre-check: fail", hung=True))
+
     def test_review_cut_off_mid_run_is_started_again_once(self):
         # appthree PR #138: a network outage killed the re-review; "antigravity reviewing" stayed pending for 2 days.
         pr = {"isDraft": False, "headRefOid": "abc"}
