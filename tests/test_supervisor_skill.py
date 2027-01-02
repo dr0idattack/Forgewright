@@ -48,6 +48,11 @@ class SupervisorSkill(unittest.TestCase):
             key = name[len("FACTORY_"):].lower()
             self.assertTrue(name in code or f'"{key}"' in code, name)
 
+    def test_own_pr_runs_its_tests_before_merge(self):
+        # A version bump merged by hand without tests turned a main red: a test pinned the old version.
+        self.assertIn("**Your own PR", self.text)
+        self.assertIn("version bump", self.text)
+
     def test_the_local_rules_file_is_private(self):
         self.assertIn("supervisor.local.md", read(os.path.join(ROOT, ".gitignore")).splitlines())
 

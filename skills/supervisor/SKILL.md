@@ -48,6 +48,7 @@ Find the root cause in the log before you act. Then:
 
 - **Stuck card:** restart it as the factory does. GitHub: replace its stage label with `fx:ready` if the issue has a step plan or needs none, else with `fx:plan`. Linear: post a comment that starts with the factory's handle (`@` + `FACTORY_BOT_LOGIN`) and says exactly what to do, then check `cyrus.log` for the new session.
 - **Passed PR that no rule holds:** merge it, pinned to the reviewed commit (`gh pr merge --squash --match-head-commit <sha>`).
+- **Your own PR** (a version bump, a hot fix): run the tests that read the files it changes before you merge it; a version bump merged untested turned a main red.
 - **Red main:** repair it. If the host's tools are at fault (a missing SDK, a full disk), it is not a code fault: tell the owner the exact command once.
 - **Fault in the factory:** fix it in the Forgewright source, not in the product repo: a failing test first, a PR, then `git pull --ff-only` in each live copy while you hold the lane's lock (`fcntl.lockf`). Add a `DECISIONS.md` entry.
 - **After a repair by hand:** write the lesson in the lane's `lessons_file` (a path in the product repo), by the repo's normal way to change main. No `lessons_file`: skip this.
