@@ -6497,14 +6497,16 @@ def reroute_due(pr, status, age, builder, done, running=False, art=False, crashe
             and (crashed or not art) and builder != "claude" and pr["headRefOid"] not in done)
 
 
-def owner_due(pr, status, age, builder, rereviewed, art=False, running=False):
+def owner_due(pr, status, age, builder, rereviewed, art=False, running=False, queued=False):
     """Nobody left to retry, so the arbiter decides: a fix round that Claude cannot take over (Claude's own,
     or art) made no commit for two hours, or a ready PR failed its second review on the same head."""
     if status != "failure" or owner_labeled(pr):
         return False
     if pr["isDraft"]:
         # A live session is still working (PR #475 waited on the shared emulator); give it up to 4 hours.
-        return age > (14400 if running else 7200) and (builder == "claude" or art)
+        # A fix round that waits in the Cyrus queue has not started yet (Jan 2): QUEUED_FIX_MAX.
+        wait = QUEUED_FIX_MAX if queued else (14400 if running else 7200)
+        return age > wait and (builder == "claude" or art)
     return age > 600 and pr["headRefOid"] in rereviewed
 
 
@@ -7093,7 +7095,7 @@ def heal_prs(st, prs, issues, live, now):
         elif not arbiter_fix_pending(st, pr["headRefOid"], now, running=session_running(live, key),
                                    queued=key in waiting) and owner_due(
                 pr, state, age, builder_for(iss["description"]), st["rereviewed"], art=is_art_issue(iss),
-                running=session_running(live, key)):
+                running=session_running(live, key), queued=key in waiting):
             escalate(pr, iss, st, "The factory could not get this PR through review.", pr_fail_rounds(pr["number"]))
             print(f"heal: PR #{pr['number']} to the arbiter")
 
