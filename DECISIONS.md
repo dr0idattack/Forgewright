@@ -1336,3 +1336,7 @@ A builder's test runs waited over an hour on the shared simulator lock behind th
 ## 2027-01-02: An arbiter fix round that waits in the Cyrus queue does not go to the owner
 
 The arbiter sent a fix plan for a PR. Cyrus queued the session behind 14 others, and after two hours `heal_prs` asked the owner, though no builder had started. Cyrus logs `Starting agent session` at once and `[event:session_started]` only when a slot frees; queue waits of 3 to 4 hours are normal under load. `queued_sessions` finds starts with no `session_started`, and `arbiter_fix_pending` then holds the owner ask up to `QUEUED_FIX_MAX` (12 hours). **Undo:** drop the `queued=` argument in `heal_prs`.
+
+## 2027-01-02: A first fix round that waits in the Cyrus queue does not go to the arbiter
+
+A review failed and the factory sent fix round 1 for an art PR. Cyrus queued the session, and after two hours `owner_due` sent the PR to the arbiter, which asked the owner, though no builder had started. The entry above covered only the arbiter's own fix rounds. `owner_due` now takes `queued` and waits `QUEUED_FIX_MAX` for a draft whose fix round still waits for a session slot. **Undo:** drop the `queued=` argument to `owner_due` in `heal_prs`.

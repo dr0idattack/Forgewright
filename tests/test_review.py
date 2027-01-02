@@ -1,3 +1,4 @@
+import calendar
 import contextlib
 import datetime
 import io
@@ -2259,6 +2260,33 @@ class StuckClaudeTest(unittest.TestCase):
         pr = {"isDraft": True, "headRefOid": "abc", "labels": []}
         self.assertFalse(owner_due(pr, "failure", age=7300, builder="claude", rereviewed=[], running=True))
         self.assertTrue(owner_due(pr, "failure", age=14500, builder="claude", rereviewed=[], running=True))
+
+    def test_queued_fix_round_is_not_dead(self):
+        # Jan 2: a first fix round waited over 2 h in the Cyrus queue and went to the arbiter, which asked the
+        # owner. A fix round that waits for a session slot gets QUEUED_FIX_MAX.
+        pr = {"isDraft": True, "headRefOid": "abc", "labels": []}
+        self.assertFalse(owner_due(pr, "failure", age=7300, builder="claude", rereviewed=[], art=True, queued=True))
+        self.assertTrue(owner_due(pr, "failure", age=_review.QUEUED_FIX_MAX + 60, builder="claude", rereviewed=[],
+                                  art=True, queued=True))
+
+    def test_heal_does_not_send_a_queued_fix_round_to_the_arbiter(self):
+        pr = {"number": 7, "isDraft": True, "headRefOid": "abc", "headRefName": "bot/pla-5-x", "labels": [], "body": ""}
+        status = [{"state": "failure", "description": "fail", "updated_at": "2027-01-02T08:14:00Z"}]
+        log = "{session=s1, platform=linear, issue=PLA-5} Starting agent session for issue PLA-5\n"
+        now = calendar.timegm(time.strptime("2027-01-02T10:20:00Z", "%Y-%m-%dT%H:%M:%SZ"))
+        with mock.patch.object(_review, "read_cyrus_log", return_value=log), \
+             mock.patch.object(_review, "statuses", return_value=status), \
+             mock.patch.object(_review, "pr_key", return_value="PLA-5"), \
+             mock.patch.object(_review, "in_review", return_value=False), \
+             mock.patch.object(_review, "forgotten_draft", return_value=False), \
+             mock.patch.object(_review, "kicked_keys", return_value=set()), \
+             mock.patch.object(_review, "issue", return_value={"id": "i", "description": "[agent=claude]"}), \
+             mock.patch.object(_review, "is_art_issue", return_value=True), \
+             mock.patch.object(_review, "reroute_due", return_value=False), \
+             mock.patch.object(_review, "pr_fail_rounds", return_value=1), \
+             mock.patch.object(_review, "escalate") as esc:
+            _review.heal_prs({}, [pr], [], set(), now)
+        esc.assert_not_called()
 
     def test_dead_art_fix_round_goes_to_the_arbiter_after_two_hours(self):
         pr = {"isDraft": True, "headRefOid": "abc", "labels": []}
