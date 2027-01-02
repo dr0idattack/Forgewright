@@ -90,10 +90,10 @@ def needs_agy_fix(pr, status, builder, fixed, fails=0, lane="antigravity", max_r
             and pr["headRefOid"] not in fixed and fails <= max_rounds)
 
 
-def body_fix_ready(pr, review_status):
+def body_fix_ready(pr, review_status, hung=False):
     """A pre-check blocker can sit in the PR body only: the fix round edits the body and makes no commit.
-    Mark that PR ready, so the body re-review runs."""
-    return bool(pr) and (review_status or "").startswith("pre-check")
+    Mark that PR ready, so the body re-review runs. A round stopped as hung fixed nothing."""
+    return bool(pr) and not hung and (review_status or "").startswith("pre-check")
 
 
 def agy_round_due(pr, status, builder, fixed, fails=0, lane="antigravity", arbiter=False, max_rounds=3):

@@ -4268,10 +4268,11 @@ def needs_agy_fix(pr, status, builder, fixed, fails=0, lane="antigravity"):
     return lanes.needs_agy_fix(pr, status, builder, fixed, fails=fails, lane=lane, max_rounds=MAX_ROUNDS)
 
 
-def body_fix_ready(pr, review_status):
+def body_fix_ready(pr, review_status, hung=False):
     """A pre-check blocker can sit in the PR body only: the fix round edits the body and makes no commit.
-    Mark that PR ready, so the body re-review runs (a PR sat as a draft and asked the owner)."""
-    return lanes.body_fix_ready(pr, review_status)
+    Mark that PR ready, so the body re-review runs (a PR sat as a draft and asked the owner).
+    A round stopped as hung fixed nothing: re-reviewing its head fails the same test again."""
+    return lanes.body_fix_ready(pr, review_status, hung)
 
 
 def report_only_fix_ready(pr, log_text, refreshed):
@@ -4570,6 +4571,7 @@ def _start_local_self_review(job, st):
 def _reap_side_job(lane, job, st, prs):
     """Check one active side-lane job. Returns (keep, prs) where keep=True keeps the job in the lane."""
     J, NAME = SIDE_LANES[lane]["job"], SIDE_LANES[lane]["name"]
+    hung = False
     if BACKEND == "github" and not os.path.isdir(job["tree"]):  # a reset or cleanup removed it: nothing to finish
         print(f"heal: {NAME} job on {job['key']} has no worktree; dropped")
         return False, prs
@@ -4578,6 +4580,7 @@ def _reap_side_job(lane, job, st, prs):
         if not agy_hung(agy_last_change(job), time.time()):
             return True, prs  # still running
         stop_job(job["pid"], job["tree"])
+        hung = True
         print(f"heal: stopped hung {NAME} job on {job['key']}")
         time.sleep(5)
     tree, key, iid = job["tree"], job["key"], job["issue"]
@@ -4652,7 +4655,7 @@ def _reap_side_job(lane, job, st, prs):
         if BACKEND == "github":
             set_state(iid, "fx:ready")  # its queue takes only ready cards; agy_out_to_claude moves it when quota is out
     elif job.get("base", "origin/main") != "origin/main" and body_fix_ready(
-            pr := open_pr_for(key), pr and (statuses(pr["headRefOid"]) or [{}])[0].get("description")):
+            pr := open_pr_for(key), pr and (statuses(pr["headRefOid"]) or [{}])[0].get("description"), hung):
         sh("gh", "pr", "ready", str(pr["number"]), "--repo", REPO)
         comment(iid, f"{NAME} fixed the PR #{pr['number']} body and made no commit; review runs again.\n\n```\n{log}\n```")
         set_state(iid, "fx:review")
