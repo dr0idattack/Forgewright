@@ -6398,6 +6398,25 @@ def test_arbiter_fix_pending_waits_longer_while_the_fix_session_still_runs():
     assert not _review.arbiter_fix_pending(st, "abc", now=1000 + 7201, running=False)
 
 
+def test_queued_sessions_finds_cyrus_starts_that_wait_for_a_slot():
+    # Jan 2: the arbiter's fix round for a PR waited over 2 hours in the Cyrus queue (5 running, 15 waiting).
+    # Cyrus logs "Starting agent session" at once, and "[event:session_started]" only when a slot frees.
+    log = "\n".join([
+        "2027-01-02T07:10:06.794Z [INFO ] [EdgeWorker] {session=aaa, issue=PLA-1} Starting agent session for issue PLA-1",
+        "2027-01-02T07:10:07.091Z [INFO ] [EdgeWorker] Session start queued: 5 running at the maxConcurrentSessions limit of 5, 14 waiting",
+        "2027-01-02T03:04:00.503Z [INFO ] [EdgeWorker] {session=bbb, issue=PLA-2} Starting agent session for issue PLA-2",
+        '2027-01-02T06:11:20.943Z [INFO ] [EdgeWorker] {session=bbb, platform=linear, issue=PLA-2} [event:session_started] {"x":1}',
+    ])
+    assert _review.queued_sessions(log) == {"PLA-1"}
+
+
+def test_arbiter_fix_pending_holds_while_the_fix_session_waits_in_the_cyrus_queue():
+    st = {}
+    _review.mark_arbiter_fix(st, "abc", now=1000)
+    assert _review.arbiter_fix_pending(st, "abc", now=1000 + 5 * 3600, queued=True)
+    assert not _review.arbiter_fix_pending(st, "abc", now=1000 + 13 * 3600, queued=True)
+
+
 def test_arbiter_fix_pending_holds_while_queued_behind_busy_github_claude_lane():
     st = {"cl": {"issue": "EX-9", "pid": 123}}
     _review.mark_arbiter_fix(st, "abc", now=1000)
