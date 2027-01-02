@@ -4294,9 +4294,10 @@ def agy_round_due(pr, status, builder, fixed, fails=0, lane="antigravity", arbit
     return lanes.agy_round_due(pr, status, builder, fixed, fails=fails, lane=lane, arbiter=arbiter, max_rounds=MAX_ROUNDS)
 
 
-def fix_round_order(prs):
-    """Oldest PR first: gh lists the newest first, so an older failed PR waited behind each later one."""
-    return sorted(prs, key=lambda p: p["number"])
+def fix_round_order(prs, last=None):
+    """Oldest PR first: gh lists the newest first, so an older failed PR waited behind each later one.
+    The issue of the last fix round goes last, so one PR cannot take the lane round after round (2027-01-01)."""
+    return sorted(prs, key=lambda p: (bool(last) and pr_key(p) == last, p["number"]))
 
 
 def reviewed_recently(status, now):
@@ -4720,7 +4721,7 @@ def run_side(lane, issues, st, prs):
         live = live_sessions(read_cyrus_log(), time.time()) if BACKEND != "github" else set()
         active_keys = active_lane_keys(st)
         started_fix = False
-        for pr in fix_round_order(prs):  # fix rounds first
+        for pr in fix_round_order(prs, st.get(f"{J}_last_fix")):  # fix rounds first
             key = pr_key(pr)
             i = by_key.get(key)
             if not i or key in active_keys or session_running(live, key) or lease_active(key):  # one builder per branch: the round stays due (PLA-1640, 2026-12-22)
@@ -4738,6 +4739,7 @@ def run_side(lane, issues, st, prs):
             if not kind:
                 continue
             st[f"{J}_fixed"].append(pr["headRefOid"] + (":conflict" if kind == "conflict" else ""))
+            st[f"{J}_last_fix"] = key
             if plan:
                 mark_arbiter_fix(st, pr["headRefOid"])
             if lane in GITHUB_LANES and BACKEND == "github":
